@@ -1,10 +1,11 @@
+#include "PointPathEditor.h"
 #include "GeneratorLabPanel.h"
 #include "Station3DView.h"
 
 #include "ImageDecode.h"
 #include "ScoreColours.h"
 #include "guerrero/geometry/PointCloudIO.h"
-#include "guerrero/generator/ElementSpectra.h"
+#include "guerrero/generator/ExpandedElementSpectra.h"
 #include "guerrero/image/Pgm.h"
 
 #include <algorithm>
@@ -24,6 +25,20 @@ struct ParamMeta
     juce::String label;
     juce::String unit;
 };
+
+constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
+
+juce::StringArray camposRgbSwatches()
+{
+    juce::StringArray rows;
+    for (int id = 1; id <= compositionlab::kCamposMaterialCount; ++id)
+    {
+        const auto colour = compositionlab::materialColour (id);
+        rows.add (juce::String (id) + "," + juce::String ((int) colour.getRed())
+                  + "," + juce::String ((int) colour.getGreen()) + "," + juce::String ((int) colour.getBlue()));
+    }
+    return rows;
+}
 
 ParamMeta paramMeta (const std::string& key)
 {
@@ -129,6 +144,7 @@ struct FractalViewport
     juce::StringArray paletteIds;
     juce::StringArray exclusionLines;
     double areaLeft, areaRight, areaLow, areaHigh;
+    juce::String scoreModel;
 
     guerrero::generator::GeneratorParams parameters() const
     {
@@ -158,7 +174,8 @@ struct FractalViewport
                 params.at ("fractalArea").text, std::move (ids),
                 splitListItems (juce::String (params.at ("fractalExclusionLines").text), ';'),
                 params.at ("areaLeft").number, params.at ("areaRight").number,
-                params.at ("areaLow").number, params.at ("areaHigh").number};
+                params.at ("areaLow").number, params.at ("areaHigh").number,
+                matrix.mode == "score-model" ? juce::String (params.at ("fractalScoreModel").text) : juce::String {}};
     }
 };
 
@@ -188,16 +205,34 @@ struct FractalIterationRange
     int first, last;
 };
 
+struct FractalSampling
+{
+    int maxIterations;
+    double escapeRadius;
+};
+
+struct FractalIterationEdit
+{
+    FractalIterationRange range;
+    FractalSampling sampling;
+};
+
 class FractalIterationPicker final : public juce::Component
 {
 public:
-    FractalIterationPicker (FractalIterationRange range, std::function<bool (FractalIterationRange)> apply)
+    FractalIterationPicker (FractalIterationEdit initial, std::function<bool (FractalIterationEdit)> apply)
     {
+        maxIterations.setCaptionWidth (124);
+        escapeRadius.setCaptionWidth (124);
+        maxIterations.setValue (initial.sampling.maxIterations);
+        escapeRadius.setValue (initial.sampling.escapeRadius);
+        addAndMakeVisible (maxIterations);
+        addAndMakeVisible (escapeRadius);
         first.setCaptionWidth (112);
         last.setCaptionWidth (112);
-        first.setValue (range.first);
-        last.setValue (range.last);
-        enabled.setToggleState (range.enabled, juce::dontSendNotification);
+        first.setValue (initial.range.first);
+        last.setValue (initial.range.last);
+        enabled.setToggleState (initial.range.enabled, juce::dontSendNotification);
         enabled.onClick = [this] { updateFields(); };
         updateFields();
         addAndMakeVisible (enabled);
@@ -205,19 +240,22 @@ public:
         addAndMakeVisible (last);
         addAndMakeVisible (status);
         addAndMakeVisible (applyButton);
-        applyButton.onClick = [this, apply = std::move (apply), range]
+        applyButton.onClick = [this, apply = std::move (apply), initial]
         {
-            auto next = range;
-            next.enabled = enabled.getToggleState();
-            if (next.enabled)
+            if (! maxIterations.commit() || ! escapeRadius.commit())
+                return;
+            auto next = initial;
+            next.sampling = {(int) maxIterations.getValue(), escapeRadius.getValue()};
+            next.range.enabled = enabled.getToggleState();
+            if (next.range.enabled)
             {
                 if (! first.commit() || ! last.commit() || first.getValue() > last.getValue())
                 {
                     status.setText ("Enter an ordered range from 0 to 511.", juce::dontSendNotification);
                     return;
                 }
-                next.first = (int) first.getValue();
-                next.last = (int) last.getValue();
+                next.range.first = (int) first.getValue();
+                next.range.last = (int) last.getValue();
             }
             if (! apply (next))
             {
@@ -227,12 +265,14 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (318, 156);
+        setSize (318, 212);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
+        maxIterations.setBounds (area.removeFromTop (28).reduced (2));
+        escapeRadius.setBounds (area.removeFromTop (28).reduced (2));
         enabled.setBounds (area.removeFromTop (28));
         first.setBounds (area.removeFromTop (28).reduced (2));
         last.setBounds (area.removeFromTop (28).reduced (2));
@@ -247,9 +287,87 @@ private:
         last.setEnabled (enabled.getToggleState());
     }
 
+    compositionlab::ui::LabNumberField maxIterations {"Maximum iterations", 8, 512, 1};
+    compositionlab::ui::LabNumberField escapeRadius {"Escape radius", 1.5, 16, 0.1, 1};
     juce::ToggleButton enabled {"Filter by iteration"};
     compositionlab::ui::LabNumberField first {"First iteration", 0, 511, 1};
     compositionlab::ui::LabNumberField last {"Last iteration", 0, 511, 1};
+    juce::Label status;
+    juce::TextButton applyButton {"Apply"};
+};
+
+class FractalColourFilterEditor final : public juce::Component
+{
+public:
+    FractalColourFilterEditor (const FractalViewport& view, bool usesPalette,
+                               std::function<bool (FractalViewport)> apply)
+    {
+        sourceClass.setCaptionWidth (145);
+        sourceClass.setValue (view.filterClass);
+        sourceClass.setTooltip ("Escape iteration or visit count. Enter -1 for all classes.");
+        paletteIds.setName ("Palette IDs");
+        paletteIds.setTextToShowWhenEmpty ("All palette IDs", compositionlab::ui::labDimTextColour());
+        paletteIds.setInputRestrictions (1024);
+        paletteIds.setText (view.paletteIds.isEmpty() && view.filterPalette >= 0
+                                ? juce::String (view.filterPalette) : view.paletteIds.joinIntoString (", "), false);
+        paletteIds.setEnabled (usesPalette);
+        paletteLabel.setText (usesPalette ? "Palette IDs (0 to 127)" : "Palette is inactive", juce::dontSendNotification);
+        addAndMakeVisible (sourceClass);
+        addAndMakeVisible (paletteLabel);
+        addAndMakeVisible (paletteIds);
+        addAndMakeVisible (status);
+        addAndMakeVisible (applyButton);
+        applyButton.onClick = [this, view, usesPalette, apply = std::move (apply)]
+        {
+            if (! sourceClass.commit())
+                return;
+            auto next = view;
+            next.filterClass = (int) sourceClass.getValue();
+            if (usesPalette)
+            {
+                next.filterPalette = -1;
+                next.paletteIds.clear();
+                for (const auto& entry : splitListItems (paletteIds.getText(), ','))
+                {
+                    const auto text = entry.toStdString();
+                    const auto* end = text.data() + text.size();
+                    int id = -1;
+                    const auto parsed = std::from_chars (text.data(), end, id);
+                    if (parsed.ec != std::errc {} || parsed.ptr != end || id < 0 || id > 127)
+                    {
+                        status.setText ("Enter comma-separated palette IDs from 0 to 127.", juce::dontSendNotification);
+                        return;
+                    }
+                    next.paletteIds.addIfNotAlreadyThere (juce::String (id));
+                }
+            }
+            if (! apply (std::move (next)))
+            {
+                status.setText ("Could not update the work matrix.", juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (400, 126);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        sourceClass.setBounds (area.removeFromTop (28).reduced (2));
+        auto paletteRow = area.removeFromTop (28);
+        paletteLabel.setBounds (paletteRow.removeFromLeft (145));
+        paletteIds.setBounds (paletteRow.reduced (2));
+        status.setBounds (area.removeFromTop (24));
+        applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
+    }
+
+private:
+    compositionlab::ui::LabNumberField sourceClass {"Source class (-1 = all)", -1,
+        (double) guerrero::limits::kMaxEventsPerComposition, 1};
+    juce::Label paletteLabel;
+    juce::TextEditor paletteIds;
     juce::Label status;
     juce::TextButton applyButton {"Apply"};
 };
@@ -355,12 +473,155 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+struct FractalModelSettings
+{
+    double shiftX = 0;
+    double shiftY = 0;
+    int steps = 0;
+    int durationBreaks = 0;
+    bool colourByOrigin = false;
+};
+
+class FractalModelEditor final : public juce::Component
+{
+public:
+    FractalModelEditor (FractalModelSettings settings, std::function<bool (FractalModelSettings)> apply)
+    {
+        shiftX.setValue (settings.shiftX);
+        shiftY.setValue (settings.shiftY);
+        const auto linkShift = [this] (juce::Slider& slider, compositionlab::ui::LabNumberField& field)
+        {
+            slider.setTitle (field.getCaption());
+            slider.setSliderStyle (juce::Slider::LinearHorizontal);
+            slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+            slider.setRange (-6.0, 6.0, 0.1);
+            slider.setDoubleClickReturnValue (true, 0.0);
+            slider.setValue (field.getValue(), juce::dontSendNotification);
+            slider.onValueChange = [&slider, &field] { field.setValue (slider.getValue()); };
+            field.onValueChanged = [&slider, &field]
+            {
+                slider.setValue (field.getValue(), juce::dontSendNotification);
+            };
+            addAndMakeVisible (slider);
+        };
+        linkShift (shiftXSlider, shiftX);
+        linkShift (shiftYSlider, shiftY);
+        steps.setValue (settings.steps);
+        durationBreaks.setValue (settings.durationBreaks);
+        colourByOrigin.setToggleState (settings.colourByOrigin, juce::dontSendNotification);
+        for (auto* field : {&shiftX, &shiftY, &steps, &durationBreaks})
+        {
+            field->setCaptionWidth (134);
+            addAndMakeVisible (*field);
+        }
+        addAndMakeVisible (colourByOrigin);
+        addAndMakeVisible (status);
+        addAndMakeVisible (applyButton);
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            if (! shiftX.commit() || ! shiftY.commit() || ! steps.commit() || ! durationBreaks.commit())
+                return;
+            const FractalModelSettings next {shiftX.getValue(), shiftY.getValue(), (int) steps.getValue(),
+                                             (int) durationBreaks.getValue(), colourByOrigin.getToggleState()};
+            if (! apply (next))
+            {
+                status.setText ("Could not update the score model.", juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (480, 210);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        for (auto* field : {&shiftX, &shiftY})
+        {
+            auto row = area.removeFromTop (28).reduced (2);
+            auto& slider = field == &shiftX ? shiftXSlider : shiftYSlider;
+            slider.setBounds (row.removeFromRight (row.getWidth() / 3));
+            field->setBounds (row);
+        }
+        for (auto* field : {&steps, &durationBreaks})
+            field->setBounds (area.removeFromTop (28).reduced (2));
+        colourByOrigin.setBounds (area.removeFromTop (28));
+        status.setBounds (area.removeFromTop (24));
+        applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
+    }
+
+private:
+    compositionlab::ui::LabNumberField shiftX {"Shift model X", -6, 6, 0.1, 1};
+    compositionlab::ui::LabNumberField shiftY {"Shift model Y", -6, 6, 0.1, 1};
+    juce::Slider shiftXSlider, shiftYSlider;
+    compositionlab::ui::LabNumberField steps {"Mandelbrot steps", 0, 32, 1};
+    compositionlab::ui::LabNumberField durationBreaks {"Breaks per duration", 0, 31, 1};
+    juce::ToggleButton colourByOrigin {"Colour by origin"};
+    juce::Label status;
+    juce::TextButton applyButton {"Apply"};
+};
+
+class FractalInversePicker final : public juce::Component
+{
+public:
+    FractalInversePicker (int initial, std::function<bool (int)> apply)
+    {
+        points.setCaptionWidth (115);
+        points.setValue (initial);
+        addAndMakeVisible (points);
+        addAndMakeVisible (status);
+        addAndMakeVisible (applyButton);
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            if (! points.commit())
+                return;
+            if (! apply ((int) points.getValue()))
+            {
+                status.setText ("Could not open the Inverse Julia matrix.", juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (310, 96);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        points.setBounds (area.removeFromTop (28).reduced (2));
+        status.setBounds (area.removeFromTop (24));
+        applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
+    }
+
+private:
+    compositionlab::ui::LabNumberField points {"Inverse points", 1, (double) guerrero::limits::kMaxEventsPerComposition, 1};
+    juce::Label status;
+    juce::TextButton applyButton {"Apply"};
+};
+
+struct FractalMatrixRouting
+{
+    bool pitchByPalette = false;
+    int scanVoices = 4;
+    juce::String destinationVoices;
+    juce::String voicePolyphony;
+};
+
 class FractalMatrixView final : public juce::Component
 {
 public:
     using Matrix = guerrero::generator::FractalWorkMatrix;
     using Events = std::vector<guerrero::MusicalEvent>;
     using Recipe = guerrero::generator::GeneratorProvenance;
+    struct MosaicActions
+    {
+        std::function<juce::String (const Events&, const Recipe&, std::optional<guerrero::MaterialId>)> add;
+        std::function<bool()> hasTiles;
+        std::function<bool()> see;
+        std::function<void()> clear;
+    };
     struct Reading
     {
         Matrix matrix;
@@ -368,27 +629,68 @@ public:
         Recipe recipe;
     };
     struct Comparison { FractalViewport viewport; Matrix matrix; };
+    struct ScoreReading
+    {
+        int mode = 1;
+        bool skipEmptyColumns = false;
+        bool joinRepeats = true;
+        double contractY = 1.0;
+        int shiftY = 0;
+        double microintervalDepth = 1.0;
+        int filamentMode = 1;
+        int filamentColours = 8;
+        FractalModelSettings model;
+        int inversePoints = 1000;
+        FractalMatrixRouting routing;
+    };
+    static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
+    static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
 
-    FractalMatrixView (Reading initial, FractalViewport viewport,
-                       std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> redraw,
+    FractalMatrixView (Reading initial, FractalViewport viewport, ScoreReading initialScoreReading,
+                       std::function<Reading (const FractalViewport&, std::optional<FractalIterationEdit>,
+                                              std::optional<ScoreReading>)> redraw,
                        std::function<void (Events)> copyReading, std::optional<Comparison> companion,
                        std::function<void (const FractalViewport&)> rememberCompanion,
-                       std::array<FractalIterationRange, 2> filters, int material,
+                       std::array<FractalIterationRange, 2> filters, FractalSampling samplingSettings,
+                       std::function<Matrix (const FractalViewport&)> redrawCompanion, int material,
                        std::function<void (const guerrero::generator::GeneratedMaterial&)> openCloud,
                        int scanOrder, std::function<void (int)> rememberScanOrder,
-                       std::function<juce::String (const Events&, const Recipe&)> send)
+                       std::function<juce::String (const Events&, const Recipe&)> send,
+                       MosaicActions mosaicActions,
+                       std::function<Reading (FractalViewport&, juce::String&)> captureModel,
+                       std::function<void (juce::Component*, juce::Component*)> openSettings)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           recipe (std::move (initial.recipe)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
-          remember (std::move (rememberCompanion)), iterationRanges (filters),
-          fallbackMaterial (material), openInStation (std::move (openCloud))
+          remember (std::move (rememberCompanion)), iterationRanges (filters), sampling (samplingSettings),
+          rebuildCompanion (std::move (redrawCompanion)),
+          fallbackMaterial (material), openInStation (std::move (openCloud)), scoreReading (initialScoreReading),
+          mosaic (std::move (mosaicActions))
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown, &zoomOut, &defaultView})
             addAndMakeVisible (*button);
         addAndMakeVisible (editBounds);
+        addAndMakeVisible (editColourFilter);
+        editColourFilter.onClick = [this]
+        {
+            const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
+            auto editor = std::make_unique<FractalColourFilterEditor> (view, matrix.usesPalette,
+                [safe] (FractalViewport next)
+                {
+                    return safe != nullptr && safe->view.mode == next.mode && safe->update (next);
+                });
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (editor.release());
+            options.dialogTitle = "Matrix colour filter";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.resizable = false;
+            options.launchAsync();
+        };
         editBounds.onClick = [this]
         {
             const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
@@ -409,19 +711,71 @@ public:
             options.launchAsync();
         };
         addAndMakeVisible (iterationFilter);
+        addAndMakeVisible (toggleIterationFilter);
+        toggleIterationFilter.setTooltip ("Enable or disable the active grid's saved iteration range");
+        toggleIterationFilter.onClick = [this]
+        {
+            if (! isPairedFractalMode (view.mode))
+                return;
+            const size_t index = view.mode == "julia" ? 1 : 0;
+            auto range = iterationRanges[index];
+            range.enabled = ! range.enabled;
+            applyIterationEdit (index, {range, sampling});
+        };
+        addAndMakeVisible (fileSettings);
+        fileSettings.onClick = [this, openSettings = std::move (openSettings)] { openSettings (&fileSettings, this); };
+        fileSettings.setTooltip ("Save or load the active matrix and generator settings");
+        addChildComponent (inverseJulia);
+        inverseJulia.onClick = [this]
+        {
+            const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
+            const auto mode = view.mode;
+            auto editor = std::make_unique<FractalInversePicker> (scoreReading.inversePoints,
+                [safe, mode] (int points)
+                {
+                    if (safe == nullptr || safe->view.mode != mode)
+                        return false;
+                    auto next = safe->view;
+                    auto settings = safe->scoreReading;
+                    settings.inversePoints = points;
+                    if (mode == "julia")
+                    {
+                        next.mode = "inverse-julia";
+                        next.x = next.y = 0.0;
+                        next.span = 3.0;
+                        next.verticalSpan = 0.0;
+                        next.filterClass = next.filterPalette = -1;
+                        next.paletteIds.clear();
+                        next.areaMode = "all";
+                        next.areaLeft = next.areaLow = 0.0;
+                        next.areaRight = next.areaHigh = 1.0;
+                        next.exclusionLines.clear();
+                        if (! safe->navigate (std::move (next), false, settings))
+                            return false;
+                    }
+                    else if (! safe->update (next, std::nullopt, std::nullopt, settings))
+                        return false;
+                    safe->scoreReading = settings;
+                    return true;
+                });
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (editor.release());
+            options.dialogTitle = "Inverse Julia";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.resizable = false;
+            options.launchAsync();
+        };
         iterationFilter.onClick = [this]
         {
             const auto mode = view.mode;
             const size_t index = mode == "julia" ? 1 : 0;
             const juce::Component::SafePointer<FractalMatrixView> safe (this);
-            auto picker = std::make_unique<FractalIterationPicker> (iterationRanges[index],
-                [safe, mode, index] (FractalIterationRange range)
+            auto picker = std::make_unique<FractalIterationPicker> (FractalIterationEdit {iterationRanges[index], sampling},
+                [safe, mode, index] (FractalIterationEdit edit)
                 {
-                    if (safe == nullptr || safe->view.mode != mode || ! safe->update (safe->view, std::nullopt, range))
-                        return false;
-                    safe->iterationRanges[index] = range;
-                    safe->updateControls();
-                    return true;
+                    return safe != nullptr && safe->view.mode == mode && safe->applyIterationEdit (index, edit);
                 });
             juce::DialogWindow::LaunchOptions options;
             options.content.setOwned (picker.release());
@@ -492,6 +846,133 @@ public:
                 dialog->exitModalState (1);
         };
         addAndMakeVisible (sendToScore);
+        addAndMakeVisible (fromScore);
+        addChildComponent (editModel);
+        editModel.onClick = [this]
+        {
+            const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
+            auto editor = std::make_unique<FractalModelEditor> (scoreReading.model,
+                [safe] (FractalModelSettings model)
+                {
+                    if (safe == nullptr || safe->view.mode != "score-model")
+                        return false;
+                    auto next = safe->scoreReading;
+                    next.model = model;
+                    if (! safe->update (safe->view, std::nullopt, std::nullopt, next))
+                        return false;
+                    safe->scoreReading = next;
+                    return true;
+                });
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (editor.release());
+            options.dialogTitle = "Score model settings";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.resizable = false;
+            options.launchAsync();
+        };
+        fromScore.setEnabled (captureModel != nullptr);
+        fromScore.setTooltip ("Import selected pitched onsets and chord tones into the work matrix");
+        fromScore.onClick = [this, captureModel = std::move (captureModel)]
+        {
+            if (! captureModel)
+                return;
+            juce::String error;
+            auto next = view;
+            auto imported = captureModel (next, error);
+            if (imported.matrix.cells.empty())
+            {
+                details.setText (error, juce::dontSendNotification);
+                return;
+            }
+            if (next.mode != view.mode || next.scoreModel != view.scoreModel)
+                history.push_back ({view, comparisonVisible});
+            selected = {-1, -1};
+            pendingArea = {};
+            displayReading (next, std::move (imported), false);
+        };
+        const auto addTile = [this] (std::optional<guerrero::MaterialId> colour)
+        {
+            if (events.empty())
+                return;
+            const auto error = mosaic.add (events, recipe, colour);
+            updateControls();
+            details.setText (error.isEmpty() ? "Added " + juce::String ((int) events.size()) + " events to the mosaic."
+                                             : error, juce::dontSendNotification);
+        };
+        addToMosaic.onClick = [addTile] { addTile (std::nullopt); };
+        addColouredTile.onClick = [this, addTile] { addTile ((guerrero::MaterialId) mosaicColour.getValue()); };
+        viewMosaic.onClick = [this]
+        {
+            if (mosaic.see())
+                if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                    dialog->exitModalState (1);
+        };
+        deleteMosaic.onClick = [this]
+        {
+            mosaic.clear();
+            updateControls();
+            details.setText ("Mosaic deleted.", juce::dontSendNotification);
+        };
+        for (auto* button : {&addToMosaic, &addColouredTile, &viewMosaic, &deleteMosaic})
+            addAndMakeVisible (*button);
+        mosaicColour.setValue (1);
+        mosaicColour.setCaptionWidth (23);
+        mosaicColour.setTooltip ("Material ID for Add with colour");
+        addAndMakeVisible (mosaicColour);
+        readingMode.setTitle ("Matrix reading");
+        readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices"}, 1);
+        filamentLabel.setText ("Filaments", juce::dontSendNotification);
+        filamentMode.setTitle ("Filaments");
+        filamentMode.addItemList ({"Off", "From full escape classes", "From unit colours"}, 1);
+        const auto showReading = [this]
+        {
+            readingMode.setSelectedId (scoreReading.mode, juce::dontSendNotification);
+            skipColumns.setToggleState (scoreReading.skipEmptyColumns, juce::dontSendNotification);
+            joinPitches.setToggleState (scoreReading.joinRepeats, juce::dontSendNotification);
+            contractPitch.setValue (scoreReading.contractY);
+            shiftPitch.setValue (scoreReading.shiftY);
+            microintervalDepth.setValue (scoreReading.microintervalDepth);
+            filamentMode.setSelectedId (scoreReading.filamentMode, juce::dontSendNotification);
+            filamentColours.setValue (scoreReading.filamentColours);
+        };
+        showReading();
+        const auto changeReading = [this, showReading]
+        {
+            const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState(),
+                                     contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue(),
+                                     filamentMode.getSelectedId(), (int) filamentColours.getValue(), scoreReading.model,
+                                     scoreReading.inversePoints, scoreReading.routing};
+            if (update (view, std::nullopt, std::nullopt, next))
+                scoreReading = next;
+            else
+                showReading();
+        };
+        readingMode.onChange = changeReading;
+        skipColumns.onClick = changeReading;
+        joinPitches.onClick = changeReading;
+        addAndMakeVisible (readingMode);
+        addAndMakeVisible (editRouting);
+        editRouting.onClick = [this] { showRoutingEditor(); };
+        addAndMakeVisible (skipColumns);
+        addAndMakeVisible (joinPitches);
+        filamentMode.onChange = changeReading;
+        addAndMakeVisible (filamentLabel);
+        addAndMakeVisible (filamentMode);
+        contractPitch.setTooltip ("Scale the mapped pitch spread around its midpoint");
+        shiftPitch.setTooltip ("Transpose the mapped pitches in quarter tones");
+        microintervalDepth.setTooltip ("0 uses semitones, 1 uses the full quarter-tone grid");
+        contractPitch.setCaptionWidth (66);
+        shiftPitch.setCaptionWidth (50);
+        microintervalDepth.setCaptionWidth (110);
+        filamentColours.setCaptionWidth (83);
+        filamentColours.setTooltip ("Number of bands used to find unit-colour boundaries when no palette is active");
+        for (auto* field : {&contractPitch, &shiftPitch, &microintervalDepth, &filamentColours})
+        {
+            field->onValueChanged = changeReading;
+            addAndMakeVisible (*field);
+        }
         addLine.setTooltip ("Keep cells to the left of the drag direction");
         addLine.onClick = [this]
         {
@@ -514,6 +995,8 @@ public:
             next.exclusionLines.clear();
             update (next);
         };
+        details.setBorderSize ({0, 4, 0, 4});
+        details.setFont (juce::FontOptions (13.0f));
         addAndMakeVisible (details);
         back.onClick = [this]
         {
@@ -627,29 +1110,60 @@ public:
                 updateControls();
             }
         };
+        soloColour.setTooltip ("Show only cells with the selected colour. Score and 3D transfers keep their current filters.");
+        soloColour.onClick = [this]
+        {
+            if (displayColour)
+                displayColour.reset();
+            else if (selected.x >= 0)
+                displayColour = cellColour (cell (selected));
+            updateControls();
+            repaint();
+        };
+        addAndMakeVisible (soloColour);
         updateControls();
+    }
+
+    void showStatus (const juce::String& message)
+    {
+        details.setText (message, juce::dontSendNotification);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (10);
         auto actions = area.removeFromTop (28);
-        back.setBounds (actions.removeFromLeft (58).reduced (2, 0));
-        zoom.setBounds (actions.removeFromLeft (64).reduced (2, 0));
-        julia.setBounds (actions.removeFromLeft (114).reduced (2, 0));
-        isolate.setBounds (actions.removeFromLeft (112).reduced (2, 0));
-        unfilter.setBounds (actions.removeFromLeft (120).reduced (2, 0));
-        details.setBounds (area.removeFromBottom (30));
+        back.setBounds (actions.removeFromLeft (49).reduced (2, 0));
+        zoom.setBounds (actions.removeFromLeft (61).reduced (2, 0));
+        julia.setBounds (actions.removeFromLeft (99).reduced (2, 0));
+        isolate.setBounds (actions.removeFromLeft (92).reduced (2, 0));
+        unfilter.setBounds (actions.removeFromLeft (102).reduced (2, 0));
+        editColourFilter.setBounds (actions.reduced (2, 0));
+        auto detailRow = area.removeFromBottom (30);
+        soloColour.setBounds (detailRow.removeFromRight (110).reduced (2, 2));
+        details.setBounds (detailRow);
         auto cloudActions = area.removeFromBottom (28);
         cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
         saveCloud.setBounds (cloudActions.removeFromRight (100).reduced (2, 0));
         station.setBounds (cloudActions.removeFromRight (82).reduced (2, 0));
         cloudOrder.setBounds (cloudActions.reduced (2, 0));
+        auto mosaicRow = area.removeFromBottom (28);
+        addToMosaic.setBounds (mosaicRow.removeFromLeft (108).reduced (2, 0));
+        addColouredTile.setBounds (mosaicRow.removeFromLeft (110).reduced (2, 0));
+        mosaicColour.setBounds (mosaicRow.removeFromLeft (109).reduced (2, 2));
+        viewMosaic.setBounds (mosaicRow.removeFromLeft (83).reduced (2, 0));
+        deleteMosaic.setBounds (mosaicRow.reduced (2, 0));
+        auto readingActions = area.removeFromBottom (28);
+        readingMode.setBounds (readingActions.removeFromLeft (157).reduced (2, 0));
+        skipColumns.setBounds (readingActions.removeFromLeft (135).reduced (2, 0));
+        joinPitches.setBounds (readingActions.removeFromLeft (132).reduced (2, 0));
+        editRouting.setBounds (readingActions.reduced (2, 0));
         auto areas = area.removeFromBottom (28);
-        preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
-        exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
-        clearArea.setBounds (areas.removeFromLeft (104).reduced (2, 0));
-        togglePalette.setBounds (areas.removeFromLeft (110).reduced (2, 0));
+        preserve.setBounds (areas.removeFromLeft (93).reduced (2, 0));
+        exclude.setBounds (areas.removeFromLeft (91).reduced (2, 0));
+        clearArea.setBounds (areas.removeFromLeft (76).reduced (2, 0));
+        togglePalette.setBounds (areas.removeFromLeft (108).reduced (2, 0));
+        fromScore.setBounds (areas.removeFromRight (80).reduced (2, 0));
         editBounds.setBounds (areas.reduced (2, 0));
         auto lineActions = area.removeFromBottom (28);
         addLine.setBounds (lineActions.removeFromLeft (122).reduced (2, 0));
@@ -657,15 +1171,27 @@ public:
         copy.setBounds (lineActions.removeFromRight (104).reduced (2, 0));
         sendToScore.setBounds (lineActions.removeFromRight (94).reduced (2, 0));
         switchMatrix.setBounds (lineActions.reduced (2, 0));
+        editModel.setBounds (lineActions.reduced (2, 0));
+        auto pitchActions = area.removeFromBottom (28);
+        contractPitch.setBounds (pitchActions.removeFromLeft (153).reduced (2, 2));
+        shiftPitch.setBounds (pitchActions.removeFromLeft (145).reduced (2, 2));
+        microintervalDepth.setBounds (pitchActions.reduced (2, 2));
+        auto filamentActions = area.removeFromBottom (28);
+        filamentLabel.setBounds (filamentActions.removeFromLeft (62));
+        filamentMode.setBounds (filamentActions.removeFromLeft (154).reduced (2, 0));
+        filamentColours.setBounds (filamentActions.removeFromLeft (133).reduced (2, 2));
+        fileSettings.setBounds (filamentActions.removeFromRight (73).reduced (2, 0));
+        inverseJulia.setBounds (filamentActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
-            button->setBounds (navigation.removeFromLeft (54).reduced (2, 0));
-        zoomOut.setBounds (navigation.removeFromLeft (76).reduced (2, 0));
-        defaultView.setBounds (navigation.removeFromLeft (96).reduced (2, 0));
+            button->setBounds (navigation.removeFromLeft (42).reduced (2, 0));
+        zoomOut.setBounds (navigation.removeFromLeft (69).reduced (2, 0));
+        defaultView.setBounds (navigation.removeFromLeft (84).reduced (2, 0));
+        toggleIterationFilter.setBounds (navigation.removeFromRight (88).reduced (2, 0));
         iterationFilter.setBounds (navigation.reduced (2, 0));
         grid = area.reduced (2, 6);
         comparisonGrid = {};
-        if (comparisonVisible && comparison)
+        if (comparisonVisible && comparison && areLinkedFractals (view.mode, comparison->viewport.mode))
         {
             comparisonGrid = view.mode == "julia" ? grid.removeFromLeft (grid.getWidth() / 2)
                                                   : grid.removeFromRight (grid.getWidth() / 2);
@@ -687,7 +1213,7 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
-        drawGrid (g, matrix, grid);
+        drawGrid (g, matrix, grid, displayColour);
         if (! comparisonGrid.isEmpty())
         {
             const bool juliaActive = view.mode == "julia";
@@ -866,31 +1392,33 @@ private:
         return cellBounds (position, matrix, grid);
     }
 
-    static void drawGrid (juce::Graphics& g, const Matrix& matrix, juce::Rectangle<int> grid)
+    static std::optional<juce::Colour> cellColour (const Matrix::Cell& sample)
+    {
+        if (sample.originMaterial >= 0)
+            return compositionlab::materialColour (sample.originMaterial);
+        if (sample.paletteIndex >= 0)
+            return sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
+                                          : compositionlab::materialColour (sample.paletteIndex);
+        if (sample.sourceClass >= 0)
+            return juce::Colour (sample.sourceRgb);
+        return std::nullopt;
+    }
+
+    static void drawGrid (juce::Graphics& g, const Matrix& matrix, juce::Rectangle<int> grid,
+                          std::optional<juce::Colour> displayColour = std::nullopt)
     {
         for (int row = 0; row < matrix.rows; ++row)
             for (int column = 0; column < matrix.columns; ++column)
             {
                 const auto& sample = matrix.cells[(size_t) (row * matrix.columns + column)];
                 auto colour = juce::Colour (0xff171b24);
-                if (sample.originMaterial >= 0)
+                const auto base = cellColour (sample);
+                if (base && (! displayColour || base == displayColour))
                 {
-                    colour = compositionlab::materialColour (sample.originMaterial);
+                    colour = *base;
                     if (! sample.transferred)
-                        colour = colour.darker (2.5f);
-                }
-                else if (sample.paletteIndex >= 0)
-                {
-                    colour = sample.paletteRgb != 0 ? juce::Colour (sample.paletteRgb)
-                                                    : compositionlab::materialColour (sample.paletteIndex);
-                    if (! sample.transferred)
-                        colour = colour.darker (2.5f);
-                }
-                else if (sample.sourceClass >= 0)
-                {
-                    colour = juce::Colour (sample.sourceRgb);
-                    if (! sample.transferred)
-                        colour = colour.withBrightness (0.30f);
+                        colour = sample.originMaterial >= 0 || sample.paletteIndex >= 0
+                            ? colour.darker (2.5f) : colour.withBrightness (0.30f);
                 }
                 g.setColour (colour);
                 g.fillRect (cellBounds ({column, row}, matrix, grid));
@@ -909,20 +1437,49 @@ private:
     }
 
     bool update (const FractalViewport& next, std::optional<bool> showComparison = std::nullopt,
-                 std::optional<FractalIterationRange> range = std::nullopt)
+                 std::optional<FractalIterationEdit> iterationEdit = std::nullopt,
+                 std::optional<ScoreReading> reading = std::nullopt)
     {
-        auto replacement = rebuild (next, range);
+        auto replacement = rebuild (next, iterationEdit, reading);
         if (replacement.matrix.cells.empty())
         {
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
             return false;
         }
-        if (view.mode != next.mode)
+        displayReading (next, std::move (replacement), showComparison);
+        const bool samplingChanged = iterationEdit
+            && (sampling.maxIterations != iterationEdit->sampling.maxIterations
+                || sampling.escapeRadius != iterationEdit->sampling.escapeRadius);
+        if ((reading || samplingChanged) && comparison)
+        {
+            auto updatedCompanion = rebuildCompanion (comparison->viewport);
+            if (! updatedCompanion.cells.empty())
+                comparison->matrix = std::move (updatedCompanion);
+            repaint();
+        }
+        return true;
+    }
+
+    bool applyIterationEdit (size_t index, const FractalIterationEdit& edit)
+    {
+        if (! update (view, std::nullopt, edit))
+            return false;
+        iterationRanges[index] = edit.range;
+        sampling = edit.sampling;
+        updateControls();
+        return true;
+    }
+
+    void displayReading (const FractalViewport& next, Reading replacement, std::optional<bool> showComparison)
+    {
+        if (areLinkedFractals (view.mode, next.mode))
         {
             comparison = Comparison {view, std::move (matrix)};
             remember (comparison->viewport);
         }
         comparisonVisible = showComparison.value_or (comparisonVisible);
+        if (view.mode != next.mode || view.scoreModel != next.scoreModel)
+            displayColour.reset();
         view = next;
         view.x = replacement.matrix.centreX;
         view.y = replacement.matrix.centreY;
@@ -935,7 +1492,59 @@ private:
         resized();
         updateControls();
         repaint();
-        return true;
+    }
+
+    void showRoutingEditor()
+    {
+        auto* editor = new juce::AlertWindow ("Matrix transfer settings",
+            "Enter destination voice IDs in transfer order. For column readings, enter one pitch limit or one per destination.",
+            juce::MessageBoxIconType::NoIcon, this);
+        const auto& routing = scoreReading.routing;
+        editor->addComboBox ("pitch", {"Image height", "Palette ID"}, "Pitch source");
+        editor->getComboBoxComponent ("pitch")->setSelectedId (routing.pitchByPalette ? 2 : 1);
+        const auto reading = scoreReading.mode;
+        if (reading > 1)
+        {
+            editor->addTextEditor ("scan", juce::String (routing.scanVoices), "Scan voices (1–128)");
+            editor->addTextEditor ("destinations", routing.destinationVoices, "Destination voice IDs");
+        }
+        if (reading == 2 || reading == 3)
+            editor->addTextEditor ("polyphony", routing.voicePolyphony, "Pitches per voice");
+        editor->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        editor->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        const juce::Component::SafePointer<FractalMatrixView> safe (this);
+        const juce::Component::SafePointer<juce::AlertWindow> dialog (editor);
+        editor->getButton ("Apply")->onClick = [safe, dialog, reading]
+        {
+            if (safe == nullptr || dialog == nullptr || safe->scoreReading.mode != reading)
+                return;
+            auto next = safe->scoreReading;
+            next.routing.pitchByPalette = dialog->getComboBoxComponent ("pitch")->getSelectedId() == 2;
+            if (reading > 1)
+            {
+                const auto scan = dialog->getTextEditorContents ("scan").trim().toStdString();
+                const auto* end = scan.data() + scan.size();
+                int count = 0;
+                const auto parsed = std::from_chars (scan.data(), end, count);
+                if (parsed.ec != std::errc {} || parsed.ptr != end || count < 1 || count > 128)
+                {
+                    dialog->setMessage ("Enter a scan voice count from 1 to 128.");
+                    return;
+                }
+                next.routing.scanVoices = count;
+                next.routing.destinationVoices = dialog->getTextEditorContents ("destinations").trim();
+            }
+            if (reading == 2 || reading == 3)
+                next.routing.voicePolyphony = dialog->getTextEditorContents ("polyphony").trim();
+            if (safe->update (safe->view, std::nullopt, std::nullopt, next))
+            {
+                safe->scoreReading = std::move (next);
+                dialog->exitModalState (1);
+            }
+            else
+                dialog->setMessage ("Use distinct positive destination voice IDs and valid pitch limits.");
+        };
+        editor->enterModalState (true, nullptr, true);
     }
 
     void applyArea (const char* mode)
@@ -973,10 +1582,11 @@ private:
         navigate (std::move (next));
     }
 
-    bool navigate (FractalViewport next, std::optional<bool> showComparison = std::nullopt)
+    bool navigate (FractalViewport next, std::optional<bool> showComparison = std::nullopt,
+                   std::optional<ScoreReading> reading = std::nullopt)
     {
         HistoryEntry previous {view, comparisonVisible};
-        if (update (next, showComparison))
+        if (update (next, showComparison, std::nullopt, reading))
         {
             history.push_back (std::move (previous));
             selected = {-1, -1};
@@ -990,14 +1600,23 @@ private:
 
     void updateControls()
     {
+        const auto modeId = readingMode.getSelectedId();
+        skipColumns.setEnabled (modeId == 2 || modeId == 3);
+        joinPitches.setEnabled (modeId > 1);
         const bool picked = selected.x >= 0;
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
         back.setEnabled (! history.empty());
-        switchMatrix.setVisible (comparison.has_value());
+        switchMatrix.setVisible (comparison.has_value() && areLinkedFractals (view.mode, comparison->viewport.mode));
+        editModel.setVisible (view.mode == "score-model");
+        inverseJulia.setVisible (view.mode == "julia" || view.mode == "inverse-julia");
+        inverseJulia.setButtonText (view.mode == "inverse-julia" ? "Inverse points..." : "Julia inverse...");
         switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
         iterationFilter.setEnabled (isPairedFractalMode (view.mode));
+        toggleIterationFilter.setEnabled (iterationFilter.isEnabled());
         const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
+        toggleIterationFilter.setButtonText (range.enabled && toggleIterationFilter.isEnabled()
+            ? "Disable filter" : "Enable filter");
         iterationFilter.setButtonText (range.enabled && iterationFilter.isEnabled()
             ? "Iterations " + juce::String (range.first) + juce::String::charToString (0x2013) + juce::String (range.last)
             : juce::String ("Iteration filter"));
@@ -1011,6 +1630,8 @@ private:
                                 || view.span != 3.0 || view.verticalSpan != 0.0);
         julia.setEnabled (picked && inRange && view.mode == "mandelbrot");
         const auto sample = picked ? cell (selected) : Matrix::Cell {};
+        soloColour.setEnabled (displayColour.has_value() || (picked && cellColour (sample).has_value()));
+        soloColour.setButtonText (displayColour ? "Show all colours" : "Solo colour");
         const bool usesPalette = sample.paletteIndex >= 0;
         const auto id = juce::String (sample.paletteIndex);
         const bool inPalette = view.paletteIds.isEmpty() ? view.filterPalette == sample.paletteIndex
@@ -1029,6 +1650,13 @@ private:
         clearLines.setEnabled (! view.exclusionLines.isEmpty());
         copy.setEnabled (stage && ! events.empty());
         sendToScore.setEnabled (canSend && ! events.empty());
+        filamentColours.setFieldEnabled (filamentMode.getSelectedId() == 3 && ! matrix.usesPalette);
+        addToMosaic.setEnabled (! events.empty());
+        addColouredTile.setEnabled (! events.empty());
+        mosaicColour.setFieldEnabled (! events.empty());
+        const bool hasTiles = mosaic.hasTiles();
+        viewMosaic.setEnabled (hasTiles);
+        deleteMosaic.setEnabled (hasTiles);
         const bool hasCloud = std::any_of (matrix.cells.begin(), matrix.cells.end(),
             [] (const auto& sample) { return sample.transferred; });
         station.setEnabled (openInStation && hasCloud);
@@ -1052,13 +1680,19 @@ private:
             message << separator << juce::String (x, 5) << ", " << juce::String (y, 5)
                     << separator << (sample.sourceClass < 0 ? juce::String ("Background")
                                                           : "Class " + juce::String (sample.sourceClass));
-            if (sample.sourceClass >= 0)
-                message << separator << "RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
-                                                 .paddedLeft ('0', 6).toUpperCase();
             if (usesPalette)
                 message << separator << "Palette ID " << sample.paletteIndex;
             if (sample.originMaterial >= 0)
                 message << separator << "Source material " << sample.originMaterial;
+            if (sample.sourceClass >= 0)
+            {
+                const juce::Colour rgb (sample.sourceRgb);
+                message << "\nSource RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
+                                                .paddedLeft ('0', 6).toUpperCase()
+                        << separator << "(" << juce::String (rgb.getRed() / 255.0, 5)
+                        << ", " << juce::String (rgb.getGreen() / 255.0, 5)
+                        << ", " << juce::String (rgb.getBlue() / 255.0, 5) << ")";
+            }
         }
         else if (view.mode == "julia" && ! comparisonGrid.isEmpty())
             message << separator << "c = (" << juce::String (view.juliaReal, 5) << ", "
@@ -1066,6 +1700,7 @@ private:
         else
             message << separator << "Select a cell or drag an area";
         details.setText (message, juce::dontSendNotification);
+        details.setTooltip (message);
     }
 
     struct HistoryEntry { FractalViewport viewport; bool comparisonVisible; };
@@ -1075,12 +1710,32 @@ private:
     Events events;
     Recipe recipe;
     FractalViewport view;
-    std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> rebuild;
+    std::function<Reading (const FractalViewport&, std::optional<FractalIterationEdit>, std::optional<ScoreReading>)> rebuild;
     std::function<void (Events)> stage;
     std::function<void (const FractalViewport&)> remember;
     std::array<FractalIterationRange, 2> iterationRanges;
+    FractalSampling sampling;
+    std::function<Matrix (const FractalViewport&)> rebuildCompanion;
     int fallbackMaterial;
     std::function<void (const guerrero::generator::GeneratedMaterial&)> openInStation;
+    ScoreReading scoreReading;
+    juce::ComboBox readingMode;
+    juce::TextButton editRouting {"Transfer..."};
+    juce::TextButton fileSettings {"Settings..."};
+    juce::ToggleButton skipColumns {"Skip empty columns"};
+    juce::ToggleButton joinPitches {"Join repeated pitches"};
+    compositionlab::ui::LabNumberField contractPitch {"Contract Y", 0, 1, 0.01, 2};
+    compositionlab::ui::LabNumberField shiftPitch {"Shift Y", -127, 127, 1};
+    compositionlab::ui::LabNumberField microintervalDepth {"Microinterval depth", 0, 1, 0.01, 2};
+    juce::Label filamentLabel;
+    juce::ComboBox filamentMode;
+    compositionlab::ui::LabNumberField filamentColours {"Unit colours", 2, 128, 1};
+    MosaicActions mosaic;
+    juce::TextButton addToMosaic {"Add to mosaic"};
+    juce::TextButton addColouredTile {"Add with colour"};
+    compositionlab::ui::LabNumberField mosaicColour {"ID", 0, 255, 1};
+    juce::TextButton viewMosaic {"See mosaic"};
+    juce::TextButton deleteMosaic {"Delete mosaic"};
     std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -1102,6 +1757,7 @@ private:
     std::unique_ptr<juce::FileChooser> cloudChooser;
     juce::TextButton switchMatrix;
     juce::TextButton iterationFilter;
+    juce::TextButton toggleIterationFilter;
     juce::TextButton zoomOut {"Zoom out"};
     juce::TextButton panLeft {"Left"};
     juce::TextButton panRight {"Right"};
@@ -1109,12 +1765,18 @@ private:
     juce::TextButton panDown {"Down"};
     juce::TextButton defaultView {"Default view"};
     juce::TextButton editBounds {"Bounds..."};
+    juce::TextButton editColourFilter {"Colour filter..."};
+    juce::TextButton fromScore {"From score"};
+    juce::TextButton editModel {"Model settings..."};
+    juce::TextButton inverseJulia {"Julia inverse..."};
     juce::TextButton julia {"Julia at point"};
     juce::TextButton isolate {"Keep this class"};
     juce::TextButton unfilter {"Clear class filter"};
     juce::TextButton preserve {"Preserve area"};
     juce::TextButton exclude {"Exclude area"};
     juce::TextButton clearArea {"Clear area"};
+    std::optional<juce::Colour> displayColour;
+    juce::TextButton soloColour {"Solo colour"};
     juce::Label details;
 };
 
@@ -1125,6 +1787,7 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
 {
     using guerrero::generator::GeneratorParam;
     std::string wavelengths;
+    const bool useBands = params.at ("spectrumDynamics").boolean;
     for (const auto& line : selected)
     {
         char buffer[32];
@@ -1138,7 +1801,11 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
         if (! wavelengths.empty())
             wavelengths += ',';
         wavelengths.append (buffer, converted.ptr);
+        if (useBands && line.relativeIntensity > 0)
+            wavelengths += ":" + std::to_string (line.relativeIntensity);
     }
+    if (useBands && ! selected.empty())
+        params["spectrumPeak"] = GeneratorParam::makeInteger (selected.front().sourcePeak);
     params["wavelengths"] = GeneratorParam::makeText (std::move (wavelengths));
     params["lowPitch"] = GeneratorParam::makeInteger (mapping.low);
     params["highPitch"] = GeneratorParam::makeInteger (mapping.high);
@@ -1218,7 +1885,7 @@ class TerritoryPicker final : public juce::Component
 public:
     TerritoryPicker (int levels, const juce::StringArray& selected,
                      const std::vector<std::pair<int, int>>& assignments,
-                     std::function<void (const juce::StringArray&)> apply)
+                     std::function<juce::String (const juce::StringArray&)> apply)
     {
         for (int i = 1; i <= levels; ++i)
         {
@@ -1242,6 +1909,8 @@ public:
         addAndMakeVisible (allButton);
         addAndMakeVisible (clearButton);
         addAndMakeVisible (applyButton);
+        addAndMakeVisible (feedback);
+        feedback.setColour (juce::Label::textColourId, compositionlab::ui::labErrorColour());
         applyButton.setEnabled (! selected.isEmpty());
         allButton.onClick = [this]
         {
@@ -1263,11 +1932,15 @@ public:
                     active.add (territory->getButtonText());
             if (static_cast<size_t> (active.size()) == territories.size())
                 active.clear();
-            apply (active);
+            if (const auto error = apply (active); error.isNotEmpty())
+            {
+                feedback.setText (error, juce::dontSendNotification);
+                return;
+            }
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (540, 52 + static_cast<int> ((territories.size() + 9) / 10) * 28);
+        setSize (540, 72 + static_cast<int> ((territories.size() + 9) / 10) * 28);
     }
 
     void resized() override
@@ -1277,6 +1950,7 @@ public:
         allButton.setBounds (buttons.removeFromLeft (108).reduced (2, 0));
         clearButton.setBounds (buttons.removeFromLeft (88).reduced (2, 0));
         applyButton.setBounds (buttons.removeFromRight (100).reduced (2, 0));
+        feedback.setBounds (area.removeFromBottom (24));
         const auto width = area.getWidth() / 10;
         auto row = area.removeFromTop (28);
         for (size_t i = 0; i < territories.size(); ++i)
@@ -1303,7 +1977,40 @@ private:
     juce::TextButton allButton {"Select all"};
     juce::TextButton clearButton {"Clear"};
     juce::TextButton applyButton {"Apply"};
+    juce::Label feedback;
 };
+
+void openImageTerritoryPicker (juce::Component& target, const guerrero::generator::GeneratorParams& params,
+                               std::function<juce::String (const juce::StringArray&)> apply);
+
+void openTerritoryCopyDialog (juce::Component& target, int levels, bool contour,
+                              std::function<juce::String (int, int)> copy)
+{
+    juce::StringArray territories;
+    for (int i = 1; i <= levels; ++i)
+        territories.add (juce::String (i));
+    auto* alert = new juce::AlertWindow (contour ? "Copy contour" : "Copy colour", {},
+                                        juce::MessageBoxIconType::NoIcon, &target);
+    alert->addComboBox ("source", territories, "Source territory");
+    alert->addComboBox ("destination", territories, "Destination territory");
+    alert->getComboBoxComponent ("source")->setSelectedId (1, juce::dontSendNotification);
+    alert->getComboBoxComponent ("destination")->setSelectedId (2, juce::dontSendNotification);
+    alert->addButton ("Copy", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    alert->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    const juce::Component::SafePointer<juce::AlertWindow> dialog (alert);
+    alert->getButton ("Copy")->onClick = [dialog, copy = std::move (copy)]
+    {
+        if (dialog == nullptr)
+            return;
+        const auto error = copy (dialog->getComboBoxComponent ("source")->getSelectedId(),
+                                 dialog->getComboBoxComponent ("destination")->getSelectedId());
+        if (error.isNotEmpty())
+            dialog->setMessage (error);
+        else
+            dialog->exitModalState (1);
+    };
+    alert->enterModalState (true, nullptr, true);
+}
 
 class LSystemGrammarGuide final : public juce::DocumentWindow
 {
@@ -1355,7 +2062,8 @@ class CantorCurveView final : public juce::Component
 public:
     using Cantor = guerrero::generator::CantorSetGenerator;
 
-    CantorCurveView (guerrero::generator::GeneratorParams parameters, Cantor::Layer curveLayer, int depth)
+    CantorCurveView (guerrero::generator::GeneratorParams parameters, Cantor::Layer curveLayer, int depth,
+                     std::function<juce::String (int)> useIteration)
         : params (std::move (parameters)), layer (curveLayer), iteration (depth), maxIteration (depth)
     {
         previous.onClick = [this] { --iteration; updateCurve(); };
@@ -1366,6 +2074,28 @@ public:
         addAndMakeVisible (next);
         addAndMakeVisible (stage);
         addAndMakeVisible (status);
+        addAndMakeVisible (applyIteration);
+        applyIteration.onClick = [this, useIteration = std::move (useIteration)]
+        {
+            const auto error = useIteration (iteration);
+            if (error.isNotEmpty())
+                status.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        const auto companionKey = layer == Cantor::Layer::Pitch ? "cantorDynamicsIterations" : "iterations";
+        const auto companionLayer = layer == Cantor::Layer::Pitch ? Cantor::Layer::Dynamics : Cantor::Layer::Pitch;
+        const bool compareAvailable = params.at ("cantorDynamicsLayer").boolean;
+        if (compareAvailable)
+        {
+            const auto error = Cantor::curveAtIteration (params, companionLayer, (int) params.at (companionKey).integer, companion);
+            if (! error.empty())
+                compareLayers.setTooltip (juce::String (error));
+            compareLayers.setButtonText (layer == Cantor::Layer::Pitch ? "Overlay dynamics curve" : "Overlay pitch curve");
+            compareLayers.setEnabled (error.empty() && ! companion.empty());
+            compareLayers.onClick = [this] { repaint(); };
+            addAndMakeVisible (compareLayers);
+        }
         setSize (540, 360);
         updateCurve();
     }
@@ -1377,7 +2107,11 @@ public:
         previous.setBounds (controls.removeFromLeft (108));
         next.setBounds (controls.removeFromRight (108));
         stage.setBounds (controls);
-        status.setBounds (area.removeFromBottom (42));
+        auto footer = area.removeFromBottom (42);
+        applyIteration.setBounds (footer.removeFromRight (126).reduced (2, 7));
+        if (compareLayers.isVisible())
+            compareLayers.setBounds (footer.removeFromRight (162));
+        status.setBounds (footer);
         plot = area.withTrimmedTop (8).withTrimmedBottom (8).toFloat();
     }
 
@@ -1391,20 +2125,27 @@ public:
         const auto rotation = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsGlobalRotation" : "cantorGlobalRotation");
         const auto scaleX = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsScaleX" : "cantorScaleX");
         const auto scaleY = params.find (layer == Cantor::Layer::Dynamics ? "cantorDynamicsScaleY" : "cantorScaleY");
-        const bool fitGeometry = diagonal || (rotation != params.end() && rotation->second.number != 0.0)
+        const bool compare = compareLayers.getToggleState();
+        const bool fitGeometry = compare || diagonal || (rotation != params.end() && rotation->second.number != 0.0)
             || (scaleX != params.end() && scaleX->second.number != 1.0)
             || (scaleY != params.end() && scaleY->second.number != 1.0);
         double minX = 0.0, maxX = 1.0, minY = 0.0, maxY = 1.0;
         if (fitGeometry)
         {
-            for (const auto* points : {&curve, &parent})
-                for (const auto& [x, y] : *points)
+            const auto includeBounds = [&] (const Cantor::Curve& points)
+            {
+                for (const auto& [x, y] : points)
                 {
                     minX = std::min (minX, x);
                     maxX = std::max (maxX, x);
                     minY = std::min (minY, y);
                     maxY = std::max (maxY, y);
                 }
+            };
+            includeBounds (curve);
+            includeBounds (parent);
+            if (compare)
+                includeBounds (companion);
         }
         const auto width = static_cast<float> (maxX - minX);
         const auto height = static_cast<float> (maxY - minY);
@@ -1434,15 +2175,20 @@ public:
                     g.drawRect (juce::Rectangle<float> (from, to));
             }
         }
-        if (! curve.empty())
+        const auto drawCurve = [&] (const Cantor::Curve& points, juce::Colour colour)
         {
+            if (points.empty())
+                return;
             juce::Path line;
-            line.startNewSubPath (position (curve.front()));
-            for (auto point = std::next (curve.begin()); point != curve.end(); ++point)
+            line.startNewSubPath (position (points.front()));
+            for (auto point = std::next (points.begin()); point != points.end(); ++point)
                 line.lineTo (position (*point));
-            g.setColour (juce::Colour (0xff7ddfc7));
+            g.setColour (colour);
             g.strokePath (line, juce::PathStrokeType (1.5f));
-        }
+        };
+        if (compare)
+            drawCurve (companion, juce::Colour (0xfff0ac62));
+        drawCurve (curve, juce::Colour (0xff7ddfc7));
         g.restoreState();
         g.setColour (juce::Colour (0xff526575));
         g.drawRect (plot);
@@ -1463,6 +2209,7 @@ private:
             message = juce::String (count) + (count == 1 ? " segment" : " segments");
         }
         status.setText (message, juce::dontSendNotification);
+        applyIteration.setEnabled (error.empty());
         stage.setText (iteration == 0 ? juce::String ("Initiating curve")
                                       : "Iteration " + juce::String (iteration),
                        juce::dontSendNotification);
@@ -1475,9 +2222,11 @@ private:
     Cantor::Layer layer;
     int iteration;
     const int maxIteration;
-    Cantor::Curve curve, parent;
+    Cantor::Curve curve, parent, companion;
     juce::Rectangle<float> plot;
     juce::TextButton previous {"Previous"}, next {"Next"};
+    juce::TextButton applyIteration {"Use this iteration"};
+    juce::ToggleButton compareLayers;
     juce::Label stage {"Cantor iteration", {}}, status {"Cantor curve status", {}};
 };
 
@@ -1493,7 +2242,8 @@ public:
         juce::String instrumentText;
     };
 
-    LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch, std::function<Stage (int)> readStage)
+    LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch,
+                     std::array<bool, 4> occupiedGrafts, std::function<Stage (int, int)> readStage)
         : generation (depth), maxGeneration (depth), loadStage (std::move (readStage))
     {
         shape.setSegmentModel (&model);
@@ -1513,9 +2263,10 @@ public:
         shape.segmentColour = [this] (size_t index)
         {
             const auto material = static_cast<int> (model.points[2 * index].materialId);
+            if (shape.showsZBands())
+                return shape.zBandColour (segmentMidZ (index));
             if (drawingColour.getSelectedId() == 2)
-                return compositionlab::scoreEventColour (compositionlab::ScoreColourMode::Dynamics,
-                                                          material, 0, 0, dynamics[index], 0, true, {});
+                return compositionlab::dynamicsColour (dynamics[index]);
             if (drawingColour.getSelectedId() == 3)
                 return branchColour (branches[index]);
             if (drawingColour.getSelectedId() == 4)
@@ -1538,15 +2289,31 @@ public:
             return compositionlab::materialColour (material);
         };
         drawingColour.setTitle ("L-system drawing colours");
-        drawingColour.setTooltip ("Colour the drawing by material, dynamics, branch, source or score voice");
+        drawingColour.setTooltip ("Signed Z matches segment midpoint height. Z x 127 scales unit heights before matching.");
         drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours", "Origin colours",
-                                    "Voice colours"}, 1);
+                                    "Voice colours", "Signed Z", "Z x 127"}, 1);
         drawingColour.setSelectedId (1, juce::dontSendNotification);
         drawingColour.onChange = [this]
         {
+            using Mode = Station3DView::ColourMode;
+            shape.setColourMode (drawingColour.getSelectedId() == 6 ? Mode::SignedZ
+                               : drawingColour.getSelectedId() == 7 ? Mode::UnitZ : Mode::Material);
             updateBranch();
+            resized();
         };
         addChildComponent (drawingColour);
+        for (size_t i = 0; i < levelLabels.size(); ++i)
+        {
+            const auto level = juce::roundToInt (127.0 * i / (levelLabels.size() - 1));
+            const auto colour = compositionlab::dynamicsColour (level / 127.0);
+            auto& label = levelLabels[i];
+            label.setTitle ("Drawing dynamics " + juce::String (level));
+            label.setText (juce::String (level), juce::dontSendNotification);
+            label.setJustificationType (juce::Justification::centred);
+            label.setColour (juce::Label::backgroundColourId, colour);
+            label.setColour (juce::Label::textColourId, colour.contrasting());
+            addChildComponent (label);
+        }
         horizontalOnly.setTooltip ("Show only segments that are horizontal in XY in this drawing");
         horizontalOnly.onClick = [this] { updateBranch(); };
         addChildComponent (horizontalOnly);
@@ -1563,7 +2330,9 @@ public:
             const auto origin = graft < 0 ? juce::String ("Grammar")
                                           : "Graft " + juce::String::charToString ('A' + graft);
             juce::String prefix;
-            if (drawingColour.getSelectedId() == 4)
+            if (shape.showsZBands())
+                prefix = "Band " + juce::String (shape.zBandLevel (segmentMidZ (hit->index))) + "   ";
+            else if (drawingColour.getSelectedId() == 4)
                 prefix = origin + "   ·   ";
             else if (drawingColour.getSelectedId() == 5 && ! assignedVoices[hit->index].empty())
             {
@@ -1579,11 +2348,14 @@ public:
                                      : "Voices " + juce::String (first) + " / " + juce::String (second);
                 prefix += "   ·   ";
             }
+            juce::String level (dynamics[hit->index], 3);
+            if (drawingColour.getSelectedId() == 2)
+                level << " (" << juce::roundToInt (127.0 * dynamics[hit->index]) << "/127)";
             coordinates.setText (prefix + "X " + juce::String (p.x, 4)
                 + "   Y " + juce::String (p.y, 4) + "   Z " + juce::String (p.z, 4)
                 + "   ·   Branch " + juce::String (static_cast<juce::int64> (branches[hit->index]))
                 + "   ·   Material " + juce::String (static_cast<int> (model.points[2 * hit->index].materialId))
-                + "   ·   Level " + juce::String (dynamics[hit->index], 3),
+                + "   ·   Level " + level,
                 juce::dontSendNotification);
         };
         addChildComponent (coordinates);
@@ -1652,6 +2424,24 @@ public:
         nextGeneration.onClick = [this] { step (1); };
         addAndMakeVisible (previousGeneration);
         addAndMakeVisible (nextGeneration);
+        drawingSource.setTitle ("L-system drawing source");
+        drawingSource.addItem ("Full grammar", 1);
+        for (size_t slot = 0; slot < occupiedGrafts.size(); ++slot)
+        {
+            const auto item = (int) slot + 2;
+            drawingSource.addItem ("Graft " + juce::String::charToString ('A' + (int) slot), item);
+            drawingSource.setItemEnabled (item, occupiedGrafts[slot]);
+        }
+        drawingSource.setSelectedId (1, juce::dontSendNotification);
+        drawingSource.onChange = [this]
+        {
+            if (graftSlot < 0)
+                grammarBranch = activeBranch;
+            graftSlot = drawingSource.getSelectedId() - 2;
+            showStage (loadStage (generation, graftSlot), graftSlot < 0 ? grammarBranch : -1);
+        };
+        if (std::any_of (occupiedGrafts.begin(), occupiedGrafts.end(), [] (bool occupied) { return occupied; }))
+            addAndMakeVisible (drawingSource);
         generationLabel.setTitle ("L-system rewrite generation");
         addAndMakeVisible (generationLabel);
         addAndMakeVisible (summary);
@@ -1673,6 +2463,8 @@ public:
         previousGeneration.setBounds (steps.removeFromLeft (116).reduced (0, 3));
         steps.removeFromLeft (6);
         nextGeneration.setBounds (steps.removeFromLeft (104).reduced (0, 3));
+        if (drawingSource.isVisible())
+            drawingSource.setBounds (steps.removeFromRight (130).reduced (0, 3));
         generationLabel.setBounds (steps.reduced (6, 0));
         if (branch.isVisible())
         {
@@ -1692,12 +2484,24 @@ public:
         }
         summary.setBounds (bounds.removeFromBottom (25));
         coordinates.setBounds (bounds.removeFromBottom (24));
+        const bool showScale = shape.isVisible() && drawingColour.getSelectedId() == 2;
+        auto scale = bounds.removeFromBottom (showScale ? 22 : 0);
+        for (size_t i = 0; i < levelLabels.size(); ++i)
+        {
+            levelLabels[i].setVisible (showScale);
+            levelLabels[i].setBounds (scale.removeFromLeft (scale.getWidth() / (int) (levelLabels.size() - i)));
+        }
         shape.setBounds (bounds);
         expandedText.setBounds (bounds.reduced (0, 4));
         branchPalette.setBounds (bounds.reduced (0, 4));
     }
 
 private:
+    double segmentMidZ (size_t index) const
+    {
+        return model.points[2 * index].position.z * 0.5 + model.points[2 * index + 1].position.z * 0.5;
+    }
+
     static juce::Colour branchColour (std::int64_t number)
     {
         return compositionlab::instrumentColour (static_cast<std::uint32_t> (number) + 1u);
@@ -1736,7 +2540,7 @@ private:
         if (row < 0 || row >= getNumRows())
             return;
         branch.setValue (static_cast<double> (paletteRows[static_cast<std::size_t> (row)].first), true);
-        drawingColour.setSelectedId (3, juce::dontSendNotification);
+        drawingColour.setSelectedId (3, juce::sendNotificationSync);
         preferredView = 1;
         viewChoice.setSelectedId (1, juce::sendNotificationSync);
         viewChoice.grabKeyboardFocus();
@@ -1750,10 +2554,10 @@ private:
     void step (int offset)
     {
         const auto next = generation + offset;
-        if (next < 0 || next > maxGeneration)
+        if (graftSlot >= 0 || next < 0 || next > maxGeneration)
             return;
         generation = next;
-        showStage (loadStage (generation), activeBranch);
+        showStage (loadStage (generation, graftSlot), activeBranch);
     }
 
     void showStage (Stage stage, std::int64_t requestedBranch)
@@ -1803,9 +2607,10 @@ private:
         const auto wantsGeometry = preferredView == 1 || preferredView == 5;
         viewChoice.setSelectedId (wantsGeometry && model.points.empty() ? 2 : preferredView,
                                   juce::dontSendNotification);
-        previousGeneration.setEnabled (generation > 0);
-        nextGeneration.setEnabled (generation < maxGeneration);
-        generationLabel.setText (generation == 0 ? juce::String ("Axiom")
+        previousGeneration.setEnabled (graftSlot < 0 && generation > 0);
+        nextGeneration.setEnabled (graftSlot < 0 && generation < maxGeneration);
+        generationLabel.setText (graftSlot >= 0 ? juce::String ("Isolated graft")
+                                  : generation == 0 ? juce::String ("Axiom")
                                   : "Iteration " + juce::String (generation) + " of " + juce::String (maxGeneration),
                                   juce::dontSendNotification);
         updateBranch();
@@ -1876,7 +2681,9 @@ private:
     std::int64_t activeBranch = -1;
     std::int64_t lastBranch = 0;
     int generation, maxGeneration;
-    std::function<Stage (int)> loadStage;
+    std::function<Stage (int, int)> loadStage;
+    std::int64_t grammarBranch = -1;
+    int graftSlot = -1;
     int preferredView = 1;
     juce::String drawingErrorText, grammarText, materialText, instrumentText;
     juce::String voiceErrorText;
@@ -1884,132 +2691,20 @@ private:
     juce::TextEditor expandedText;
     std::vector<std::pair<std::int64_t, std::size_t>> paletteRows;
     juce::ListBox branchPalette;
-    juce::ComboBox viewChoice, plane;
+    juce::ComboBox viewChoice, plane, drawingSource;
     juce::TextButton resetView {"Reset view"};
     juce::TextButton panLeft {"Left"}, panRight {"Right"}, panUp {"Up"}, panDown {"Down"};
     juce::TextButton zoomOut {"Zoom out"}, zoomIn {"Zoom in"};
     juce::TextButton previousGeneration {"Previous iteration"};
     juce::TextButton nextGeneration {"Next iteration"};
     juce::ComboBox drawingColour;
+    std::array<juce::Label, 11> levelLabels;
     juce::ToggleButton horizontalOnly {"Horizontal only in drawing"};
     compositionlab::ui::LabNumberField branch {"Branch", -1, 0, 1};
     juce::TextButton allBranches {"All branches"};
     juce::Label summary;
     juce::Label coordinates;
     juce::Label generationLabel;
-};
-
-class BrownianPathEditor final : public juce::Component
-{
-public:
-    using Points = std::vector<guerrero::geometry::Point3>;
-
-    BrownianPathEditor (guerrero::VoiceId voice, std::function<juce::String (const Points&, bool)> apply)
-    {
-        setName ("Brownian model plot");
-        span.setValue (1.0);
-        summary.setText ("Voice " + juce::String (voice) + " · Click to add points in order",
-                         juce::dontSendNotification);
-        undo.onClick = [this]
-        {
-            if (! points.empty())
-                points.pop_back();
-            updateButtons();
-        };
-        const auto commit = [this, apply = std::move (apply)] (bool appendToModel)
-        {
-            if (points.size() < 2)
-                return;
-            const auto error = apply (points, appendToModel);
-            if (error.isNotEmpty())
-                summary.setText (error, juce::dontSendNotification);
-            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
-                dialog->exitModalState (0);
-        };
-        replace.onClick = [commit] { commit (false); };
-        append.onClick = [commit] { commit (true); };
-        span.onValueChanged = [this] { repaint(); };
-        for (auto* control : std::initializer_list<juce::Component*> {&span, &z, &summary, &undo, &replace, &append})
-            addAndMakeVisible (*control);
-        updateButtons();
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().reduced (12);
-        summary.setBounds (area.removeFromTop (26));
-        auto inputs = area.removeFromTop (28);
-        span.setBounds (inputs.removeFromLeft (212));
-        z.setBounds (inputs.removeFromLeft (190));
-        auto actions = area.removeFromBottom (28);
-        undo.setBounds (actions.removeFromLeft (116).reduced (2, 0));
-        append.setBounds (actions.removeFromRight (128).reduced (2, 0));
-        replace.setBounds (actions.removeFromRight (128).reduced (2, 0));
-        plot = area.reduced (16, 10).withTrimmedBottom (18).toFloat();
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        g.fillAll (compositionlab::ui::labPanelColour());
-        g.setColour (juce::Colour (0xff0b0d11));
-        g.fillRect (plot);
-        g.setColour (compositionlab::ui::labOutlineColour());
-        for (int i = 0; i <= 4; ++i)
-        {
-            const auto x = plot.getX() + i * plot.getWidth() / 4;
-            const auto y = plot.getY() + i * plot.getHeight() / 4;
-            g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
-            g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
-        }
-        g.setColour (juce::Colour (0xffcbd3e1));
-        g.drawText ("Y", plot.toNearestInt().translated (-14, 0).withWidth (12).withHeight (18),
-                    juce::Justification::centred);
-        g.drawText ("X", plot.toNearestInt().withY ((int) plot.getBottom()).withHeight (18),
-                    juce::Justification::centredRight);
-        g.setColour (juce::Colour (0xffa4cdee));
-        juce::Graphics::ScopedSaveState clip (g);
-        g.reduceClipRegion (plot.expanded (4).toNearestInt());
-        juce::Point<float> previous;
-        bool havePrevious = false;
-        for (const auto& point : points)
-        {
-            const auto x = plot.getX() + float (point.x / span.getValue()) * plot.getWidth();
-            const auto y = plot.getBottom() - float (point.y / span.getValue()) * plot.getHeight();
-            const juce::Point<float> current {x, y};
-            if (havePrevious)
-                g.drawLine ({previous, current}, 1.5f);
-            g.fillEllipse (x - 3.5f, y - 3.5f, 7.0f, 7.0f);
-            previous = current;
-            havePrevious = true;
-        }
-    }
-
-    void mouseDown (const juce::MouseEvent& event) override
-    {
-        if (! event.mods.isLeftButtonDown() || ! plot.contains (event.position)
-            || points.size() >= guerrero::geometry::kMaxPointCloudVertices || ! span.commit() || ! z.commit())
-            return;
-        const auto x = (double) (event.position.x - plot.getX()) / plot.getWidth() * span.getValue();
-        const auto y = (double) (plot.getBottom() - event.position.y) / plot.getHeight() * span.getValue();
-        points.push_back ({x, y, z.getValue()});
-        updateButtons();
-    }
-
-private:
-    void updateButtons()
-    {
-        undo.setEnabled (! points.empty());
-        replace.setEnabled (points.size() >= 2);
-        append.setEnabled (points.size() >= 2);
-        repaint();
-    }
-
-    compositionlab::ui::LabNumberField span {"XY span", 0.01, 10000.0, 0.1, 2, {}};
-    compositionlab::ui::LabNumberField z {"Z", -10000.0, 10000.0, 0.1, 2, {}};
-    juce::Label summary;
-    juce::TextButton undo {"Undo point"}, replace {"Replace model"}, append {"Append points"};
-    Points points;
-    juce::Rectangle<float> plot;
 };
 
 class IfsMapEditor final : public juce::Component
@@ -2191,12 +2886,21 @@ private:
 class ImageContourView final : public juce::Component
 {
 public:
+    using Cloud = guerrero::generator::GeneratedMaterial;
+    using Recipe = guerrero::generator::GeneratorProvenance;
+    using Result = guerrero::generator::GeneratorResult;
+    using Params = guerrero::generator::GeneratorParams;
     ImageContourView (guerrero::generator::GeneratedMaterial cloud,
-                      std::vector<guerrero::MusicalEvent> notes, bool startInMatrix,
+                      Result reading, bool startInMatrix,
+                      juce::StringArray exclusionLines,
+                      std::function<juce::String (juce::String)> editExclusions,
                       std::function<void (std::vector<guerrero::MusicalEvent>)> copy,
-                      std::function<juce::String (const std::vector<guerrero::MusicalEvent>&)> send)
+                      std::function<juce::String (const std::vector<guerrero::MusicalEvent>&, const Recipe&)> send,
+                      std::function<Result (const Params&)> readScore,
+                      std::function<void (const Cloud&)> openCloud)
         : points (std::move (cloud.objectPoints)), materials (std::move (cloud.objectMaterials)),
-          events (std::move (notes))
+          events (std::move (reading.material.events)), recipe (std::move (reading.provenance)),
+          lines (std::move (exclusionLines)), regenerate (std::move (readScore))
     {
         view.setName ("Image contour view");
         view.addItem ("Contour", contour);
@@ -2217,6 +2921,13 @@ public:
         {
             copyForPaste.setVisible (view.getSelectedId() == scoreMatrix);
             sendToScore.setVisible (view.getSelectedId() == scoreMatrix);
+            transpose.setVisible (view.getSelectedId() == scoreMatrix);
+            pitchRanges.setVisible (view.getSelectedId() == scoreMatrix);
+            chooseTerritories.setVisible (view.getSelectedId() == scoreMatrix);
+            updateTerritoryButtons();
+            updateExclusionButtons();
+            updateCloudButtons();
+            resized();
             repaint();
         };
         addAndMakeVisible (view);
@@ -2239,7 +2950,7 @@ public:
         {
             if (! send || events.empty())
                 return;
-            const auto error = send (events);
+            const auto error = send (events, recipe);
             if (error.isNotEmpty())
             {
                 transferStatus.setText (error, juce::dontSendNotification);
@@ -2249,6 +2960,102 @@ public:
                 dialog->exitModalState (1);
         };
         addChildComponent (sendToScore);
+        addChildComponent (transpose);
+        transpose.setVisible (view.getSelectedId() == scoreMatrix);
+        transpose.setFieldEnabled (reading.success);
+        transpose.setCaptionWidth (72);
+        transpose.setTooltip ("Transpose the matrix's score reading in quarter tones");
+        if (reading.success)
+            transpose.setValue ((double) recipe.params.at ("imageContourTranspose").integer);
+        transpose.onValueChanged = [this]
+        {
+            const auto previous = (int) recipe.params.at ("imageContourTranspose").integer;
+            const auto shift = (int) transpose.getValue();
+            if (previous == shift)
+                return;
+            auto candidate = recipe.params;
+            candidate["imageContourTranspose"] = guerrero::generator::GeneratorParam::makeInteger (shift);
+            if (const auto error = replaceReading (candidate); error.isNotEmpty())
+            {
+                transferStatus.setText (error, juce::dontSendNotification);
+                transpose.setValue (previous);
+            }
+        };
+        addChildComponent (pitchRanges);
+        pitchRanges.setVisible (view.getSelectedId() == scoreMatrix);
+        pitchRanges.setEnabled (reading.success);
+        pitchRanges.onClick = [this] { editPitchRanges(); };
+        addChildComponent (chooseTerritories);
+        chooseTerritories.setVisible (view.getSelectedId() == scoreMatrix);
+        chooseTerritories.setEnabled (reading.success);
+        chooseTerritories.onClick = [this]
+        {
+            const juce::Component::SafePointer<ImageContourView> safe (this);
+            openImageTerritoryPicker (*this, recipe.params, [safe] (const juce::StringArray& selected)
+            {
+                if (safe == nullptr)
+                    return juce::String ("Reopen the matrix to choose territories.");
+                using P = guerrero::generator::GeneratorParam;
+                auto candidate = safe->recipe.params;
+                candidate["imageContourTerritory"] = P::makeInteger (0);
+                candidate["imageContourActiveTerritories"] = P::makeText (joinListItems (selected, ',').toStdString());
+                return safe->replaceReading (candidate, true);
+            });
+        };
+        for (auto* button : {&copyContour, &copyColour, &clearTerritories, &undoTerritories})
+            addChildComponent (*button);
+        copyContour.onClick = [this] { copyTerritoryInMatrix (true); };
+        copyColour.onClick = [this] { copyTerritoryInMatrix (false); };
+        clearTerritories.onClick = [this] { showTerritoryError (setTerritoryEdits ({"", ""}, true)); };
+        undoTerritories.onClick = [this]
+        {
+            if (territoryEdits.empty())
+                return;
+            const auto error = setTerritoryEdits (territoryEdits.back(), false);
+            if (error.isEmpty())
+                territoryEdits.pop_back();
+            showTerritoryError (error);
+            updateTerritoryButtons();
+        };
+        updateTerritoryButtons();
+        addChildComponent (addExclusion);
+        addChildComponent (clearExclusions);
+        addChildComponent (station);
+        addChildComponent (saveCloud);
+        station.setTooltip ("Open the displayed contours and territory materials in the 3D Station");
+        station.onClick = [this, openCloud = std::move (openCloud)]
+        {
+            if (! openCloud || points.empty())
+                return;
+            Cloud cloud;
+            cloud.objectPoints = points;
+            cloud.objectMaterials = materials;
+            openCloud (cloud);
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        saveCloud.onClick = [this] { chooseCloudFile(); };
+        updateCloudButtons();
+        addExclusion.setTooltip ("Drag on the image, then keep the points on the left side of the arrow");
+        clearExclusions.setTooltip ("Restore the full contours for the selected territories");
+        const auto apply = [this, edit = std::move (editExclusions)] (juce::String entry)
+        {
+            const auto error = edit (std::move (entry));
+            if (error.isNotEmpty())
+                transferStatus.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        addExclusion.onClick = [this, apply]
+        {
+            if (! pendingLine)
+                return;
+            const auto [start, end] = *pendingLine;
+            apply (juce::String (start.x, 9) + "," + juce::String (start.y, 9)
+                   + "," + juce::String (end.x, 9) + "," + juce::String (end.y, 9));
+        };
+        clearExclusions.onClick = [apply] { apply ({}); };
+        updateExclusionButtons();
         transferStatus.setColour (juce::Label::textColourId, compositionlab::ui::labErrorColour());
         addAndMakeVisible (transferStatus);
     }
@@ -2258,24 +3065,67 @@ public:
         auto area = getLocalBounds().reduced (12);
         auto controls = area.removeFromTop (28);
         view.setBounds (controls.removeFromLeft (168));
+        auto geometryControls = controls;
+        addExclusion.setBounds (geometryControls.removeFromLeft (150).withTrimmedLeft (4));
+        clearExclusions.setBounds (geometryControls.removeFromLeft (90).withTrimmedLeft (4));
         sendToScore.setBounds (controls.removeFromRight (118));
         copyForPaste.setBounds (controls.removeFromRight (126).withTrimmedRight (4));
-        transferStatus.setBounds (area.removeFromTop (24));
+        auto detailRow = area.removeFromTop (24);
+        if (isGeometryView())
+        {
+            saveCloud.setBounds (detailRow.removeFromRight (110).reduced (2, 1));
+            station.setBounds (detailRow.removeFromRight (96).reduced (2, 1));
+        }
+        if (transpose.isVisible())
+            transpose.setBounds (detailRow.removeFromRight (192).reduced (2, 1));
+        if (pitchRanges.isVisible())
+            pitchRanges.setBounds (detailRow.removeFromRight (114).reduced (2, 1));
+        if (chooseTerritories.isVisible())
+            chooseTerritories.setBounds (detailRow.removeFromRight (96).reduced (2, 1));
+        transferStatus.setBounds (detailRow);
+        if (copyContour.isVisible())
+        {
+            auto edits = area.removeFromTop (28);
+            for (auto* button : {&copyContour, &copyColour, &clearTerritories, &undoTerritories})
+                button->setBounds (edits.removeFromLeft (122).reduced (2, 1));
+        }
     }
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        drawingExclusion = false;
+        if (! event.mods.isLeftButtonDown() || ! isGeometryView() || points.empty()
+            || ! plotBounds().contains (event.position))
+            return;
+        const auto start = imagePoint (event.position);
+        pendingLine = std::pair {start, start};
+        drawingExclusion = true;
+        transferStatus.setText ({}, juce::dontSendNotification);
+        updateExclusionButtons();
+        repaint();
+    }
+
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        if (! drawingExclusion)
+            return;
+        pendingLine->second = imagePoint (event.position);
+        updateExclusionButtons();
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override { drawingExclusion = false; }
 
     void paint (juce::Graphics& g) override
     {
         using namespace compositionlab::ui;
         g.fillAll (labPanelColour());
-        auto plot = getLocalBounds().reduced (12);
-        plot.removeFromTop (60);
-        plot.removeFromLeft (52);
-        plot.removeFromBottom (38);
+        const auto plot = plotBounds().toNearestInt();
         g.setColour (labOutlineColour());
         g.drawRect (plot);
 
         const auto mode = view.getSelectedId();
-        const bool geometry = mode == contour || mode == luminance || mode == materialColours;
+        const bool geometry = isGeometryView();
         const bool matrix = mode == scoreMatrix;
         if (geometry ? points.empty() : events.empty())
             return;
@@ -2317,6 +3167,22 @@ public:
                     g.setColour (compositionlab::materialColour (materials.empty() ? 0 : static_cast<int> (materials[i])));
                 draw (point.x, point.y);
             }
+            const auto drawExclusion = [&] (juce::Point<float> start, juce::Point<float> end)
+            {
+                g.drawArrow ({plotBounds().getRelativePoint (start.x, 1.0f - start.y),
+                              plotBounds().getRelativePoint (end.x, 1.0f - end.y)}, 1.5f, 7.0f, 9.0f);
+            };
+            g.setColour (labDimTextColour());
+            for (const auto& entry : lines)
+            {
+                const auto fields = splitListItems (entry, ',');
+                if (fields.size() == 4)
+                    drawExclusion ({fields[0].getFloatValue(), fields[1].getFloatValue()},
+                                   {fields[2].getFloatValue(), fields[3].getFloatValue()});
+            }
+            g.setColour (labTextColour());
+            if (pendingLine && pendingLine->first != pendingLine->second)
+                drawExclusion (pendingLine->first, pendingLine->second);
         }
         else
         {
@@ -2362,12 +3228,245 @@ public:
 
 private:
     enum { contour = 1, luminance, pitches, durations, scoreMatrix, materialColours };
+    using TerritoryEdits = std::pair<std::string, std::string>;
+
+    void showTerritoryError (const juce::String& error)
+    {
+        transferStatus.setText (error, juce::dontSendNotification);
+    }
+
+    static TerritoryEdits getTerritoryEdits (const Params& params)
+    {
+        return {params.at ("imageContourPalette").text, params.at ("imageContourCopies").text};
+    }
+
+    void updateTerritoryButtons()
+    {
+        const bool matrix = view.getSelectedId() == scoreMatrix && ! events.empty();
+        for (auto* button : {&copyContour, &copyColour, &clearTerritories, &undoTerritories})
+            button->setVisible (matrix);
+        if (! matrix)
+            return;
+        const bool multiple = recipe.params.at ("levels").integer > 1;
+        copyContour.setEnabled (multiple);
+        copyColour.setEnabled (multiple);
+        const auto [palette, copies] = getTerritoryEdits (recipe.params);
+        clearTerritories.setEnabled (! palette.empty() || ! copies.empty());
+        undoTerritories.setEnabled (! territoryEdits.empty());
+    }
+
+    juce::String setTerritoryEdits (const TerritoryEdits& edits, bool remember)
+    {
+        const auto previous = getTerritoryEdits (recipe.params);
+        if (previous == edits)
+            return {};
+        using P = guerrero::generator::GeneratorParam;
+        auto candidate = recipe.params;
+        candidate["imageContourPalette"] = P::makeText (edits.first);
+        candidate["imageContourCopies"] = P::makeText (edits.second);
+        const auto error = replaceReading (candidate, true);
+        if (error.isEmpty() && remember)
+        {
+            if (territoryEdits.size() == 32)
+                territoryEdits.erase (territoryEdits.begin());
+            territoryEdits.push_back (previous);
+        }
+        updateTerritoryButtons();
+        return error;
+    }
+
+    void copyTerritoryInMatrix (bool contour)
+    {
+        const juce::Component::SafePointer<ImageContourView> safe (this);
+        openTerritoryCopyDialog (*this, (int) recipe.params.at ("levels").integer, contour,
+            [safe, contour] (int source, int destination)
+            {
+                if (safe == nullptr)
+                    return juce::String ("Reopen the matrix to edit territories.");
+                using guerrero::generator::ImageContoursGenerator;
+                auto candidate = safe->recipe.params;
+                const auto error = contour ? ImageContoursGenerator::copyTerritoryContour (candidate, source, destination)
+                                           : ImageContoursGenerator::copyTerritoryColour (candidate, source, destination);
+                return error.empty() ? safe->setTerritoryEdits (getTerritoryEdits (candidate), true) : juce::String (error);
+            });
+    }
+
+    juce::String replaceReading (const Params& candidate, bool refreshGeometry = false)
+    {
+        auto updated = regenerate (candidate);
+        if (! updated.success)
+            return juce::String (updated.error);
+        events = std::move (updated.material.events);
+        recipe = std::move (updated.provenance);
+        if (refreshGeometry)
+        {
+            auto geometryParams = recipe.params;
+            geometryParams["imageContourOutput"] = guerrero::generator::GeneratorParam::makeText ("point-cloud");
+            auto geometry = regenerate (geometryParams);
+            points = std::move (geometry.material.objectPoints);
+            materials = std::move (geometry.material.objectMaterials);
+            for (const int mode : {contour, luminance, materialColours})
+                view.setItemEnabled (mode, ! points.empty());
+            updateCloudButtons();
+        }
+        transferStatus.setText ({}, juce::dontSendNotification);
+        repaint();
+        return {};
+    }
+
+    void editPitchRanges()
+    {
+        auto* dialog = new juce::AlertWindow ("Matrix pitch ranges",
+            "Enter pitch bounds in quarter tones (0–127). Choose a pitch grid for each contour group.",
+            juce::MessageBoxIconType::NoIcon, this);
+        const auto addPitch = [this, dialog] (const char* key, const char* label)
+        {
+            dialog->addTextEditor (key, juce::String ((int) recipe.params.at (key).integer), label);
+        };
+        const auto addGrid = [this, dialog] (const char* key, const char* label)
+        {
+            dialog->addComboBox (key, {"Quarter tones", "Semitones"}, label);
+            dialog->getComboBoxComponent (key)->setSelectedId (recipe.params.at (key).boolean ? 1 : 2);
+        };
+        addPitch ("lowPitch", "Image low pitch");
+        addPitch ("highPitch", "Image high pitch");
+        addGrid ("imageContourQuarterTones", "Image pitch grid");
+        dialog->addComboBox ("imageContourSeparateCopyRange", {"Use image range", "Use separate range"}, "Copy range");
+        auto* copyRange = dialog->getComboBoxComponent ("imageContourSeparateCopyRange");
+        copyRange->setSelectedId (recipe.params.at ("imageContourSeparateCopyRange").boolean ? 2 : 1);
+        addPitch ("imageContourCopyLow", "Copy low pitch");
+        addPitch ("imageContourCopyHigh", "Copy high pitch");
+        addGrid ("imageContourCopyQuarterTones", "Copy pitch grid");
+        copyRange->onChange = [dialog, copyRange]
+        {
+            const bool separate = copyRange->getSelectedId() == 2;
+            dialog->getTextEditor ("imageContourCopyLow")->setEnabled (separate);
+            dialog->getTextEditor ("imageContourCopyHigh")->setEnabled (separate);
+        };
+        copyRange->onChange();
+        dialog->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        const juce::Component::SafePointer<ImageContourView> safe (this);
+        const juce::Component::SafePointer<juce::AlertWindow> editor (dialog);
+        dialog->getButton ("Apply")->onClick = [safe, editor]
+        {
+            if (safe == nullptr || editor == nullptr)
+                return;
+            using P = guerrero::generator::GeneratorParam;
+            auto candidate = safe->recipe.params;
+            const bool separate = editor->getComboBoxComponent ("imageContourSeparateCopyRange")->getSelectedId() == 2;
+            for (const auto* key : {"lowPitch", "highPitch", "imageContourCopyLow", "imageContourCopyHigh"})
+            {
+                if (! editor->getTextEditor (key)->isEnabled())
+                    continue;
+                const auto text = editor->getTextEditorContents (key).trim().toStdString();
+                const auto* end = text.data() + text.size();
+                int pitch = -1;
+                const auto parsed = std::from_chars (text.data(), end, pitch);
+                if (parsed.ec != std::errc {} || parsed.ptr != end || pitch < 0 || pitch > 127)
+                {
+                    editor->setMessage ("Enter integer pitch bounds from 0 to 127.");
+                    return;
+                }
+                candidate[key] = P::makeInteger (pitch);
+            }
+            candidate["imageContourSeparateCopyRange"] = P::makeBoolean (separate);
+            for (const auto* key : {"imageContourQuarterTones", "imageContourCopyQuarterTones"})
+                candidate[key] = P::makeBoolean (editor->getComboBoxComponent (key)->getSelectedId() == 1);
+            const auto validRange = [&candidate] (const char* lowKey, const char* highKey, const char* gridKey)
+            {
+                const auto low = candidate.at (lowKey).integer;
+                const auto high = candidate.at (highKey).integer;
+                return low <= high && (candidate.at (gridKey).boolean || low + low % 2 <= high);
+            };
+            const auto* copyLow = separate ? "imageContourCopyLow" : "lowPitch";
+            const auto* copyHigh = separate ? "imageContourCopyHigh" : "highPitch";
+            if (! validRange ("lowPitch", "highPitch", "imageContourQuarterTones")
+                || ! validRange (copyLow, copyHigh, "imageContourCopyQuarterTones"))
+            {
+                editor->setMessage ("Each range must be ordered and include a pitch on its chosen grid.");
+                return;
+            }
+            if (const auto error = safe->replaceReading (candidate); error.isNotEmpty())
+                editor->setMessage (error);
+            else
+                editor->exitModalState (1);
+        };
+        dialog->enterModalState (true, nullptr, true);
+    }
+
+    bool isGeometryView() const
+    {
+        const auto mode = view.getSelectedId();
+        return mode == contour || mode == luminance || mode == materialColours;
+    }
+    void updateCloudButtons()
+    {
+        const bool available = isGeometryView() && ! points.empty();
+        station.setVisible (available);
+        saveCloud.setVisible (available);
+    }
+
+    void chooseCloudFile()
+    {
+        if (points.empty())
+            return;
+        const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+        cloudChooser = std::make_unique<juce::FileChooser> ("Save the displayed contour geometry",
+            folder.getChildFile ("image-contours.obj"), "*.obj;*.ply", true, false, this);
+        const juce::Component::SafePointer<ImageContourView> safe (this);
+        cloudChooser->launchAsync (juce::FileBrowserComponent::saveMode
+            | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+            [safe, exported = points] (const juce::FileChooser& chooser)
+            {
+                const auto file = chooser.getResult();
+                if (safe == nullptr || file == juce::File())
+                    return;
+                const auto error = writePointCloud (file, exported);
+                safe->transferStatus.setText (error.isEmpty() ? "Saved " + file.getFileName() : error,
+                                              juce::dontSendNotification);
+            });
+    }
+    juce::Rectangle<float> plotBounds() const
+    {
+        return getLocalBounds().reduced (12).withTrimmedTop (copyContour.isVisible() ? 88 : 60)
+            .withTrimmedLeft (52).withTrimmedBottom (38).toFloat();
+    }
+    juce::Point<float> imagePoint (juce::Point<float> position) const
+    {
+        const auto plot = plotBounds();
+        return {juce::jlimit (0.0f, 1.0f, (position.x - plot.getX()) / plot.getWidth()),
+                juce::jlimit (0.0f, 1.0f, (plot.getBottom() - position.y) / plot.getHeight())};
+    }
+    void updateExclusionButtons()
+    {
+        const bool geometry = isGeometryView();
+        addExclusion.setVisible (geometry);
+        addExclusion.setEnabled (lines.size() < 16 && pendingLine && pendingLine->first != pendingLine->second);
+        clearExclusions.setVisible (geometry);
+        clearExclusions.setEnabled (! lines.isEmpty());
+    }
     std::vector<guerrero::geometry::Point3> points;
     std::vector<guerrero::MaterialId> materials;
     std::vector<guerrero::MusicalEvent> events;
+    Recipe recipe;
+    juce::StringArray lines;
+    std::function<Result (const Params&)> regenerate;
+    std::vector<TerritoryEdits> territoryEdits;
+    std::optional<std::pair<juce::Point<float>, juce::Point<float>>> pendingLine;
+    bool drawingExclusion = false;
     juce::ComboBox view;
     juce::TextButton copyForPaste {"Copy for paste"};
     juce::TextButton sendToScore {"Send to score"};
+    compositionlab::ui::LabNumberField transpose {"Transpose", -127, 127, 1, 0, "q.t."};
+    juce::TextButton pitchRanges {"Pitch ranges..."};
+    juce::TextButton chooseTerritories {"Territories..."};
+    juce::TextButton copyContour {"Copy contour..."}, copyColour {"Copy colour..."};
+    juce::TextButton clearTerritories {"Clear edits"}, undoTerritories {"Undo territory edit"};
+    juce::TextButton addExclusion {"Add exclusion line"};
+    juce::TextButton clearExclusions {"Clear lines"};
+    juce::TextButton station {"3D Station"}, saveCloud {"Save 3D file..."};
+    std::unique_ptr<juce::FileChooser> cloudChooser;
     juce::Label transferStatus;
 };
 
@@ -2377,20 +3476,16 @@ public:
     using Line = guerrero::generator::SpectralLine;
     using PitchMapping = guerrero::generator::SpectrumPitchMapping;
     using Timbre = guerrero::OfflineRenderTimbre;
-    using PlayReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, Timbre, bool)>;
-    using SendReading = std::function<juce::String (const std::vector<Line>&, const PitchMapping&, const char*, bool, bool)>;
+    using PlayReading = std::function<juce::String (const std::string&, const std::vector<Line>&, const PitchMapping&, Timbre, bool, bool)>;
+    using SendReading = std::function<juce::String (const std::string&, const std::vector<Line>&, const PitchMapping&, const char*, bool, bool)>;
     using MapSelection = std::function<juce::String (const std::vector<Line>&, const PitchMapping&)>;
 
-    SpectrumChart (std::vector<Line> source, PitchMapping mapping, PlayReading play, std::function<void()> stop,
-                   SendReading send, MapSelection map, bool eliminateRepeated, bool allowCopy)
-        : lines (std::move (source)), playVisible (std::move (play)),
+    SpectrumChart (std::string element, std::vector<Line> source, PitchMapping mapping, PlayReading play,
+                   std::function<void()> stop, SendReading send, MapSelection map, bool eliminateRepeated, bool allowCopy,
+                   std::function<void (SpectrumChart&)> chooseElement)
+        : playVisible (std::move (play)),
           stopAudition (std::move (stop)), sendVisible (std::move (send))
     {
-        std::stable_sort (lines.begin(), lines.end(), [] (const auto& a, const auto& b)
-                          { return a.wavelengthNm < b.wavelengthNm; });
-        for (const auto& line : lines)
-            strongest = std::max (strongest, line.relativeIntensity);
-
         pitchLow.setValue (mapping.low);
         pitchHigh.setValue (mapping.high);
         pitchContractor.setValue (mapping.contractor);
@@ -2406,7 +3501,6 @@ public:
         threshold.setTitle ("Chart minimum intensity");
         threshold.setRange (0.0, 100.0, 1.0);
         threshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
-        threshold.setEnabled (strongest > 0);
         threshold.onValueChange = [this] { updateLines(); };
         addAndMakeVisible (threshold);
         for (size_t i = 0; i < bands.size(); ++i)
@@ -2414,7 +3508,6 @@ public:
             auto& button = bands[i];
             button.setButtonText (bandNames[i]);
             button.setTooltip ("Include the " + juce::String (bandNames[i]) + " intensity band");
-            button.setEnabled (strongest > 0);
             button.onClick = [this] { updateLines(); };
             addAndMakeVisible (button);
         }
@@ -2481,7 +3574,6 @@ public:
         auditionThreshold.setTitle ("Audition minimum intensity");
         auditionThreshold.setRange (0.0, 100.0, 1.0);
         auditionThreshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
-        auditionThreshold.setEnabled (strongest > 0);
         auditionThreshold.onValueChange = [this] { updateAudition(); };
         addAndMakeVisible (auditionThreshold);
         addAndMakeVisible (sendStatus);
@@ -2503,6 +3595,10 @@ public:
         addAndMakeVisible (auditionLine);
         stopButton.setEnabled (false);
         stopButton.onClick = [this] { stopListening(); };
+        repeatAudition.setTooltip ("Repeat the spectrum or selected line until stopped.");
+        repeatAudition.onClick = [this] { stopListening(); };
+        repeatAudition.setEnabled (playVisible != nullptr);
+        addAndMakeVisible (repeatAudition);
         timbre.setTitle ("Audition sound");
         timbre.addItem ("Sine waves", 1);
         timbre.addItem ("Piano", 2);
@@ -2520,10 +3616,40 @@ public:
             control->onChange = [this] { repaint(); };
             addAndMakeVisible (*control);
         }
-        updateLines();
+        elementButton.setTooltip ("Choose another preset from the periodic table");
+        elementButton.onClick = [this, chooseElement = std::move (chooseElement)] { chooseElement (*this); };
+        addAndMakeVisible (elementButton);
+        setSource (std::move (element), std::move (source));
     }
 
     ~SpectrumChart() override { stopListening(); }
+
+    void setSource (std::string element, std::vector<Line> source)
+    {
+        stopListening();
+        elementName = std::move (element);
+        lines = std::move (source);
+        std::stable_sort (lines.begin(), lines.end(), [] (const auto& a, const auto& b)
+                          { return a.wavelengthNm < b.wavelengthNm; });
+        strongest = 0;
+        for (const auto& line : lines)
+            strongest = std::max (strongest, line.relativeIntensity);
+        threshold.setEnabled (strongest > 0);
+        auditionThreshold.setEnabled (strongest > 0);
+        for (auto& band : bands)
+        {
+            band.setEnabled (strongest > 0);
+            if (strongest == 0)
+                band.setToggleState (false, juce::dontSendNotification);
+        }
+        const auto label = juce::String (elementName);
+        elementButton.setButtonText ("Element: " + label.substring (0, 1).toUpperCase() + label.substring (1));
+        intervalFirst.setSelectedId (0, juce::dontSendNotification);
+        intervalSecond.setSelectedId (0, juce::dontSendNotification);
+        auditionLine.setSelectedId (0, juce::dontSendNotification);
+        sendStatus.setText ({}, juce::dontSendNotification);
+        updateLines();
+    }
 
     void resized() override
     {
@@ -2541,6 +3667,7 @@ public:
         for (auto& band : bands)
             band.setBounds (bandRow.removeFromLeft (bandWidth));
         auto display = area.removeFromTop (28);
+        elementButton.setBounds (display.removeFromLeft (158).reduced (2, 1));
         chartView.setBounds (display.removeFromLeft (display.getWidth() / 2).reduced (2, 1));
         chartColour.setBounds (display.reduced (2, 1));
         auto chart = area.removeFromTop (132);
@@ -2555,6 +3682,7 @@ public:
         listen.setBounds (audition.removeFromLeft (108).reduced (2, 0));
         stopButton.setBounds (audition.removeFromLeft (56).reduced (2, 0));
         timbre.setBounds (audition.removeFromLeft (130).reduced (2, 0));
+        repeatAudition.setBounds (audition.removeFromLeft (90).reduced (2, 0));
         auto lineAudition = area.removeFromBottom (28);
         previousLine.setBounds (lineAudition.removeFromLeft (100).reduced (2, 0));
         nextLine.setBounds (lineAudition.removeFromLeft (86).reduced (2, 0));
@@ -2583,22 +3711,16 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
+        for (size_t i = 0; i < bands.size(); ++i)
+        {
+            const auto row = bands[i].getBounds();
+            g.setColour (juce::Colour (bandColours[i]));
+            g.fillRect (row.getX() + 24, row.getBottom() - 3, 18, 3);
+        }
         g.setColour (juce::Colour (0xff171b24));
         g.fillRect (plot);
         const bool pitchView = chartView.getSelectedId() == 2;
         const auto mapping = pitchMapping();
-        const auto axisX = [this, pitchView] (double value)
-        {
-            const auto unit = pitchView ? value / 127.0 : std::log (value / 100.0) / std::log (20.0);
-            return plot.getX() + plot.getWidth() * static_cast<float> (unit);
-        };
-        const auto lineX = [&] (const Line& line) -> std::optional<float>
-        {
-            if (! pitchView)
-                return axisX (line.wavelengthNm);
-            const auto pitch = mapping.map (line);
-            return pitch ? std::optional<float> (axisX (pitch->value)) : std::nullopt;
-        };
         g.setFont (12.0f);
         const auto ticks = pitchView ? std::array<int, 5> {0, 32, 64, 96, 127}
                                      : std::array<int, 5> {100, 200, 400, 800, 2000};
@@ -2615,7 +3737,7 @@ public:
         {
             if (! visible (line))
                 continue;
-            const auto x = lineX (line);
+            const auto x = lineX (line, mapping);
             if (! x)
                 continue;
             const auto strength = fraction (line);
@@ -2624,11 +3746,7 @@ public:
             if (known && chartColour.getSelectedId() == 1)
                 ink = juce::Colour (0xff418ee0).interpolatedWith (juce::Colour (0xffff8c43), strength);
             else if (known && chartColour.getSelectedId() == 2)
-            {
-                constexpr std::array<juce::uint32, bandNames.size()> palette {
-                    0xffeeeeee, 0xffe6d653, 0xff57d37a, 0xff5eb5ff, 0xff777eff, 0xffe66fd9, 0xffff6666};
-                ink = juce::Colour (palette[bandFor (line)]);
-            }
+                ink = juce::Colour (bandColours[bandFor (line)]);
             g.setColour (ink);
             const auto height = known ? juce::jmax (3.0f, strength * (plot.getHeight() - 3.0f)) : 8.0f;
             g.fillRect (*x - 1.0f, plot.getBottom() - height, 2.0f, height);
@@ -2637,13 +3755,67 @@ public:
         for (const auto* box : {&intervalFirst, &intervalSecond})
             if (const auto id = box->getSelectedId(); id > 0)
             {
-                if (const auto x = lineX (lines[(size_t) id - 1]))
+                if (const auto x = lineX (lines[(size_t) id - 1], mapping))
                     g.fillRect (*x - 3.0f, plot.getY(), 6.0f, 3.0f);
             }
     }
 
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        if (! event.mods.isLeftButtonDown() || ! plot.contains (event.position))
+            return;
+        const auto mapping = pitchMapping();
+        int picked = 0;
+        float distance = 7.0f;
+        for (size_t i = 0; i < lines.size(); ++i)
+        {
+            const auto& line = lines[i];
+            if (! visible (line))
+                continue;
+            if (const auto x = lineX (line, mapping))
+            {
+                const auto offset = std::abs (event.position.x - *x);
+                if (offset < distance)
+                {
+                    distance = offset;
+                    picked = (int) i + 1;
+                }
+            }
+        }
+        if (picked == 0)
+            return;
+        const auto first = intervalFirst.getSelectedId();
+        const auto second = intervalSecond.getSelectedId();
+        if (first != 0 && second != 0)
+        {
+            intervalFirst.setSelectedId (picked, juce::dontSendNotification);
+            intervalSecond.setSelectedId (0, juce::dontSendNotification);
+        }
+        else if (first == 0 && picked != second)
+            intervalFirst.setSelectedId (picked, juce::dontSendNotification);
+        else if (second == 0 && picked != first)
+            intervalSecond.setSelectedId (picked, juce::dontSendNotification);
+        updateInterval();
+    }
+
 private:
     static constexpr std::array<const char*, 7> bandNames {"ppp", "pp", "p", "mf", "f", "ff", "fff"};
+    static constexpr std::array<juce::uint32, bandNames.size()> bandColours {
+        0xffeeeeee, 0xffe6d653, 0xff57d37a, 0xff5eb5ff, 0xff777eff, 0xffe66fd9, 0xffff6666};
+
+    float axisX (double value) const
+    {
+        const auto unit = chartView.getSelectedId() == 2 ? value / 127.0 : std::log (value / 100.0) / std::log (20.0);
+        return plot.getX() + plot.getWidth() * static_cast<float> (unit);
+    }
+
+    std::optional<float> lineX (const Line& line, const PitchMapping& mapping) const
+    {
+        if (chartView.getSelectedId() != 2)
+            return axisX (line.wavelengthNm);
+        const auto pitch = mapping.map (line);
+        return pitch ? std::optional<float> (axisX (pitch->value)) : std::nullopt;
+    }
 
     float fraction (const Line& line) const
     {
@@ -2652,7 +3824,7 @@ private:
 
     size_t bandFor (const Line& line) const
     {
-        return std::min (bands.size() - 1, (size_t) (fraction (line) * (float) bands.size()));
+        return (size_t) std::max (0, line.dynamicBand());
     }
 
     bool visible (const Line& line) const
@@ -2758,7 +3930,8 @@ private:
             return;
         const auto id = timbre.getSelectedId();
         const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
-        const auto error = playVisible (selected, pitchMapping(), sound, uniqueAudition.getToggleState());
+        const auto error = playVisible (elementName, selected, pitchMapping(), sound, uniqueAudition.getToggleState(),
+                                        repeatAudition.getToggleState());
         auditionStarted = error.isEmpty();
         stopButton.setEnabled (auditionStarted);
         sendStatus.setText (auditionStarted ? "Audition started." : error, juce::dontSendNotification);
@@ -2792,7 +3965,7 @@ private:
             return;
 
         const bool copy = copyForPaste.getToggleState();
-        const auto error = sendVisible (selected, pitchMapping(), reading, uniqueSend.getToggleState(), copy);
+        const auto error = sendVisible (elementName, selected, pitchMapping(), reading, uniqueSend.getToggleState(), copy);
         if (copy && error.isEmpty())
         {
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
@@ -2846,14 +4019,14 @@ private:
         hasSelectedBands = std::any_of (bands.begin(), bands.end(),
                                          [] (const auto& band) { return band.getToggleState(); });
         unfiltered.setEnabled (hasSelectedBands || threshold.getValue() > 0);
-        bool hasVisibleLines = false;
+        int visibleCount = 0;
         const auto mapping = pitchMapping();
         juce::String values = "Wavelength (nm)  Frequency (THz)  Intensity      Band  Pitch (q.t.)\n";
         for (const auto& line : lines)
         {
             if (! visible (line))
                 continue;
-            hasVisibleLines = true;
+            ++visibleCount;
             const auto intensity = line.relativeIntensity > 0
                 ? juce::String (line.relativeIntensity) + " (" + juce::String (100.0f * fraction (line), 1) + "%)"
                 : juce::String ("Unknown");
@@ -2864,6 +4037,9 @@ private:
                    << juce::String (line.relativeIntensity > 0 ? bandNames[bandFor (line)] : "—").paddedRight (' ', 6)
                    << (pitch ? juce::String (pitch->value) : "—") << "\n";
         }
+        const bool hasVisibleLines = visibleCount > 0;
+        thresholdLabel.setText ("Min (%)   " + juce::String (visibleCount) + "/" + juce::String ((int) lines.size())
+                                + " lines", juce::dontSendNotification);
         if (! hasVisibleLines)
             values << "\nNo lines match the selected filters.\n";
         table.setText (values, false);
@@ -2876,7 +4052,9 @@ private:
             sendStatus.setText ("Low pitch must be at or below high pitch.", juce::dontSendNotification);
     }
 
+    std::string elementName;
     std::vector<Line> lines;
+    juce::TextButton elementButton;
     PlayReading playVisible;
     std::function<void()> stopAudition;
     SendReading sendVisible;
@@ -2904,6 +4082,7 @@ private:
     juce::Label sendStatus;
     juce::TextButton listen {"Listen to"};
     juce::TextButton stopButton {"Stop"};
+    juce::ToggleButton repeatAudition {"Repeat"};
     juce::TextButton previousLine {"Previous line"};
     juce::TextButton nextLine {"Next line"};
     juce::TextButton listenToLine {"Listen to line"};
@@ -2956,7 +4135,7 @@ class ElementPicker final : public juce::Component
     {
     public:
         void setPreset (const guerrero::generator::ElementSpectrum& element, int number,
-                        const ElementFamily& family)
+                        const ElementFamily& family, bool expanded)
         {
             atomicNumber = juce::String (number);
             accent = juce::Colour (family.accent);
@@ -2965,7 +4144,8 @@ class ElementPicker final : public juce::Component
                 return;
             std::string error;
             lines = SpectraToPitchGenerator::resolveLines (
-                {{"element", GeneratorParam::makeText (element.symbol)}}, error);
+                {{"element", GeneratorParam::makeText (element.symbol)},
+                 {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)}}, error);
             for (const auto& line : lines)
                 strongest = std::max (strongest, line.relativeIntensity);
         }
@@ -3015,18 +4195,31 @@ class ElementPicker final : public juce::Component
     };
 
 public:
-    explicit ElementPicker (std::function<void (int)> select)
+    ElementPicker (std::function<void (int)> select, bool presetsOnly, bool expanded)
     {
-        hint.setText ("Choose an element. Empty plots require custom wavelengths.",
+        hint.setText (presetsOnly ? "Choose an element with a preset spectrum."
+                                  : "Choose an element. Empty plots require custom wavelengths.",
                       juce::dontSendNotification);
         addAndMakeVisible (hint);
+        // Use the tile palette itself so the legend and the table agree.
+        constexpr std::array<int, 10> representatives {3, 4, 57, 89, 26, 13, 5, 1, 9, 2};
+        for (size_t i = 0; i < representatives.size(); ++i)
+        {
+            const auto family = elementFamily (representatives[i]);
+            auto& label = familyLabels[i];
+            label.setText (family.name, juce::dontSendNotification);
+            label.setColour (juce::Label::textColourId, juce::Colour (family.accent));
+            label.setFont (juce::Font {juce::FontOptions {13.0f}});
+            addAndMakeVisible (label);
+        }
         for (size_t i = 0; i < buttons.size(); ++i)
         {
-            const auto& element = guerrero::generator::elementSpectra[i];
+            const auto& element = expanded ? guerrero::generator::expandedElementSpectra[i]
+                                           : guerrero::generator::elementSpectra[i];
             auto& button = buttons[i];
             const auto number = (int) i + 1;
             const auto family = elementFamily (number);
-            button.setPreset (element, number, family);
+            button.setPreset (element, number, family, expanded);
             button.setButtonText (element.symbol);
             button.setTitle (juce::String (number) + " " + element.name + ", " + family.name);
             const auto description = *element.wavelengthsNm == '\0'
@@ -3034,7 +4227,10 @@ public:
                 : (*element.stage == '\0' ? "Original preset" : juce::String ("Preset, spectrum ") + element.stage);
             button.setTooltip (button.getTitle() + " · " + description);
             if (*element.wavelengthsNm == '\0')
+            {
                 button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa4a8ba));
+                button.setEnabled (! presetsOnly);
+            }
             button.onClick = [this, select, i]
             {
                 select ((int) i + 1);
@@ -3049,6 +4245,13 @@ public:
     {
         auto area = getLocalBounds().reduced (8);
         hint.setBounds (area.removeFromTop (28));
+        const int columns = area.getWidth() >= 600 ? 5 : 3;
+        const int rows = ((int) familyLabels.size() + columns - 1) / columns;
+        const auto legend = area.removeFromBottom (rows * 18);
+        for (int i = 0; i < (int) familyLabels.size(); ++i)
+            familyLabels[(size_t) i].setBounds (
+                legend.getX() + i % columns * legend.getWidth() / columns,
+                legend.getY() + i / columns * 18, legend.getWidth() / columns, 18);
         // Atomic numbers in their group positions. Lanthanides and actinides
         // occupy their own rows underneath the main table.
         static constexpr int positions[9][18] {
@@ -3075,8 +4278,26 @@ public:
 
 private:
     juce::Label hint;
+    std::array<juce::Label, 10> familyLabels;
     std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };
+
+void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly, bool expanded)
+{
+    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly, expanded);
+    const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (target.getScreenBounds());
+    const auto width = display != nullptr
+        ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
+    picker->setSize (width, width >= 616 ? 468 : 504);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (picker.release());
+    options.dialogTitle = "Elements";
+    options.componentToCentreAround = &target;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
 
 } // anonymous namespace
 
@@ -3138,6 +4359,23 @@ GeneratorLabPanel::GeneratorLabPanel()
     grammarModelsButton.onClick = [this] { showGrammarModels(); };
     grammarModelsButton.setTooltip ("Add, load or remove grammar models for this Lab session");
     addChildComponent (grammarModelsButton);
+    previousGrammarModelButton.setTitle ("Previous grammar model");
+    previousGrammarModelButton.setTooltip ("Load previous grammar model");
+    previousGrammarModelButton.onClick = [this]
+    {
+        if (previousGrammarModelButton.isEnabled())
+            loadGrammarModel (grammarModelIndex.value_or (grammarModels.size()) - 1);
+    };
+    nextGrammarModelButton.setTitle ("Next grammar model");
+    nextGrammarModelButton.setTooltip ("Load next grammar model");
+    nextGrammarModelButton.onClick = [this]
+    {
+        if (nextGrammarModelButton.isEnabled())
+            loadGrammarModel (grammarModelIndex ? *grammarModelIndex + 1 : 0);
+    };
+    addChildComponent (previousGrammarModelButton);
+    addChildComponent (nextGrammarModelButton);
+    updateGrammarModelNavigation();
     lSystemWorkButton.onClick = [this] { showLSystemWork(); };
     addChildComponent (lSystemWorkButton);
     lSystemCopyButton.onClick = [this] { copyScorePreviewForPaste ("L-system"); };
@@ -3202,7 +4440,7 @@ GeneratorLabPanel::GeneratorLabPanel()
     mosaicButton.onClick = [this] { showMosaicMenu(); };
     mosaicButton.setTooltip ("Collect Fractal Scape score tiles into a mosaic");
     addChildComponent (mosaicButton);
-    generatorSettingsButton.onClick = [this] { showGeneratorSettingsMenu(); };
+    generatorSettingsButton.onClick = [this] { showGeneratorSettingsMenu (&generatorSettingsButton); };
     addChildComponent (generatorSettingsButton);
     matrixButton.onClick = [this] { showFractalMatrix(); };
     matrixButton.setTooltip ("Inspect sampled cells and choose which class to transfer");
@@ -3210,6 +4448,23 @@ GeneratorLabPanel::GeneratorLabPanel()
 
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&content, false);
+    chaosObjectPlane.setName ("Chaos object view");
+    chaosObjectPlane.setTooltip ("Choose a projection. Drag the object to orbit, scroll to zoom, or Shift-drag to pan.");
+    chaosObjectPlane.addItemList ({"XY", "XZ", "YZ", "3D"}, 1);
+    chaosObjectPlane.setSelectedId (1, juce::dontSendNotification);
+    chaosObjectPlane.onChange = [this]
+    {
+        chaosObjectView.setAxisView (static_cast<Station3DView::AxisView> (chaosObjectPlane.getSelectedId() - 1));
+    };
+    chaosObjectView.onRotate = [this] (double yaw, double pitch)
+    {
+        chaosObjectPlane.setSelectedId (4, juce::dontSendNotification);
+        chaosObjectView.setAxisView (Station3DView::AxisView::Arbitrary);
+        chaosObjectView.setViewAngles (std::remainder (chaosObjectView.getViewYawDegrees() + yaw, 360.0),
+                                       chaosObjectView.getViewPitchDegrees() + pitch);
+    };
+    content.addChildComponent (chaosObjectView);
+    content.addChildComponent (chaosObjectPlane);
     viewport.setScrollBarsShown (true, false);
 
     const auto& presets = matrixPresets();
@@ -3265,14 +4520,65 @@ void GeneratorLabPanel::discardPreview()
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     if (pending && status.getText().startsWith ("Preview updating"))
         status.setText ("Preview cancelled.", juce::dontSendNotification);
     if (hadPreview)
         notifyPreviewChanged();
 }
 
+void GeneratorLabPanel::refreshReplayTiming()
+{
+    if (! previewActive || showingMosaic || storedReplayEvents.empty() || ! prepareReplayTiming)
+        return;
+    auto events = storedReplayEvents;
+    const auto error = prepareReplayTiming (events);
+    if (error.isNotEmpty())
+    {
+        discardPreview();
+        status.setText ("Replay refused: " + error, juce::dontSendNotification);
+        return;
+    }
+    previewResult.material.events = std::move (events);
+    notifyPreviewChanged();
+}
+
 void GeneratorLabPanel::notifyPreviewChanged()
 {
+    const auto& geometry = previewResult.material;
+    const bool showObject = previewActive && previewValid && previewResult.provenance.generatorId == "chaos-game"
+        && selectedId() == "chaos-game" && ! geometry.objectPoints.empty();
+    const bool layoutChanged = chaosObjectView.isVisible() != showObject;
+    chaosObjectView.setVisible (showObject);
+    chaosObjectPlane.setVisible (showObject);
+    if (showObject)
+    {
+        chaosObjectModel = guerrero::station::modelFromPoints (geometry.objectPoints);
+        const auto count = chaosObjectModel.points.size();
+        const bool hasVoices = geometry.objectVoices.size() == count;
+        const bool hasMaterials = geometry.objectMaterials.size() == count;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (hasVoices)
+                chaosObjectModel.points[i].voiceId = geometry.objectVoices[i];
+            if (hasMaterials)
+                chaosObjectModel.points[i].materialId = geometry.objectMaterials[i];
+        }
+        chaosObjectView.setColourMode (hasMaterials ? Station3DView::ColourMode::Material
+                                                   : Station3DView::ColourMode::Voice);
+        chaosObjectView.setModel (&chaosObjectModel);
+    }
+    else if (layoutChanged)
+    {
+        chaosObjectView.setModel (nullptr);
+        chaosObjectModel = {};
+        chaosObjectView.resetView();
+        chaosObjectView.setViewAngles (0, 0);
+        chaosObjectView.setAxisView (Station3DView::AxisView::XY);
+        chaosObjectPlane.setSelectedId (1, juce::dontSendNotification);
+    }
+    if (layoutChanged)
+        layoutRows();
     if (onPreviewChanged)
         onPreviewChanged();
 }
@@ -3368,6 +4674,8 @@ bool GeneratorLabPanel::setParameterList (const std::string& key,
         if (row.key == key && row.list != nullptr)
         {
             row.list->setItems (items);
+            if (row.browse != nullptr && std::find (graftKeys.begin(), graftKeys.end(), key) != graftKeys.end())
+                row.browse->setEnabled (! row.list->getItems().isEmpty());
             if (autoPreview && ! suppressPreview)
                 requestPreview();
             if (flush)
@@ -3561,6 +4869,8 @@ void GeneratorLabPanel::rebuildForGenerator()
     reserveRulesButton.setVisible (lSystem);
     restoreRulesButton.setVisible (lSystem);
     grammarModelsButton.setVisible (lSystem);
+    previousGrammarModelButton.setVisible (lSystem);
+    nextGrammarModelButton.setVisible (lSystem);
     lSystemWorkButton.setVisible (lSystem);
     lSystemCopyButton.setVisible (lSystem);
     captureGraftButton.setVisible (lSystem);
@@ -3590,7 +4900,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     mosaicButton.setVisible (selectedId() == "fractal-scape");
     matrixButton.setVisible (mosaicButton.isVisible());
     generatorSettingsButton.setVisible (mosaicButton.isVisible() || imageContours || brownian
-                                        || chaos);
+                                        || chaos || selectedId() == "cantor-set" || selectedId() == "bezier-contour");
     showingMosaic = false;
     elementsButton.setVisible (selectedId() == "spectra-to-pitch");
     spectrumButton.setVisible (elementsButton.isVisible());
@@ -3715,6 +5025,56 @@ void GeneratorLabPanel::rebuildForGenerator()
                     requestPreview();
             };
             content.addAndMakeVisible (*row.list);
+            if (spec.key == "matrixRgbPalette")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Campos RGB");
+                row.browse->setTooltip ("Load 127 sampled Campos colours or choose how to replace existing swatches");
+                row.browse->onClick = [this, list = row.list.get(), button = row.browse.get()]
+                {
+                    const auto previous = list->getItems();
+                    if (previous.isEmpty())
+                    {
+                        setParameterList ("matrixRgbPalette", camposRgbSwatches());
+                        return;
+                    }
+                    juce::PopupMenu menu;
+                    menu.addItem (1, "Replace swatches with Campos RGB", previous != camposRgbSwatches());
+                    menu.addItem (2, "Clear RGB swatches");
+                    const juce::Component::SafePointer<GeneratorLabPanel> safe (this);
+                    const juce::Component::SafePointer<compositionlab::ui::LabListField> field (list);
+                    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button),
+                        [safe, field, previous] (int choice)
+                        {
+                            if (choice == 0 || ! safe || ! field || field->getItems() != previous)
+                                return;
+                            safe->setParameterList ("matrixRgbPalette", choice == 1 ? camposRgbSwatches()
+                                                                                   : juce::StringArray {});
+                        });
+                };
+                content.addAndMakeVisible (*row.browse);
+            }
+            const auto graft = std::find (graftKeys.begin(), graftKeys.end(), spec.key);
+            if (graft != graftKeys.end())
+            {
+                const auto slot = (size_t) (graft - graftKeys.begin());
+                const auto label = "Graft " + juce::String::charToString ('A' + (int) slot);
+                row.capture = std::make_unique<juce::TextButton> ("From score");
+                row.capture->setTitle (label + " from score");
+                row.capture->setTooltip ("Replace this slot with the current score selection");
+                row.capture->onClick = [this, slot] { captureGraft (slot); };
+                content.addAndMakeVisible (*row.capture);
+                row.browse = std::make_unique<juce::TextButton> ("See graft");
+                row.browse->setTitle ("See " + label);
+                row.browse->setEnabled (! row.list->getItems().isEmpty());
+                row.browse->onClick = [this, slot] { seeGraft (slot); };
+                content.addAndMakeVisible (*row.browse);
+                row.list->onItemsChanged = [this, list = row.list.get(), preview = row.browse.get()]
+                {
+                    preview->setEnabled (! list->getItems().isEmpty());
+                    if (autoPreview && ! suppressPreview)
+                        requestPreview();
+                };
+            }
             if (spec.key == "cantorInitiator" || spec.key == "cantorGenerator"
                 || spec.key == "cantorDynamicsInitiator" || spec.key == "cantorDynamicsGenerator")
             {
@@ -3735,12 +5095,20 @@ void GeneratorLabPanel::rebuildForGenerator()
             if (spec.key == "fractalScoreModel")
             {
                 row.browse = std::make_unique<juce::TextButton> ("From score");
-                row.browse->onClick = [this] { captureFractalScoreModel(); };
+                row.browse->onClick = [this]
+                {
+                    if (const auto error = captureFractalScoreModel(); error.isNotEmpty())
+                        status.setText (error, juce::dontSendNotification);
+                    else
+                        refreshPreviewNow();
+                };
                 content.addAndMakeVisible (*row.browse);
             }
             if (spec.key == "ifsMaps")
             {
+                row.list->setInputRestrictions (512, "");
                 row.browse = std::make_unique<juce::TextButton> ("Draw map...");
+                row.browse->setTooltip ("Draw a 2D score map. Enter 3D maps as nine matrix values followed by X,Y,Z offsets.");
                 row.browse->onClick = [this] { showIfsMapEditor(); };
                 content.addAndMakeVisible (*row.browse);
             }
@@ -3782,6 +5150,17 @@ void GeneratorLabPanel::rebuildForGenerator()
 
             if (spec.key == "matrixVoicePolyphony")
                 row.text->setTooltip ("For column readings, enter one limit for all voices or comma-separated limits in destination order. Empty uses one pitch per voice.");
+            if (spec.key == "bezierPitches")
+            {
+                row.text->setTooltip ("Comma-separated quarter-tone pitches. Clear for a single curve.");
+                row.browse = std::make_unique<juce::TextButton> ("From score");
+                row.browse->setTooltip ("Join the selected pitches in score order, including chord tones");
+                row.browse->onClick = [this] { captureBezierPitches(); };
+                content.addAndMakeVisible (*row.browse);
+                row.capture = std::make_unique<juce::TextButton> ("Copy for paste");
+                row.capture->onClick = [this] { copyScorePreviewForPaste ("Bezier"); };
+                content.addAndMakeVisible (*row.capture);
+            }
             if (spec.key == "ifsScoreModel")
             {
                 row.browse = std::make_unique<juce::TextButton> ("From score");
@@ -3958,6 +5337,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     previewActive = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     notifyPreviewChanged();
     status.setText ("Parameters restored to their defaults.",
                     juce::dontSendNotification);
@@ -4030,6 +5410,13 @@ void GeneratorLabPanel::layoutRows()
 {
     const int width = juce::jmax (120, content.getWidth());
     int y = 2;
+    if (chaosObjectView.isVisible())
+    {
+        chaosObjectPlane.setBounds (2, y, 92, 24);
+        y += 26;
+        chaosObjectView.setBounds (2, y, width - 4, 176);
+        y += 180;
+    }
     int matrixPlaced = 0;
     for (auto& row : rows)
     {
@@ -4183,7 +5570,7 @@ void GeneratorLabPanel::resized()
         area.removeFromTop (4);
     }
 
-    if (selectedId() == "chaos-game")
+    if (selectedId() == "chaos-game" || selectedId() == "cantor-set" || selectedId() == "bezier-contour")
         generatorSettingsButton.setBounds (area.removeFromTop (28).removeFromLeft (122).reduced (0, 1));
 
     if (validateRulesButton.isVisible())
@@ -4203,8 +5590,11 @@ void GeneratorLabPanel::resized()
         restoreRulesButton.setBounds (growthRow.removeFromLeft (128));
         auto modelRow = area.removeFromTop (28).reduced (0, 1);
         const auto sideWidth = juce::jmin (112, modelRow.getWidth() / 3);
-        grammarModelsButton.setBounds (modelRow.removeFromLeft (sideWidth).reduced (2, 0));
-        saveGrammarButton.setBounds (modelRow.removeFromLeft (juce::jmin (154, modelRow.getWidth())).reduced (2, 0));
+        const auto labelWidth = juce::jmax (0, modelRow.getWidth() - 52);
+        grammarModelsButton.setBounds (modelRow.removeFromLeft (juce::jmin (100, labelWidth / 3)).reduced (2, 0));
+        previousGrammarModelButton.setBounds (modelRow.removeFromLeft (26).reduced (2, 0));
+        nextGrammarModelButton.setBounds (modelRow.removeFromLeft (26).reduced (2, 0));
+        saveGrammarButton.setBounds (modelRow.removeFromLeft (juce::jmin (154, 2 * labelWidth / 5)).reduced (2, 0));
         lSystemCopyButton.setBounds (modelRow.removeFromLeft (juce::jmin (114, modelRow.getWidth())).reduced (2, 0));
         auto graftRow = area.removeFromTop (28).reduced (0, 1);
         captureGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
@@ -4367,18 +5757,34 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
 
 namespace
 {
-constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
+void isolateGraft (guerrero::generator::GeneratorParams& params, size_t slot)
+{
+    using guerrero::generator::GeneratorParam;
+    params["axiom"] = GeneratorParam::makeText (std::string (1, (char) ('A' + slot)));
+    params["iterations"] = GeneratorParam::makeInteger (1);
+    for (const auto* key : {"rules", "localRulesW", "localRulesX", "localRulesY", "localRulesZ",
+                            "lsystemMaterialFilter"})
+        params[key] = GeneratorParam::makeText ("");
+    params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
+    params["manualSeedPoints"] = GeneratorParam::makeText ("");
+    params["lsystemBranch"] = GeneratorParam::makeInteger (-1);
+    params["lsystemTwoVoices"] = GeneratorParam::makeBoolean (false);
+    params["lsystemApplyLimits"] = GeneratorParam::makeBoolean (false);
+    params["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (false);
+}
 }
 
 void GeneratorLabPanel::showGraftSlots (bool capture)
 {
-    auto selection = capture ? readScoreGraftSelection() : std::string {};
-    if (capture && selection.empty())
+    auto selection = capture ? readScoreGraftSelection() : GraftSelection {};
+    if (capture && selection.text.empty())
         return;
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const auto* sourceScore = composition;
     const auto params = collectParams();
     juce::PopupMenu menu;
+    if (capture)
+        menu.addSectionHeader (selection.summary);
     for (size_t slot = 0; slot < graftKeys.size(); ++slot)
     {
         const bool occupied = ! juce::String (params.at (graftKeys[slot]).text).trim().isEmpty();
@@ -4406,7 +5812,7 @@ bool GeneratorLabPanel::captureGraft (size_t slot)
     return storeCapturedGraft (slot, readScoreGraftSelection());
 }
 
-std::string GeneratorLabPanel::readScoreGraftSelection()
+GeneratorLabPanel::GraftSelection GeneratorLabPanel::readScoreGraftSelection()
 {
     std::string text;
     const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
@@ -4419,18 +5825,34 @@ std::string GeneratorLabPanel::readScoreGraftSelection()
         grammarReport.setText (juce::String (error), juce::dontSendNotification);
         return {};
     }
-    return text;
+    std::set<guerrero::VoiceId> voices;
+    int tones = 0, rests = 0;
+    for (const auto& event : selected)
+    {
+        if (event.isRest())
+            ++rests;
+        else
+        {
+            voices.insert (event.voiceId);
+            tones += 1 + (int) event.chord.size();
+        }
+    }
+    juce::String counts;
+    counts << tones << (tones == 1 ? " tone" : " tones")
+           << " · " << (int) voices.size() << (voices.size() == 1 ? " voice" : " voices");
+    if (rests > 0)
+        counts << " · " << rests << (rests == 1 ? " rest" : " rests");
+    return {std::move (text), counts};
 }
 
-bool GeneratorLabPanel::storeCapturedGraft (size_t slot, const std::string& text)
+bool GeneratorLabPanel::storeCapturedGraft (size_t slot, const GraftSelection& selection)
 {
-    if (selectedId() != "l-system" || slot >= graftKeys.size() || text.empty())
+    if (selectedId() != "l-system" || slot >= graftKeys.size() || selection.text.empty())
         return false;
-    if (! setParameterList (graftKeys[slot], {juce::String (text)}, false))
+    if (! setParameterList (graftKeys[slot], {juce::String (selection.text)}, false))
         return false;
     refreshPreviewNow();
-    grammarReport.setText ("Captured selection in graft "
-                              + juce::String::charToString ((int) slot + 'A') + ".",
+    grammarReport.setText ("Graft " + juce::String::charToString ((int) slot + 'A') + " · " + selection.summary,
                            juce::dontSendNotification);
     return true;
 }
@@ -4477,20 +5899,63 @@ void GeneratorLabPanel::captureBrownianScoreModel()
         refreshPreviewNow();
 }
 
-void GeneratorLabPanel::captureFractalScoreModel()
+juce::String GeneratorLabPanel::captureFractalScoreModel()
 {
     const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
                                                 : std::vector<guerrero::MusicalEvent> {};
     std::string text;
     const auto error = guerrero::generator::FractalScapeGenerator::captureScoreModel (selected, text);
     if (! error.empty())
+        return juce::String (error);
+    setParameterList ("fractalScoreModel", splitListItems (juce::String (text), ';'), false);
+    const auto previous = collectParams();
+    if (previous.at ("mode").text != "score-model")
     {
-        status.setText (juce::String (error), juce::dontSendNotification);
+        // Switch first so a linked Mandelbrot/Julia pair retains its own viewport.
+        setParameterChoice ("mode", "score-model", false);
+        const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+        const FractalViewport model {"score-model", -0.5, 0.0, 3.0,
+                                     previous.at ("juliaReal").number, previous.at ("juliaImag").number,
+                                     0.0, -1, -1, "all", {}, {}, 0.0, 1.0, 0.0, 1.0, {}};
+        applyFractalViewport (model.parameters());
+    }
+    return {};
+}
+
+void GeneratorLabPanel::captureBezierPitches()
+{
+    const auto selected = getSelectedScoreEvents ? getSelectedScoreEvents()
+                                                : std::vector<guerrero::MusicalEvent> {};
+    std::vector<int> pitches;
+    for (const auto& event : selected)
+    {
+        if (! event.pitch)
+            continue;
+        pitches.push_back (event.pitch->value);
+        for (const auto& tone : event.chord)
+            pitches.push_back (tone.value);
+        if (pitches.size() > 256)
+            break;
+    }
+    if (pitches.size() < 2 || pitches.size() > 256)
+    {
+        status.setText ("Select 2 to 256 pitches, including chord tones.", juce::dontSendNotification);
         return;
     }
-
-    setParameterList ("fractalScoreModel", splitListItems (juce::String (text), ';'), false);
-    setParameterChoice ("mode", "score-model", false);
+    const auto [low, high] = std::minmax_element (pitches.begin(), pitches.end());
+    if (*low < 0 || *high > 127)
+    {
+        status.setText ("Bezier sequence pitches must be in 0..127.", juce::dontSendNotification);
+        return;
+    }
+    juce::StringArray values;
+    for (const auto pitch : pitches)
+        values.add (juce::String (pitch));
+    const auto params = collectParams();
+    setParameterNumber ("lowPitch", std::min (*low, (int) params.at ("lowPitch").integer), false);
+    setParameterNumber ("highPitch", std::max (*high, (int) params.at ("highPitch").integer), false);
+    setParameterNumber ("steps", std::max (2 * values.size() - 1, (int) params.at ("steps").integer), false);
+    setParameterText ("bezierPitches", values.joinIntoString (", "), false);
     refreshPreviewNow();
 }
 
@@ -4541,6 +6006,8 @@ void GeneratorLabPanel::showIfsMapEditor()
             if (juce::isPositiveAndBelow (replace, maps.size()))
             {
                 const auto fields = splitListItems (maps[replace], ',');
+                if (fields.size() == 12 || fields.size() == 13)
+                    return "Draw map edits only 2D maps. Append a map or choose a 2D row.";
                 if (fields.size() == 7)
                     row << "," << fields[6];
                 maps.set (replace, row);
@@ -4612,8 +6079,30 @@ void GeneratorLabPanel::showCantorCurve (bool dynamics)
     auto params = collectParams();
     const auto depth = static_cast<int> (params.at (key).integer);
     const auto layer = dynamics ? Cantor::Layer::Dynamics : Cantor::Layer::Pitch;
+    const juce::Component::SafePointer<GeneratorLabPanel> safe (this);
+    auto apply = [safe, key, dynamics] (int iteration) -> juce::String
+    {
+        if (safe == nullptr || safe->selectedId() != "cantor-set")
+            return "Reopen the Cantor work curve to apply an iteration.";
+        auto candidate = safe->collectParams();
+        using P = guerrero::generator::GeneratorParam;
+        candidate["cantorMode"] = P::makeText ("curves");
+        candidate[key] = P::makeInteger (iteration);
+        if (dynamics)
+            candidate["cantorDynamicsLayer"] = P::makeBoolean (true);
+        const auto generated = safe->registry.run ("cantor-set", candidate, (std::uint64_t) safe->seedField.getValue());
+        if (! generated.success)
+            return juce::String (generated.error);
+        const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+        safe->setParameterChoice ("cantorMode", "curves", false);
+        safe->setParameterNumber (key, iteration, false);
+        if (dynamics)
+            safe->setParameterBoolean ("cantorDynamicsLayer", true, false);
+        safe->refreshPreviewNow();
+        return {};
+    };
     juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (new CantorCurveView (std::move (params), layer, depth));
+    options.content.setOwned (new CantorCurveView (std::move (params), layer, depth, std::move (apply)));
     options.dialogTitle = dynamics ? "Cantor dynamics curve" : "Cantor pitch curve";
     options.componentToCentreAround = this;
     options.escapeKeyTriggersCloseButton = true;
@@ -4626,8 +6115,9 @@ void GeneratorLabPanel::showBrownianPathEditor()
 {
     const auto voice = static_cast<guerrero::VoiceId> (collectParams().at ("voice").integer);
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto editor = std::make_unique<BrownianPathEditor> (
-        voice, [safe, voice] (const BrownianPathEditor::Points& points, bool append) -> juce::String
+    auto editor = std::make_unique<compositionlab::PointPathEditor> (
+        "Brownian model plot", "Voice " + juce::String (voice) + " · Click to add points in order",
+        std::nullopt, [safe, voice] (const compositionlab::PointPathEditor::Points& points, bool append) -> juce::String
         {
             if (safe == nullptr || safe->selectedId() != "brownian-3d")
                 return "Select 3D Brownian before applying the path.";
@@ -4800,6 +6290,8 @@ bool GeneratorLabPanel::addGrammarModel()
                             "localRulesX", "localRulesY", "localRulesZ"})
         model.emplace (key, std::move (params.at (key)));
     grammarModels.push_back (std::move (model));
+    grammarModelIndex = grammarModels.size() - 1;
+    updateGrammarModelNavigation();
     grammarReport.setText ("Added model " + juce::String ((int) grammarModels.size()) + ".",
                            juce::dontSendNotification);
     return true;
@@ -4810,6 +6302,8 @@ bool GeneratorLabPanel::loadGrammarModel (size_t index)
     if (selectedId() != "l-system" || index >= grammarModels.size())
         return false;
     applyRules (grammarModels[index], true);
+    grammarModelIndex = index;
+    updateGrammarModelNavigation();
     grammarReport.setColour (juce::Label::textColourId, juce::Colour (0xff95d4ad));
     grammarReport.setText ("Loaded model " + juce::String ((int) index + 1) + ".",
                            juce::dontSendNotification);
@@ -4821,10 +6315,22 @@ bool GeneratorLabPanel::removeGrammarModel (size_t index)
     if (selectedId() != "l-system" || index >= grammarModels.size())
         return false;
     grammarModels.erase (grammarModels.begin() + (std::ptrdiff_t) index);
+    if (grammarModelIndex == index)
+        grammarModelIndex.reset();
+    else if (grammarModelIndex && index < *grammarModelIndex)
+        --*grammarModelIndex;
+    updateGrammarModelNavigation();
     grammarReport.setColour (juce::Label::textColourId, juce::Colour (0xff95d4ad));
     grammarReport.setText ("Removed model " + juce::String ((int) index + 1) + ".",
                            juce::dontSendNotification);
     return true;
+}
+
+void GeneratorLabPanel::updateGrammarModelNavigation()
+{
+    const auto count = grammarModels.size();
+    previousGrammarModelButton.setEnabled (grammarModelIndex.value_or (count) > 0);
+    nextGrammarModelButton.setEnabled ((grammarModelIndex ? *grammarModelIndex + 1 : 0) < count);
 }
 
 bool GeneratorLabPanel::collectExpandedGrammar (std::string& text)
@@ -4858,11 +6364,17 @@ void GeneratorLabPanel::showLSystemWork()
     }
     const auto depth = static_cast<int> (params.at ("iterations").integer);
     const auto seed = static_cast<std::uint64_t> (std::llround (seedField.getValue()));
-    auto readStage = [params = std::move (params), seed] (int generation)
+    std::array<bool, 4> occupiedGrafts {};
+    for (size_t slot = 0; slot < graftKeys.size(); ++slot)
+        occupiedGrafts[slot] = juce::String (params.at (graftKeys[slot]).text).trim().isNotEmpty();
+    auto readStage = [params = std::move (params), seed] (int generation, int graftSlot)
     {
         using namespace guerrero::generator;
         auto stepParams = params;
-        stepParams["iterations"] = GeneratorParam::makeInteger (generation);
+        if (graftSlot >= 0)
+            isolateGraft (stepParams, (size_t) graftSlot);
+        else
+            stepParams["iterations"] = GeneratorParam::makeInteger (generation);
         LSystemWorkView::Stage stage;
         stage.error = LSystemGenerator::expandedText (stepParams, stage.text);
         if (stage.error.empty())
@@ -4892,8 +6404,8 @@ void GeneratorLabPanel::showLSystemWork()
         }
         return stage;
     };
-    auto initial = readStage (depth);
-    auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, std::move (readStage));
+    auto initial = readStage (depth, -1);
+    auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, occupiedGrafts, std::move (readStage));
     work->setSize (560, 426);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (work.release());
@@ -4995,20 +6507,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     if (id == "image-contours")
         syncTerritoryEditButtons (territoryEdits (params));
     if (graftSlot)
-    {
-        using guerrero::generator::GeneratorParam;
-        params["axiom"] = GeneratorParam::makeText (std::string (1, (char) ('A' + *graftSlot)));
-        params["iterations"] = GeneratorParam::makeInteger (1);
-        for (const auto* key : {"rules", "localRulesW", "localRulesX", "localRulesY", "localRulesZ",
-                                "lsystemMaterialFilter"})
-            params[key] = GeneratorParam::makeText ("");
-        params["seedFromDocument"] = GeneratorParam::makeBoolean (false);
-        params["manualSeedPoints"] = GeneratorParam::makeText ("");
-        params["lsystemBranch"] = GeneratorParam::makeInteger (-1);
-        params["lsystemTwoVoices"] = GeneratorParam::makeBoolean (false);
-        params["lsystemApplyLimits"] = GeneratorParam::makeBoolean (false);
-        params["lsystemHorizontalOnly"] = GeneratorParam::makeBoolean (false);
-    }
+        isolateGraft (params, *graftSlot);
     guerrero::generator::GeneratorResult result;
     const auto seedFromScore = params.find ("seedFromDocument");
     const auto lsystemOutput = params.find ("lsystemOutput");
@@ -5030,6 +6529,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
         if (emptyFractalTransfer)
         {
             previewResult = {};
+            storedReplayEvents.clear();
             previewActive = false;
             notifyPreviewChanged();
         }
@@ -5039,6 +6539,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     }
 
     previewResult = std::move (result);
+    storedReplayEvents.clear();
     previewActive = true;
     previewValid = true;
     previewGraftSlot = graftSlot;
@@ -5064,23 +6565,11 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
 void GeneratorLabPanel::showElementPicker()
 {
     auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto picker = std::make_unique<ElementPicker> ([safe] (int atomicNumber)
+    openPeriodicTable (*this, [safe] (int atomicNumber)
     {
         if (safe != nullptr)
             safe->pickElement (atomicNumber);
-    });
-    const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
-    const auto width = display != nullptr
-        ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
-    picker->setSize (width, 432);
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (picker.release());
-    options.dialogTitle = "Elements";
-    options.componentToCentreAround = this;
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.launchAsync();
+    }, false, collectParams().at ("expandedSpectrum").boolean);
 }
 
 void GeneratorLabPanel::showSpectrumChart()
@@ -5097,16 +6586,19 @@ void GeneratorLabPanel::showSpectrumChart()
 
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const bool eliminateRepeated = params.at ("eliminateRepeated").boolean;
+    const bool expanded = params.at ("expandedSpectrum").boolean;
+    const auto elementName = params.at ("element").text;
     const SpectrumChart::PitchMapping mapping {static_cast<int> (params.at ("lowPitch").integer),
                                               static_cast<int> (params.at ("highPitch").integer),
                                               params.at ("spectrumContractor").number};
-    auto play = [safe, params] (const auto& selected, const auto& pitchMapping,
-                                guerrero::OfflineRenderTimbre timbre, bool unique)
+    auto play = [safe, params] (const auto& element, const auto& selected, const auto& pitchMapping,
+                                guerrero::OfflineRenderTimbre timbre, bool unique, bool repeat)
     {
         if (safe == nullptr || ! safe->onAuditionRequested)
             return juce::String ("Playback is unavailable.");
         using guerrero::generator::GeneratorParam;
         auto auditionParams = params;
+        auditionParams["element"] = GeneratorParam::makeText (element);
         auditionParams["startBeat"] = GeneratorParam::makeNumber (0);
         auditionParams["durationBeats"] = GeneratorParam::makeNumber (4);
         auditionParams["voice"] = GeneratorParam::makeInteger (1);
@@ -5117,7 +6609,7 @@ void GeneratorLabPanel::showSpectrumChart()
         guerrero::Composition audition;
         audition.name = "Elements spectrum";
         audition.events = std::move (result.material.events);
-        return safe->onAuditionRequested (audition, timbre);
+        return safe->onAuditionRequested (audition, timbre, repeat);
     };
     auto stop = [safe]
     {
@@ -5141,13 +6633,14 @@ void GeneratorLabPanel::showSpectrumChart()
                     safe->onCopyForPaste (std::move (events), "Elements mapped selection");
                 return juce::String (error);
             };
-        send = [safe, targetScore, params = std::move (params)] (const auto& selected, const auto& pitchMapping,
+        send = [safe, targetScore, params = std::move (params)] (const auto& element, const auto& selected, const auto& pitchMapping,
                                                                  const char* reading, bool unique, bool copy)
         {
             if (safe == nullptr || safe->composition != targetScore)
                 return juce::String ("Open the spectrum from the destination score.");
 
             auto transferParams = params;
+            transferParams["element"] = guerrero::generator::GeneratorParam::makeText (element);
             transferParams["readingMode"] = guerrero::generator::GeneratorParam::makeText (reading);
             transferParams["eliminateRepeated"] = guerrero::generator::GeneratorParam::makeBoolean (unique);
             auto result = generateVisibleSpectrum (std::move (transferParams), selected, pitchMapping);
@@ -5164,8 +6657,25 @@ void GeneratorLabPanel::showSpectrumChart()
         };
     }
     const bool allowCopy = send != nullptr && onCopyForPaste != nullptr;
-    auto chart = std::make_unique<SpectrumChart> (std::move (lines), mapping, std::move (play), std::move (stop),
-                                                  std::move (send), std::move (map), eliminateRepeated, allowCopy);
+    auto chart = std::make_unique<SpectrumChart> (elementName, std::move (lines), mapping, std::move (play), std::move (stop),
+        std::move (send), std::move (map), eliminateRepeated, allowCopy,
+        [expanded] (SpectrumChart& spectrum)
+        {
+            const auto openChart = juce::Component::SafePointer<SpectrumChart> (&spectrum);
+            openPeriodicTable (spectrum, [openChart, expanded] (int atomicNumber)
+            {
+                if (openChart == nullptr)
+                    return;
+                using namespace guerrero::generator;
+                const auto& element = elementSpectra[(size_t) atomicNumber - 1];
+                std::string sourceError;
+                auto preset = SpectraToPitchGenerator::resolveLines (
+                    {{"element", GeneratorParam::makeText (element.name)},
+                     {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)}}, sourceError);
+                if (! preset.empty())
+                    openChart->setSource (element.name, std::move (preset));
+            }, true, expanded);
+        });
     chart->setSize (590, allowCopy ? 690 : 664);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
@@ -5177,9 +6687,11 @@ void GeneratorLabPanel::showSpectrumChart()
     options.launchAsync();
 }
 
-void GeneratorLabPanel::showTerritoryPicker()
+namespace
 {
-    const auto params = collectParams();
+void openImageTerritoryPicker (juce::Component& target, const guerrero::generator::GeneratorParams& params,
+                               std::function<juce::String (const juce::StringArray&)> apply)
+{
     const auto levels = static_cast<int> (params.at ("levels").integer);
     const auto fallbackMaterial = (int) params.at ("material").integer;
     std::vector<std::pair<int, int>> assignments;
@@ -5216,55 +6728,49 @@ void GeneratorLabPanel::showTerritoryPicker()
             for (int i = 1; i <= levels; ++i)
                 active.add (juce::String (i));
     }
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (new TerritoryPicker (levels, active, assignments, std::move (apply)));
+    options.dialogTitle = "Image territories";
+    options.componentToCentreAround = &target;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+}
+
+void GeneratorLabPanel::showTerritoryPicker()
+{
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto picker = std::make_unique<TerritoryPicker> (levels, active, assignments, [safe] (const auto& selected)
+    openImageTerritoryPicker (*this, collectParams(), [safe] (const auto& selected)
     {
         if (safe == nullptr || safe->selectedId() != "image-contours")
-            return;
+            return juce::String ("Reopen Image Contours to choose territories.");
         {
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
             safe->setParameterNumber ("imageContourTerritory", 0, false);
             safe->setParameterList ("imageContourActiveTerritories", selected, false);
         }
         safe->refreshPreviewNow();
+        return juce::String {};
     });
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (picker.release());
-    options.dialogTitle = "Image territories";
-    options.componentToCentreAround = this;
-    options.escapeKeyTriggersCloseButton = true;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.launchAsync();
 }
 
 void GeneratorLabPanel::showTerritoryCopyMenu (bool contour)
 {
-    const auto levels = collectParams().at ("levels").integer;
+    const auto levels = (int) collectParams().at ("levels").integer;
     if (levels < 2)
     {
         status.setText ("Set at least two contour levels to copy between territories.", juce::dontSendNotification);
         return;
     }
-    juce::StringArray territories;
-    for (int i = 1; i <= levels; ++i)
-        territories.add (juce::String (i));
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    auto* alert = new juce::AlertWindow (contour ? "Copy contour" : "Copy colour", {},
-                                        juce::MessageBoxIconType::NoIcon, this);
-    alert->addComboBox ("source", territories, "Source territory");
-    alert->addComboBox ("destination", territories, "Destination territory");
-    alert->getComboBoxComponent ("source")->setSelectedId (1, juce::dontSendNotification);
-    alert->getComboBoxComponent ("destination")->setSelectedId (2, juce::dontSendNotification);
-    alert->addButton ("Copy", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    alert->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-    const auto dialog = juce::Component::SafePointer<juce::AlertWindow> (alert);
-    alert->enterModalState (true, juce::ModalCallbackFunction::create ([safe, dialog, contour] (int item)
+    openTerritoryCopyDialog (*this, levels, contour, [safe, contour] (int source, int destination)
     {
-        if (item == 1 && safe != nullptr && dialog != nullptr && safe->selectedId() == "image-contours")
-            safe->copyTerritory (dialog->getComboBoxComponent ("source")->getSelectedId(),
-                                 dialog->getComboBoxComponent ("destination")->getSelectedId(), contour);
-    }), true);
+        if (safe == nullptr || safe->selectedId() != "image-contours")
+            return juce::String ("Reopen Image Contours to edit territories.");
+        return safe->copyTerritory (source, destination, contour) ? juce::String() : safe->status.getText();
+    });
 }
 
 bool GeneratorLabPanel::copyTerritory (int source, int destination, bool contour)
@@ -5372,17 +6878,58 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
             if (safe != nullptr && safe->onCopyForPaste)
                 safe->onCopyForPaste (std::move (events), "Image matrix");
         };
-    std::function<juce::String (const std::vector<guerrero::MusicalEvent>&)> send;
+    std::function<juce::String (const std::vector<guerrero::MusicalEvent>&, const ImageContourView::Recipe&)> send;
     if (score.success && composition != nullptr)
-        send = [safe, destination = composition, recipe = std::move (score.provenance)] (const auto& events)
+        send = [safe, destination = composition] (const auto& events, const auto& recipe)
         {
             if (safe == nullptr || safe->composition != destination)
                 return juce::String ("Reopen the matrix from the destination score.");
             return safe->appendGeneratedEvents (events, "Send image matrix to score", &recipe);
         };
+    auto readScore = [safe, seed] (const ImageContourView::Params& candidate)
+    {
+        ImageContourView::Result result;
+        if (safe == nullptr || safe->selectedId() != "image-contours")
+        {
+            result.error = "Reopen the image matrix before changing its reading.";
+            return result;
+        }
+        return safe->registry.run ("image-contours", candidate, seed);
+    };
+    const auto exclusions = splitListItems (juce::String (params.at ("imageContourExclusionLines").text), ';');
+    auto editExclusions = [safe, seed] (juce::String entry)
+    {
+        if (safe == nullptr || safe->selectedId() != "image-contours")
+            return juce::String ("Reopen the image contours before editing exclusion lines.");
+        auto candidate = safe->collectParams();
+        juce::StringArray next;
+        if (entry.isNotEmpty())
+        {
+            next = splitListItems (juce::String (candidate.at ("imageContourExclusionLines").text), ';');
+            next.add (entry);
+        }
+        candidate["imageContourOutput"] = GeneratorParam::makeText ("point-cloud");
+        candidate["imageContourExclusionLines"] = GeneratorParam::makeText (joinListItems (next, ';').toStdString());
+        const auto checked = safe->registry.run ("image-contours", candidate, seed);
+        if (! checked.success)
+            return juce::String (checked.error);
+        safe->setParameterList ("imageContourExclusionLines", next);
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr && safe->selectedId() == "image-contours")
+                safe->showImageContourView();
+        });
+        return juce::String {};
+    };
     auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material),
-                                                        std::move (score.material.events), startInMatrix,
-                                                        std::move (copy), std::move (send));
+                                                        std::move (score), startInMatrix,
+                                                        exclusions, std::move (editExclusions),
+                                                        std::move (copy), std::move (send), std::move (readScore),
+        [safe] (const auto& geometry)
+        {
+            if (safe != nullptr && safe->onObjectOpened)
+                safe->onObjectOpened (geometry, "Image contour matrix");
+        });
     inspector->setSize (540, 420);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (inspector.release());
@@ -5526,17 +7073,23 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
     };
     const std::array<FractalIterationRange, 2> filters {
         iterationRange ("mandelbrotFilter"), iterationRange ("juliaFilter")};
+    const FractalSampling sampling {(int) params.at ("maxIterations").integer, params.at ("escapeRadius").number};
+    const auto sampleCompanion = [] (GeneratorLabPanel& panel, const auto& viewport)
+    {
+        auto companionParams = panel.collectParams();
+        for (const auto& [key, value] : viewport)
+            companionParams.insert_or_assign (key, value);
+        auto result = panel.registry.run ("fractal-scape", companionParams, (std::uint64_t) panel.seedField.getValue());
+        return std::pair {std::move (result.fractalMatrix), std::move (companionParams)};
+    };
     std::optional<FractalMatrixView::Comparison> companion;
     if (! linkedFractalViewport.empty()
         && areLinkedFractals (initialView.mode, linkedFractalViewport.at ("mode").text))
     {
-        auto companionParams = params;
-        for (const auto& [key, value] : linkedFractalViewport)
-            companionParams.insert_or_assign (key, value);
-        auto result = registry.run ("fractal-scape", companionParams, (std::uint64_t) seedField.getValue());
-        if (! result.fractalMatrix.cells.empty())
+        auto [companionMatrix, companionParams] = sampleCompanion (*this, linkedFractalViewport);
+        if (! companionMatrix.cells.empty())
             companion.emplace (FractalMatrixView::Comparison {
-                FractalViewport::fromMatrix (result.fractalMatrix, companionParams), std::move (result.fractalMatrix)});
+                FractalViewport::fromMatrix (companionMatrix, companionParams), std::move (companionMatrix)});
     }
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     std::function<void (FractalMatrixView::Events)> copyReading;
@@ -5561,32 +7114,226 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 return juce::String ("Reopen the matrix from the destination score.");
             return safe->appendGeneratedEvents (events, "Send Fractal Scape matrix to score", &recipe);
         };
-    auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
-        [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range)
+    std::function<Reading (FractalViewport&, juce::String&)> captureModel;
+    if (getSelectedScoreEvents)
+        captureModel = [safe, refreshReading, source = composition] (FractalViewport& next, juce::String& error)
+        {
+            if (safe == nullptr || safe->selectedId() != "fractal-scape" || safe->composition != source)
+            {
+                error = "Reopen the matrix from the source score.";
+                return Reading {};
+            }
+            const auto previous = safe->collectParams();
+            const auto suspended = safe->suspendedFractalViewport;
+            const auto priorView = next.parameters();
+            error = safe->captureFractalScoreModel();
+            if (error.isNotEmpty())
+                return Reading {};
+            const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+            auto imported = refreshReading (*safe);
+            if (imported.matrix.cells.empty())
+            {
+                safe->setParameterList ("fractalScoreModel",
+                    splitListItems (juce::String (previous.at ("fractalScoreModel").text), ';'), false);
+                safe->applyFractalViewport (priorView);
+                safe->suspendedFractalViewport = suspended;
+                refreshReading (*safe);
+                error = "Could not open a work matrix for the imported model.";
+            }
+            else
+                next = FractalViewport::fromMatrix (imported.matrix, safe->collectParams());
+            return imported;
+        };
+    const auto readScoreReading = [] (const auto& parameters)
+    {
+        const auto choiceId = [&parameters] (const char* key, const auto& choices)
+        {
+            const auto found = std::find (choices.begin(), choices.end(), parameters.at (key).text);
+            return found == choices.end() ? 1 : (int) (found - choices.begin()) + 1;
+        };
+        return FractalMatrixView::ScoreReading {
+            choiceId ("matrixReading", FractalMatrixView::scoreReadingModes),
+            parameters.at ("matrixSkipEmptyColumns").boolean, parameters.at ("matrixJoinRepeats").boolean,
+            parameters.at ("fractalContractY").number, (int) parameters.at ("fractalShiftY").integer,
+            parameters.at ("fractalMicrointervalDepth").number,
+            choiceId ("filamentMode", FractalMatrixView::filamentModes), (int) parameters.at ("filamentColours").integer,
+            {parameters.at ("fractalModelShiftX").number, parameters.at ("fractalModelShiftY").number,
+             (int) parameters.at ("fractalModelSteps").integer, (int) parameters.at ("fractalDurationBreaks").integer,
+             parameters.at ("fractalModelColourByOrigin").boolean}, (int) parameters.at ("inversePoints").integer,
+            {parameters.at ("matrixPitchSource").text == "palette", (int) parameters.at ("matrixScanVoices").integer,
+             juce::String (parameters.at ("matrixDestinationVoices").text),
+             juce::String (parameters.at ("matrixVoicePolyphony").text)}};
+    };
+    const auto initialScoreReading = readScoreReading (params);
+    auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
+        [safe, refreshReading, readScoreReading] (const FractalViewport& next, std::optional<FractalIterationEdit> iterationEdit,
+                                std::optional<FractalMatrixView::ScoreReading> scoreReading)
         {
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
                 return Reading {};
             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+            // Back can revisit an earlier selection even when the viewport did not move.
+            if (next.mode == "score-model" && ! scoreReading && ! iterationEdit)
+            {
+                const auto prior = safe->collectParams();
+                const juce::String current (prior.at ("fractalScoreModel").text);
+                if (current != next.scoreModel)
+                {
+                    safe->setParameterList ("fractalScoreModel", splitListItems (next.scoreModel, ';'), false);
+                    safe->applyFractalViewport (next.parameters());
+                    auto restored = refreshReading (*safe);
+                    if (restored.matrix.cells.empty())
+                    {
+                        safe->setParameterList ("fractalScoreModel", splitListItems (current, ';'), false);
+                        auto previousView = next.parameters();
+                        for (auto& [key, value] : previousView)
+                            value = prior.at (key);
+                        safe->applyFractalViewport (previousView);
+                        refreshReading (*safe);
+                    }
+                    return restored;
+                }
+            }
+            const bool enteringInverse = next.mode == "inverse-julia" && safe->fractalControlMode == "julia";
+            guerrero::generator::GeneratorParams priorViewport, priorSuspended;
+            bool priorInverseMatrix = false;
+            if (isPairedFractalMode (next.mode) && ! isPairedFractalMode (safe->fractalControlMode))
+                safe->suspendedFractalViewport.clear();
+            if (enteringInverse)
+            {
+                const auto prior = safe->collectParams();
+                priorInverseMatrix = prior.at ("inverseMatrix").boolean;
+                priorSuspended = safe->suspendedFractalViewport;
+                for (const auto& entry : next.parameters())
+                    priorViewport.emplace (entry.first, prior.at (entry.first));
+                if (! safe->linkedFractalViewport.empty())
+                    safe->suspendedFractalViewport = priorViewport;
+            }
             safe->applyFractalViewport (next.parameters());
-            if (range)
+            if (iterationEdit)
             {
                 const std::string prefix = next.mode == "julia" ? "juliaFilter" : "mandelbrotFilter";
-                safe->setParameterNumber (prefix + "Min", range->first, false);
-                safe->setParameterNumber (prefix + "Max", range->last, false);
-                safe->setParameterBoolean (prefix + "Enabled", range->enabled, false);
+                const auto applyIterations = [safe, &prefix] (const FractalIterationEdit& edit)
+                {
+                    safe->setParameterNumber (prefix + "Min", edit.range.first, false);
+                    safe->setParameterNumber (prefix + "Max", edit.range.last, false);
+                    safe->setParameterBoolean (prefix + "Enabled", edit.range.enabled, false);
+                    safe->setParameterNumber ("maxIterations", edit.sampling.maxIterations, false);
+                    safe->setParameterNumber ("escapeRadius", edit.sampling.escapeRadius, false);
+                };
+                const auto before = safe->collectParams();
+                const FractalIterationEdit previous {{before.at (prefix + "Enabled").boolean,
+                    (int) before.at (prefix + "Min").integer, (int) before.at (prefix + "Max").integer},
+                    {(int) before.at ("maxIterations").integer, before.at ("escapeRadius").number}};
+                applyIterations (*iterationEdit);
+                auto result = refreshReading (*safe);
+                if (result.matrix.cells.empty())
+                {
+                    applyIterations (previous);
+                    refreshReading (*safe);
+                }
+                return result;
             }
-            return refreshReading (*safe);
+            if (! scoreReading)
+                return refreshReading (*safe);
+            const auto& choices = FractalMatrixView::scoreReadingModes;
+            const auto& filaments = FractalMatrixView::filamentModes;
+            if (scoreReading->mode < 1 || scoreReading->mode > (int) choices.size()
+                || scoreReading->filamentMode < 1 || scoreReading->filamentMode > (int) filaments.size())
+                return Reading {};
+            const auto applyReading = [safe, &choices, &filaments, &next] (const auto& settings)
+            {
+                safe->setParameterChoice ("matrixReading", choices[(size_t) settings.mode - 1], false);
+                safe->setParameterBoolean ("matrixSkipEmptyColumns", settings.skipEmptyColumns, false);
+                safe->setParameterBoolean ("matrixJoinRepeats", settings.joinRepeats, false);
+                safe->setParameterNumber ("fractalContractY", settings.contractY, false);
+                safe->setParameterNumber ("fractalShiftY", settings.shiftY, false);
+                safe->setParameterNumber ("fractalMicrointervalDepth", settings.microintervalDepth, false);
+                safe->setParameterChoice ("filamentMode", filaments[(size_t) settings.filamentMode - 1], false);
+                safe->setParameterNumber ("filamentColours", settings.filamentColours, false);
+                safe->setParameterChoice ("matrixPitchSource", settings.routing.pitchByPalette ? "palette" : "height", false);
+                safe->setParameterNumber ("matrixScanVoices", settings.routing.scanVoices, false);
+                safe->setParameterList ("matrixDestinationVoices", splitListItems (settings.routing.destinationVoices, ','), false);
+                safe->setParameterText ("matrixVoicePolyphony", settings.routing.voicePolyphony, false);
+                if (next.mode == "score-model")
+                {
+                    safe->setParameterNumber ("fractalModelShiftX", settings.model.shiftX, false);
+                    safe->setParameterNumber ("fractalModelShiftY", settings.model.shiftY, false);
+                    safe->setParameterNumber ("fractalModelSteps", settings.model.steps, false);
+                    safe->setParameterNumber ("fractalDurationBreaks", settings.model.durationBreaks, false);
+                    safe->setParameterBoolean ("fractalModelColourByOrigin", settings.model.colourByOrigin, false);
+                }
+                if (next.mode == "inverse-julia")
+                    safe->setParameterNumber ("inversePoints", settings.inversePoints, false);
+            };
+            const auto previous = readScoreReading (safe->collectParams());
+            if (next.mode == "inverse-julia")
+                safe->setParameterBoolean ("inverseMatrix", true, false);
+            applyReading (*scoreReading);
+            auto updated = refreshReading (*safe);
+            if (updated.matrix.cells.empty())
+            {
+                applyReading (previous);
+                if (enteringInverse)
+                {
+                    safe->applyFractalViewport (priorViewport);
+                    safe->suspendedFractalViewport = std::move (priorSuspended);
+                    safe->setParameterBoolean ("inverseMatrix", priorInverseMatrix, false);
+                }
+                refreshReading (*safe);
+            }
+            return updated;
         }, std::move (copyReading), std::move (companion), [safe] (const FractalViewport& inactive)
         {
             if (safe != nullptr && safe->selectedId() == "fractal-scape")
                 safe->linkedFractalViewport = inactive.parameters();
-        }, filters, (int) params.at ("material").integer, std::move (openCloud),
+        }, filters, sampling, [safe, sampleCompanion] (const FractalViewport& viewport)
+        {
+            return safe != nullptr ? sampleCompanion (*safe, viewport.parameters()).first : FractalMatrixView::Matrix {};
+        }, (int) params.at ("material").integer, std::move (openCloud),
         fractalCloudScanOrder, [safe] (int order)
         {
             if (safe != nullptr)
                 safe->fractalCloudScanOrder = order;
-        }, std::move (send));
-    matrixView->setSize (530, 482);
+        }, std::move (send), FractalMatrixView::MosaicActions {
+            [safe] (const auto& events, const auto& recipe, auto colour)
+            {
+                if (safe == nullptr || safe->selectedId() != "fractal-scape")
+                    return juce::String ("Reopen the matrix from Fractal Scape.");
+                return safe->appendMosaicTile (events, recipe, colour);
+            },
+            [safe] { return safe != nullptr && ! safe->mosaic.events.empty(); },
+            [safe] { return safe != nullptr && safe->seeMosaic(); },
+            [safe]
+            {
+                if (safe != nullptr && safe->selectedId() == "fractal-scape")
+                    safe->clearMosaic();
+            }
+        }, std::move (captureModel), [safe] (juce::Component* target, juce::Component* work)
+        {
+            if (safe == nullptr || safe->selectedId() != "fractal-scape")
+                return;
+            const juce::Component::SafePointer<juce::Component> matrix (work);
+            safe->showGeneratorSettingsMenu (target, [safe, matrix] (bool saved, bool success)
+            {
+                if (safe == nullptr || matrix == nullptr)
+                    return;
+                if (saved || ! success)
+                {
+                    if (auto* view = dynamic_cast<FractalMatrixView*> (matrix.getComponent()))
+                        view->showStatus (safe->status.getText());
+                    return;
+                }
+                if (auto* window = matrix->findParentComponentOfClass<juce::DialogWindow>())
+                {
+                    if (auto updated = safe->makeFractalMatrix())
+                        window->setContentOwned (updated.release(), true);
+                    else
+                        window->exitModalState (1);
+                }
+            });
+        });
+    matrixView->setSize (530, 594);
     return matrixView;
 }
 
@@ -5595,7 +7342,7 @@ namespace
 size_t settingsSizeLimit (const std::string& id)
 {
     if (id == "l-system") return 4 * 1024 * 1024;
-    if (id == "fractal-scape") return 65536;
+    if (id == "fractal-scape" || id == "cantor-set" || id == "bezier-contour") return 65536;
     if (id == "chaos-game") return 2 * 1024 * 1024;
     if (id == "brownian-3d") return guerrero::generator::kMaxBrownianModelBytes + 65536;
     if (id == "image-contours") return 4 * ((guerrero::image::kMaxPgmFileBytes + 2) / 3) + 65536;
@@ -5622,28 +7369,30 @@ juce::var encodeSettingsParameters (const guerrero::generator::GeneratorParams& 
 }
 }
 
-void GeneratorLabPanel::showGeneratorSettingsMenu()
+void GeneratorLabPanel::showGeneratorSettingsMenu (juce::Component* target, std::function<void (bool, bool)> completed)
 {
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const auto id = selectedId();
     juce::PopupMenu menu;
-    menu.addItem (juce::String (L"Save settings\u2026"), [safe, id]
+    menu.addItem (juce::String (L"Save settings\u2026"), [safe, id, completed]
     {
         if (safe != nullptr && safe->selectedId() == id)
-            safe->chooseGeneratorSettingsFile (true);
+            safe->chooseGeneratorSettingsFile (true, completed);
     });
-    menu.addItem (juce::String (L"Load settings\u2026"), [safe, id]
+    menu.addItem (juce::String (L"Load settings\u2026"), [safe, id, completed]
     {
         if (safe != nullptr && safe->selectedId() == id)
-            safe->chooseGeneratorSettingsFile (false);
+            safe->chooseGeneratorSettingsFile (false, completed);
     });
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&generatorSettingsButton));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target));
 }
 
-void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
+void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save, std::function<void (bool, bool)> completed)
 {
     const auto id = selectedId();
     const juce::String name = id == "l-system" ? "L-system"
+                            : id == "cantor-set" ? "Cantor"
+                            : id == "bezier-contour" ? "Bezier contour"
                             : id == "image-contours" ? "image contour"
                             : id == "chaos-game" ? "Chaos Game"
                             : id == "brownian-3d" ? "3D Brownian" : "Fractal Scape";
@@ -5655,15 +7404,14 @@ void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
     const auto chooserFlags = juce::FileBrowserComponent::canSelectFiles |
         (save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
               : juce::FileBrowserComponent::openMode);
-    fileChooser->launchAsync (chooserFlags, [safe, save, id] (const juce::FileChooser& chooser)
+    fileChooser->launchAsync (chooserFlags, [safe, save, id, completed = std::move (completed)] (const juce::FileChooser& chooser)
     {
         const auto file = chooser.getResult();
         if (safe == nullptr || file == juce::File() || safe->selectedId() != id)
             return;
-        if (save)
-            safe->saveGeneratorSettings (file);
-        else
-            safe->loadGeneratorSettings (file);
+        const bool success = save ? safe->saveGeneratorSettings (file) : safe->loadGeneratorSettings (file);
+        if (completed)
+            completed (save, success);
     });
 }
 
@@ -5682,6 +7430,15 @@ bool GeneratorLabPanel::saveGeneratorSettings (const juce::File& file)
             return false;
         }
     const auto current = collectParams();
+    if (id == "cantor-set" || id == "bezier-contour")
+    {
+        const auto candidate = registry.run (id, current, static_cast<std::uint64_t> (seedField.getValue()));
+        if (! candidate.success)
+        {
+            status.setText ("Settings not saved: " + juce::String (candidate.error), juce::dontSendNotification);
+            return false;
+        }
+    }
     auto params = encodeSettingsParameters (current);
     auto root = juce::var (new juce::DynamicObject());
     root.getDynamicObject()->setProperty ("format", juce::String (id));
@@ -5887,7 +7644,7 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
             path.text = source.getFullPathName().toStdString();
         }
     }
-    if (id == "image-contours" || id == "brownian-3d")
+    if (id == "image-contours" || id == "brownian-3d" || id == "cantor-set" || id == "bezier-contour")
     {
         const auto candidate = registry.run (id, params, static_cast<std::uint64_t> ((juce::int64) seed));
         if (! candidate.success)
@@ -5991,10 +7748,20 @@ bool GeneratorLabPanel::addToMosaic (std::optional<guerrero::MaterialId> colour)
                         juce::dontSendNotification);
         return false;
     }
+    const auto error = appendMosaicTile (tile, previewResult.provenance, colour, previewMaterialOverride);
+    if (error.isNotEmpty())
+        status.setText (error, juce::dontSendNotification);
+    return error.isEmpty();
+}
+
+juce::String GeneratorLabPanel::appendMosaicTile (const std::vector<guerrero::MusicalEvent>& tile,
+                                                  const guerrero::generator::GeneratorProvenance& recipe,
+                                                  std::optional<guerrero::MaterialId> colour,
+                                                  std::optional<guerrero::MaterialId> sourceOverride)
+{
     if (tile.size() > guerrero::limits::kMaxEventsPerComposition - mosaic.events.size())
     {
-        status.setText ("This tile would exceed the mosaic event limit.", juce::dontSendNotification);
-        return false;
+        return "This tile would exceed the mosaic event limit.";
     }
     for (auto event : tile)
     {
@@ -6003,13 +7770,12 @@ bool GeneratorLabPanel::addToMosaic (std::optional<guerrero::MaterialId> colour)
             event.materialId = *colour;
         mosaic.events.push_back (std::move (event));
     }
-    mosaicTiles.push_back ({previewResult.provenance, tile.size(),
-                            colour ? colour : previewMaterialOverride});
+    mosaicTiles.push_back ({recipe, tile.size(), colour ? colour : sourceOverride});
     status.setText ("Added " + juce::String ((int) tile.size()) + " events to the mosaic.",
                     juce::dontSendNotification);
     if (showingMosaic)
         notifyPreviewChanged();
-    return true;
+    return {};
 }
 
 bool GeneratorLabPanel::seeMosaic()
@@ -6124,6 +7890,7 @@ void GeneratorLabPanel::cancelPreview()
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
 }
@@ -6135,6 +7902,7 @@ void GeneratorLabPanel::clearPreview()
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     status.setText ("Preview cleared.", juce::dontSendNotification);
     notifyPreviewChanged();
 }
@@ -6178,10 +7946,21 @@ bool GeneratorLabPanel::replayPassage (std::size_t index)
         status.setText ("Replay refused: " + juce::String (result.error), juce::dontSendNotification);
         return false;
     }
+    auto storedEvents = result.material.events;
+    if (prepareReplayTiming)
+    {
+        const auto error = prepareReplayTiming (result.material.events);
+        if (error.isNotEmpty())
+        {
+            status.setText ("Replay refused: " + error, juce::dontSendNotification);
+            return false;
+        }
+    }
     previewScheduler.cancel();
     showingMosaic = false;
     previewGraftSlot.reset();
     previewResult = std::move (result);
+    storedReplayEvents = std::move (storedEvents);
     previewActive = true;
     previewValid = false;
     status.setText ("Replayed " + juce::String ((int) previewResult.material.events.size())
@@ -6222,6 +8001,7 @@ bool GeneratorLabPanel::regeneratePassage (std::size_t index)
     showingMosaic = false;
     previewGraftSlot.reset();
     previewResult = std::move (result);
+    storedReplayEvents.clear();
     previewActive = true;
     previewValid = true;
     status.setText ("Preview: " + juce::String (recipe.generatorId)
@@ -6311,10 +8091,13 @@ juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrer
     auto added = events;
     for (auto& event : added)
         event.id = ++lastId;
+    if (prepareScoreTiming)
+        if (const auto error = prepareScoreTiming (added); error.isNotEmpty())
+            return "Send refused: " + error;
     if (recipe != nullptr)
     {
         composition->generatorPassages.push_back (
-            guerrero::generator::describePassage (*recipe, added, 0, added.size(), materialOverride));
+            guerrero::generator::describePassage (*recipe, added, 0, added.size(), materialOverride, &events));
     }
     else
     {
@@ -6322,7 +8105,7 @@ juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrer
         for (const auto& tile : mosaicTiles)
         {
             composition->generatorPassages.push_back (
-                guerrero::generator::describePassage (tile.recipe, added, offset, tile.count, tile.colour));
+                guerrero::generator::describePassage (tile.recipe, added, offset, tile.count, tile.colour, &events));
             offset += tile.count;
         }
     }
@@ -6335,6 +8118,7 @@ juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrer
     showingMosaic = false;
     previewValid = false;
     previewResult = {};
+    storedReplayEvents.clear();
     status.setText ("Added " + juce::String ((int) added.size()) + " events to the document.",
                     juce::dontSendNotification);
     replayButton.setEnabled (true);

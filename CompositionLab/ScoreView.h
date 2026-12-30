@@ -34,12 +34,17 @@ public:
         return previewEvents != nullptr ? (int) previewEvents->size() : 0;
     }
 
-    void setShowPitch (bool on)       { showPitch = on; repaint(); }
-    void setShowDynamics (bool on)    { showDynamics = on; repaint(); }
-    void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; repaint(); }
+    void setShowPitch (bool on)       { showPitch = on; refreshHoveredEvent(); }
+    void setShowDurationOverview (bool on) { showDurationOverview = on; repaint(); }
+    bool showsDurationOverview() const noexcept { return showDurationOverview; }
+    juce::Rectangle<float> durationOverviewBoundsForTest() const { return durationOverviewArea(); }
+    void setShowDynamics (bool on)    { showDynamics = on; refreshHoveredEvent(); }
+    void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; refreshHoveredEvent(); }
     bool showsDynamicsBesideNotes() const { return dynamicsBesideNotes; }
     void setShowMaterials (bool on)   { showMaterials = on; repaint(); }
     void setShowMeasures (bool on)    { showMeasures = on; repaint(); }
+    void setMeasureBarBelowScore (bool below) { measureBarBelowScore = below; repaint(); }
+    bool isMeasureBarBelowScore() const noexcept { return measureBarBelowScore; }
     void setShowMasses (bool on)      { showMasses = on; repaint(); }
     void setShowSections (bool on)    { showSections = on; repaint(); }
     void setShowDensity (bool on)     { showDensity = on; repaint(); }
@@ -50,26 +55,30 @@ public:
     void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
     void setShowArticulations (bool on) { showArticulations = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
-    void setShowStaff (bool on)       { showStaff = on; repaint(); }
+    void setShowStaff (bool on)       { showStaff = on; refreshHoveredEvent(); }
     void setShowVerticalStaff (bool on);
     void showVerticalStaffWindow();
     void setPlotTint (std::optional<juce::Colour> tint);
     std::optional<juce::Colour> getPlotTint() const noexcept { return plotTint; }
-    void setBassClef (bool on) { bassClef = on; repaint(); }
+    void setBassClef (bool on) { bassClef = on; refreshHoveredEvent(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
     void setShowSecondLayer (bool on);
     void setShowArticulationPhrases (bool on) { showArticulationPhrases = on; repaint(); }
     void setShowTempi (bool on)       { showTempi = on; repaint(); }
     void setShowTupletMesh (bool on)  { showTupletMesh = on; repaint(); }
-    void setShowGraceNotes (bool on)  { showGraceNotes = on; repaint(); }
+    void setShowGraceNotes (bool on);
 
     void setColourMode (compositionlab::ScoreColourMode mode);
     void setShowPointerPitch (bool on) { showPointerPitch = on; repaint(); }
+    void setShowPointerTime (bool on) { showPointerTime = on; repaint(); }
+    bool showsPointerTime() const noexcept { return showPointerTime; }
     void setPlotPointerForTest (juce::Point<float> point) { plotPointer = point; }
     juce::String pointerPitchText() const;
+    juce::String pointerTimeText() const;
     juce::String pointerTupletTextForTest() const { return pointerTupletText (visibleTupletGuides()); }
     juce::String selectedPitchInformation() const;
     juce::String polyphonySummary() const;
+    std::map<guerrero::VoiceId, std::uint32_t> voicePitchPeaks() const;
     using ScoreMatrixColumn = std::pair<guerrero::VoiceId, bool>;
     struct ScoreMatrixCell
     {
@@ -89,15 +98,19 @@ public:
     }
 
     // -1 = all voices.
-    void setVoiceFilter (int voice);
+    // A peak of -1 selects all polyphonic voices. Zero disables peak filtering.
+    void setVoiceFilter (int voice, int peak = 0);
     using IdRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
-    void setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges);
-    const IdRanges& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
+    // An absent voice filter shows all voices. An empty selection shows none.
+    void setScoreFilters (std::optional<IdRanges> voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges);
+    const std::optional<IdRanges>& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
     const IdRanges& scoreMaterialFilter() const noexcept { return scoreMaterialRanges; }
+    const IdRanges& scoreInstrumentFilter() const noexcept { return scoreInstrumentRanges; }
     void setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> voices);
 
-    // 0..1 across the score's time range; negative hides the playhead.
-    void setPlayhead (double fraction) { playhead = fraction; repaint(); }
+    // Seconds since playback began. A negative value hides the playhead.
+    void setPlayheadSeconds (double seconds);
+    float playheadXForTest() const { return xForTime (playheadBeat); }
 
     struct RhythmAddress
     {
@@ -216,6 +229,9 @@ private:
     bool inSystem (guerrero::VoiceId voice) const;
     bool eventIsVisible (const guerrero::MusicalEvent& event, bool secondLayer) const;
     bool voiceIsVisible (guerrero::VoiceId voice) const;
+    std::vector<guerrero::MusicalEvent> collectSoundingNotes (bool visibleOnly) const;
+    void cachePolyphonicVoices();
+    std::uint32_t instrumentForVoice (guerrero::VoiceId voice) const;
     std::optional<RhythmAddress> resolveRhythmAddress (
         guerrero::VoiceId voice, std::uint32_t slot,
         std::optional<guerrero::RationalBeatTime> time) const;
@@ -231,6 +247,13 @@ private:
     std::uint32_t subdivisionCount (const guerrero::RhythmGrid* grid, guerrero::VoiceId voice,
                                     std::uint32_t measure, std::uint32_t beat) const;
     juce::Rectangle<float> plotArea() const;
+    juce::Rectangle<float> timelineArea() const;
+    juce::Rectangle<float> bottomMeasureBarArea() const;
+    void drawBottomMeasureBar (juce::Graphics&, juce::Rectangle<float>) const;
+    juce::Rectangle<float> durationOverviewArea() const;
+    juce::Rectangle<float> durationLaneBounds (const guerrero::MusicalEvent&, juce::Rectangle<float> area,
+                                                bool compact) const;
+    void drawDurationOverview (juce::Graphics&, juce::Rectangle<float> area) const;
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
     void clampView();
@@ -246,6 +269,7 @@ private:
                          juce::Rectangle<float> bounds) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
                              juce::Colour fallback) const;
+    juce::Colour primaryNoteColour (const guerrero::MusicalEvent& event) const;
     void cacheMonoDynamics();
     juce::String eventText (const guerrero::MusicalEvent& event) const;
     const std::vector<guerrero::QuarterTonePitch>& displayedChordTones (const guerrero::MusicalEvent& event) const;
@@ -253,6 +277,7 @@ private:
     const guerrero::MusicalEvent* inspectedEvent (bool& secondLayer) const;
     void computeExtents();
     void timerCallback() override;
+    void refreshHoveredEvent();
     bool findEventAt (juce::Point<float> pos, bool& secondLayer, int& index) const;
     void selectEvent (bool secondLayer, int index, bool toggle = false);
     bool isSelected (bool secondLayer, guerrero::EventId id) const;
@@ -281,13 +306,17 @@ private:
     juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;
     void toggleStaffPin();
     void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const;
-    void drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area, bool besideNotes) const;
+    enum class DynamicPlacement { Ruler, Notes, Duration, Overview };
+    void drawDynamicMarks (juce::Graphics&, juce::Rectangle<float>, DynamicPlacement) const;
 
     const guerrero::Composition* composition = nullptr;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
 
     bool showPitch = true;
+    bool measureBarBelowScore = false;
+    bool showDurationOverview = false;
     bool showPointerPitch = false;
+    bool showPointerTime = false;
     bool showDynamics = true;
     bool dynamicsBesideNotes = false;
     bool showMaterials = true;
@@ -314,8 +343,11 @@ private:
         = compositionlab::ScoreColourMode::Material;
     std::map<guerrero::RationalBeatTime, double> monoDynamics;
     int voiceFilter = -1;
-    IdRanges scoreVoiceRanges;
+    int voicePeakFilter = 0;
+    std::vector<guerrero::VoiceId> polyphonicVoices;
+    std::optional<IdRanges> scoreVoiceRanges;
     IdRanges scoreMaterialRanges;
+    IdRanges scoreInstrumentRanges;
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
     bool hoveredSecondLayer = false;
@@ -326,7 +358,13 @@ private:
     std::optional<guerrero::RationalBeatTime> verticalStaffPinnedBeat;
     std::unique_ptr<juce::DocumentWindow> verticalStaffWindow;
     std::optional<juce::Point<float>> plotPointer;
-    double playhead = -1.0;
+    struct PlaybackTempo
+    {
+        double beat, seconds, bpm;
+    };
+    std::vector<PlaybackTempo> playbackTempi;
+    void cachePlaybackTempi();
+    double playheadBeat = -1.0;
     std::optional<RhythmAddress> editCursor;
     // A zero count means two realised events disagreed about the beat's mesh.
     std::map<std::tuple<guerrero::VoiceId, std::uint32_t, std::uint32_t>, std::uint32_t> inferredMesh;

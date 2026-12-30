@@ -1,6 +1,6 @@
 #pragma once
 
-// The 3D station viewport: an orthographic view of the station points in the
+// The 3D station viewport: an orthographic or perspective view of the points in the
 // chosen axis view (XY time/pitch, XZ time/dynamics, YZ pitch/dynamics or an
 // arbitrary yaw/pitch), with zoom/pan, colour modes and voice/material tracers.
 // Dragging rotates the model; Shift-drag or middle/right-drag pans; two touch
@@ -14,12 +14,13 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <utility>
 
 class Station3DView : public juce::Component
 {
 public:
     enum class AxisView { XY = 0, XZ, YZ, Arbitrary };
-    enum class ColourMode { Voice = 0, Material, Dynamics };
+    enum class ColourMode { Voice = 0, Material, Dynamics, SignedZ, UnitZ };
     enum class TracerMode { None = 0, Voice, Material };
 
     Station3DView() = default;
@@ -33,15 +34,22 @@ public:
         guerrero::geometry::Point3 position;
     };
     std::optional<SegmentHit> segmentAt (juce::Point<float> screen) const;
+    void inspectPointAt (juce::Point<float> screen);
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
+    using RotationAxis = std::pair<guerrero::geometry::Point3, guerrero::geometry::Point3>;
+    void setRotationGuide (std::optional<RotationAxis> axis) { rotationGuide = std::move (axis); repaint(); }
 
     void setAxisView (AxisView view);
     AxisView getAxisView() const noexcept { return axisView; }
     void setViewAngles (double yawDegrees, double pitchDegrees);
+    void setPerspective (double amount);
     double getViewYawDegrees() const noexcept { return viewYaw; }
     double getViewPitchDegrees() const noexcept { return viewPitch; }
     void setColourMode (ColourMode mode);
+    bool showsZBands() const noexcept { return colourMode == ColourMode::SignedZ || colourMode == ColourMode::UnitZ; }
+    int zBandLevel (double z) const;
+    juce::Colour zBandColour (double z) const;
     ColourMode getColourMode() const noexcept { return colourMode; }
     void setTracerMode (TracerMode mode);
     TracerMode getTracerMode() const noexcept { return tracerMode; }
@@ -54,6 +62,7 @@ public:
 
     std::function<void (double deltaYawDegrees, double deltaPitchDegrees)> onRotate;
     std::function<void (std::optional<SegmentHit>)> onSegmentHover;
+    std::function<void (const guerrero::station::StationPoint*)> onPointHover;
     std::function<juce::Colour (size_t)> segmentColour;
     std::function<bool (size_t)> segmentVisible;
 
@@ -94,23 +103,29 @@ private:
         juce::Rectangle<float> plot;
         double minH = 0.0, maxH = 1.0;
         double minV = 0.0, maxV = 1.0;
+        double minDepth = 0.0, maxDepth = 0.0;
     };
 
+    juce::Rectangle<float> drawingArea() const;
     juce::Rectangle<float> plotArea() const;
+    guerrero::geometry::Point3 viewCoordinates (const guerrero::geometry::Point3& point) const;
     juce::Point<float> projectedPoint (const ProjectionFrame& frame,
                                        const guerrero::geometry::Point3& point) const;
     ProjectionFrame projectionFrame() const;
     void beginPinch();
     void updatePinch();
+    void clearPointHover();
 
     const guerrero::station::StationModel* model = nullptr;
     bool drawSegments = false;
     bool showAxes = true;
     bool showGrid = true;
+    std::optional<RotationAxis> rotationGuide;
 
     AxisView axisView = AxisView::XY;
     double viewYaw = 0.0;
     double viewPitch = 0.0;
+    double perspective = 0.0;
     ColourMode colourMode = ColourMode::Voice;
     TracerMode tracerMode = TracerMode::None;
 

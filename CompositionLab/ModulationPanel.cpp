@@ -113,8 +113,6 @@ ModulationPanel::ModulationPanel()
         swatch.setTooltip ("Target material " + juce::String (i)
                            + " (the score's material palette colour)");
         swatch.onClick = [this, i] { selectSwatch (i); };
-        swatch.setColour (juce::TextButton::textColourOffId,
-                          juce::Colour (0xff14161c));
         addAndMakeVisible (swatch);
     }
     paletteField.setInputRestrictions (32, "0123456789");
@@ -366,9 +364,9 @@ void ModulationPanel::refreshSwatches()
     for (int i = 0; i < 6; ++i)
     {
         const auto colour = compositionlab::materialColour (i);
-        swatchButtons[i].setColour (
-            juce::TextButton::buttonColourId,
-            i == target ? colour.brighter (0.35f) : colour);
+        const auto fill = i == target ? colour.brighter (0.35f) : colour;
+        swatchButtons[i].setColour (juce::TextButton::buttonColourId, fill);
+        swatchButtons[i].setColour (juce::TextButton::textColourOffId, fill.contrasting());
     }
 }
 

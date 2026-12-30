@@ -4,7 +4,7 @@
 
 void PlaybackBufferSource::setBuffer (
     std::shared_ptr<const std::vector<float>> samples, int channels,
-    double sampleRate)
+    double sampleRate, bool repeat)
 {
     data = std::move (samples);
     channelCount = std::max (1, channels);
@@ -12,6 +12,7 @@ void PlaybackBufferSource::setBuffer (
     totalFrames = data != nullptr
         ? (juce::int64) (data->size() / (size_t) channelCount)
         : 0;
+    repeating = repeat && totalFrames > 0;
     reset();
 }
 
@@ -25,30 +26,34 @@ void PlaybackBufferSource::getNextAudioBlock (
     const juce::AudioSourceChannelInfo& info)
 {
     info.clearActiveBufferRegion();
-    if (data == nullptr || position >= totalFrames)
+    if (totalFrames == 0 || (! repeating && position >= totalFrames))
     {
         finished = true;
         return;
     }
 
-    const int frames = (int) std::min<juce::int64> (
+    const int frames = repeating ? info.numSamples : (int) std::min<juce::int64> (
         info.numSamples, totalFrames - position);
     auto* buffer = info.buffer;
     const int channels = std::min (channelCount, buffer->getNumChannels());
     for (int channel = 0; channel < channels; ++channel)
         for (int frame = 0; frame < frames; ++frame)
             buffer->setSample (channel, info.startSample + frame,
-                               (*data)[(size_t) ((position + frame)
+                               (*data)[(size_t) ((repeating ? (position + frame) % totalFrames : position + frame)
                                                  * channelCount + channel)]);
 
     position += frames;
-    if (position >= totalFrames)
+    if (repeating)
+        position %= totalFrames;
+    else if (position >= totalFrames)
         finished = true;
 }
 
 void PlaybackBufferSource::setNextReadPosition (juce::int64 newPosition)
 {
     position = std::clamp<juce::int64> (newPosition, 0, totalFrames);
+    if (repeating && position == totalFrames)
+        position = 0;
     finished = position >= totalFrames;
 }
 
@@ -76,7 +81,7 @@ bool PlaybackEngine::open()
     return true;
 }
 
-bool PlaybackEngine::play (const guerrero::Composition& composition, guerrero::OfflineRenderTimbre timbre)
+bool PlaybackEngine::play (const guerrero::Composition& composition, guerrero::OfflineRenderTimbre timbre, bool repeat)
 {
     if (! opened && ! open())
         return false;
@@ -92,9 +97,10 @@ bool PlaybackEngine::play (const guerrero::Composition& composition, guerrero::O
         return false;
     }
 
+    player.setSource (nullptr);
     buffer = std::make_shared<const std::vector<float>> (rendered.samples);
     sampleRateValue = options.sampleRate;
-    source.setBuffer (buffer, 2, options.sampleRate);
+    source.setBuffer (buffer, 2, options.sampleRate, repeat);
     player.setSource (&source);
     return true;
 }

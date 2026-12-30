@@ -1801,7 +1801,7 @@ void MainComponent::closeAudioSettings()
 //==============================================================================
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 
-void MainComponent::startLabPlayback (const guerrero::Composition* audition, guerrero::OfflineRenderTimbre timbre)
+void MainComponent::startLabPlayback (const guerrero::Composition* audition, guerrero::OfflineRenderTimbre timbre, bool repeat)
 {
     labPlaybackError.clear();
 
@@ -1847,6 +1847,7 @@ void MainComponent::startLabPlayback (const guerrero::Composition* audition, gue
     snap->samples = std::make_shared<const std::vector<float>> (rendered.samples);
     snap->channels = options.channels;
     snap->sampleRate = options.sampleRate;
+    snap->repeat = repeat;
     const auto generation = ++labPlaybackGeneration;
     snap->generation = generation;
     const auto frames = (std::int64_t) (rendered.samples.size() / (size_t) options.channels);
@@ -1936,6 +1937,8 @@ void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, d
 
     for (int i = 0; i < numSamples; ++i)
     {
+        if (snap->repeat && pos >= (double) frameCount)
+            pos = std::fmod (pos, (double) frameCount);
         if (pos >= (double) frameCount)
         {
             labPlaybackFinished.store (true, std::memory_order_release);
@@ -1946,7 +1949,7 @@ void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, d
         }
         const auto i0 = (std::int64_t) pos;
         const double frac = pos - (double) i0;
-        const auto i1 = juce::jmin (i0 + 1, frameCount - 1);
+        const auto i1 = snap->repeat ? (i0 + 1) % frameCount : juce::jmin (i0 + 1, frameCount - 1);
         const float aL = samples[(size_t) (i0 * channels + chL)];
         const float bL = samples[(size_t) (i1 * channels + chL)];
         const float aR = samples[(size_t) (i0 * channels + chR)];
@@ -1957,6 +1960,8 @@ void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, d
         pos += step;
     }
 
+    if (snap->repeat && pos >= (double) frameCount)
+        pos = std::fmod (pos, (double) frameCount);
     labPlaybackCursorFrames = pos;
     if (pos >= (double) frameCount)
     {

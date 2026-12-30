@@ -24,6 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
+    static constexpr int minimumContentHeight = 1610;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -56,6 +57,9 @@ public:
     void exportGeometryFile (bool openMusic = false);
 
     std::function<void()> onPreviewChanged;
+    std::function<const std::vector<guerrero::MusicalEvent>&()> scoreEventsForImport;
+    std::function<std::vector<guerrero::MusicalEvent>()> selectedScoreEventsForImport;
+    std::function<juce::String (std::vector<guerrero::MusicalEvent>&)> prepareScoreTiming;
     std::function<void (const juce::String&)> onDocumentChanged;
     std::function<bool (std::shared_ptr<const guerrero::station::Workspace>, std::string&)> onWorkspaceChange;
     std::function<void (const std::vector<guerrero::MusicalEvent>&)> onCopyForPaste;
@@ -103,6 +107,13 @@ public:
     bool importSelectionForTest() { importPassage(); return hasModel; }
     bool importObjectForTest (const juce::File& file) { return loadGeometryFile (file); }
     bool exportObjectForTest (const juce::File& file) { return writeGeometryFile (file); }
+    bool rotateAboutAxisForTest (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 unit, double degrees,
+                                 double step = 0, guerrero::geometry::Point3 shift = {})
+    {
+        return rotateAboutAxis (pivot, unit, degrees, step, shift);
+    }
+    bool scaleAxesForTest (guerrero::geometry::Point3 factors) { return scaleAxes (factors); }
+    bool changePointColourForTest (guerrero::MaterialId material) { return changePointColour (material); }
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
@@ -112,18 +123,43 @@ public:
     void pressUndoForTest() { undo(); }
     void cancelPreviewForTest() { cancelPreview(); }
     juce::String statusTextForTest() const { return status.getText(); }
+    juce::String pointReadoutForTest() const { return pointReadout.getText(); }
 
     void resized() override;
     void paint (juce::Graphics& g) override;
 
 private:
     void importPassage();
+    void drawModel();
+    void importScoreEvents (const std::vector<guerrero::MusicalEvent>& source,
+                            const guerrero::station::StationSelection& selection);
     void loadFile (bool collOnly = false);
     bool loadGeometryFile (const juce::File& file);
     bool writeGeometryFile (const juce::File& file);
     void saveFile (bool coll = false);
     bool applyTransform();
     bool refreshModelFromTransform (std::string& error);
+    guerrero::station::StationModel transformedModel() const;
+    guerrero::geometry::Transform3D modelTransform() const;
+    bool showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error);
+    bool showFilteredModel (const guerrero::station::StationModel& candidate,
+                            const guerrero::station::StationFilter& filter, std::string& error);
+    void choosePointColour();
+    bool changePointColour (guerrero::MaterialId material);
+    bool findFilteredPoints (const guerrero::station::StationModel& candidate,
+                             guerrero::station::StationFilter& filter, std::vector<std::size_t>& indices,
+                             std::string& error);
+    void removeFilteredPoints();
+    void chooseRotationAxis();
+    bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees,
+                          double step, guerrero::geometry::Point3 shift);
+    void invertDynamics();
+    void chooseAxisScale();
+    bool scaleAxes (guerrero::geometry::Point3 factors);
+    bool commitGeometry (guerrero::station::StationModel candidate, const juce::String& label, bool clearFilters = false);
+    void rememberModelEdit (const guerrero::station::StationFilter& filter);
+    void undoModelEdit();
+    void restoreModelControls (const guerrero::station::Workspace& workspace);
     void resetFilters();
     bool buildFilter (guerrero::station::StationFilter& filter,
                       std::string& error);
@@ -134,6 +170,8 @@ private:
     void resetView();
     void centre();
     void resetTransform();
+    void rememberPrimalModel();
+    void retrievePrimalModel();
     void requestPreview();
     void refreshPreviewNow();
     void notifyPreviewChanged();
@@ -144,9 +182,11 @@ private:
     void removeWorkspace();
     void restoreWorkspace();
     void setProjection (const guerrero::station::ProjectionOptions& projection);
+    void updateProjectionControls();
     void cancelPreview();
     void undo();
     void updateInfo();
+    void showModelInformation();
     bool buildSelection (guerrero::station::StationSelection& selection,
                          std::string& error);
     bool commitProjectionFields (std::string& error);
@@ -155,6 +195,8 @@ private:
     juce::Label title;
     Station3DView view;
     juce::Label info;
+    juce::TextButton modelInformationButton {"Information..."};
+    juce::Label pointReadout;
 
     juce::Label selectionTitle;
     compositionlab::ui::LabListField voicesField {"Voices (empty = all)"};
@@ -192,6 +234,7 @@ private:
     juce::TextButton resetViewButton {"Reset view"};
 
     juce::Label transformTitle;
+    compositionlab::ui::LabNumberField rotationStepField {"Rotation step", 0.01, 360.0, 1.0, 2, "deg"};
     compositionlab::ui::LabNumberField rotXField {"Rot X", -360.0, 360.0, 5.0,
                                                   2, "deg"};
     compositionlab::ui::LabNumberField rotYField {"Rot Y", -360.0, 360.0, 5.0,
@@ -200,18 +243,25 @@ private:
                                                   2, "deg"};
     compositionlab::ui::LabNumberField scaleField {"Scale", 0.01, 1000.0, 0.1,
                                                    3};
+    compositionlab::ui::LabNumberField moveStepField {"Move step", 0.01, 100000.0, 1.0, 2};
     compositionlab::ui::LabNumberField moveXField {"Move X", -100000.0, 100000.0,
-                                                   0.5, 2};
+                                                   1.0, 2};
     compositionlab::ui::LabNumberField moveYField {"Move Y", -100000.0, 100000.0,
-                                                   0.5, 2};
+                                                   1.0, 2};
     compositionlab::ui::LabNumberField moveZField {"Move Z", -100000.0, 100000.0,
-                                                   0.5, 2};
+                                                   1.0, 2};
 
     juce::Label extrasTitle;
     juce::TextButton goldenButton {"Golden"};
     juce::TextButton plasticButton {"Plastic"};
     juce::TextButton toroidalButton {"Toroidal"};
-    juce::TextButton perspectiveButton {"Perspective"};
+    juce::TextButton perspectiveButton {"Apply perspective"};
+    juce::ToggleButton perspectiveViewToggle {"Perspective view"};
+    juce::TextButton rotationAxisButton {"Rotate about axis..."};
+    juce::TextButton invertDynamicsButton {"Invert dynamics"};
+    juce::TextButton scaleAxesButton {"Scale X/Y/Z..."};
+    std::optional<Station3DView::RotationAxis> lastRotationAxis;
+    double lastRotationAngle = 90.0;
     compositionlab::ui::LabNumberField perspectiveField {"Perspective", 0.0, 1.0,
                                                          0.05, 2};
 
@@ -224,28 +274,43 @@ private:
                                                       1.0, 0, "q.t."};
     compositionlab::ui::LabNumberField pitchMaxField {"Pitch max", 0.0, 240.0,
                                                       1.0, 0, "q.t."};
+    compositionlab::ui::LabNumberField onsetGridField {"Onset grid", 1.0,
+        guerrero::station::kMaxOnsetGridTicks, 1.0, 0, "ticks"};
     juce::ToggleButton compressToggle {"Compress out of range"};
+    juce::ToggleButton preserveTimeToggle {"Keep X timing"};
     juce::ToggleButton scaleDurationsToggle {"Scale durations"};
+    juce::ToggleButton joinChordsToggle {"Join coincident pitches"};
     juce::ToggleButton axesToggle {"Axes"};
     juce::ToggleButton gridToggle {"Grid"};
+    juce::ToggleButton projectPerspectiveToggle {"Perspective on transfer"};
+    juce::ToggleButton oneTickDurationsToggle {"One-tick durations"};
+    compositionlab::ui::LabChoiceField pitchReadingChoice {"Score reading"};
 
     juce::TextButton importButton {"Import passage"};
+    juce::TextButton importSelectionButton {"From score selection"};
+    juce::TextButton drawModelButton {"Draw model..."};
     juce::TextButton loadButton {"Load file..."};
     juce::TextButton saveButton {"Save file..."};
     juce::TextButton geometryButton {"3D file..."};
     juce::TextButton centreButton {"Centre"};
     juce::TextButton resetButton {"Reset transform"};
+    juce::TextButton retrievePrimalButton {"Retrieve primal"};
+    juce::TextButton pointColourButton {"Point colour..."};
+    juce::TextButton removePointsButton {"Remove filtered points"};
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton copyForPasteButton {"Copy for paste"};
     juce::TextButton keepWorkspaceButton {"Keep with score"};
     juce::TextButton undoButton {"Undo"};
+    juce::TextButton undoModelButton {"Undo model edit"};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
     std::shared_ptr<const guerrero::station::Workspace> savedWorkspace;
+    std::optional<guerrero::station::Workspace> priorModel;
     guerrero::station::StationModel baseModel;
+    guerrero::station::StationModel primalModel;
     guerrero::station::StationModel model;
     bool hasModel = false;
     guerrero::station::ProjectionResult previewResult;

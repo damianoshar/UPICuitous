@@ -435,6 +435,17 @@ namespace upic
                 }
             }
 
+            if (! c.instrumentColours.empty())
+            {
+                h.text ("instrumentColours");
+                h.integer ((std::uint64_t) c.instrumentColours.size());
+                for (const auto& [instrument, rgb] : c.instrumentColours)
+                {
+                    h.integer ((std::uint64_t) instrument);
+                    h.integer ((std::uint64_t) rgb);
+                }
+            }
+
             if (c.stationWorkspace)
             {
                 const auto& station = *c.stationWorkspace;
@@ -518,6 +529,17 @@ namespace upic
                     h.rational (passage.startBeat);
                     h.rational (passage.endBeat);
                     h.integer (passage.materialOverride ? (std::uint64_t) *passage.materialOverride + 1 : 0);
+                    if (! passage.timingPlacements.empty())
+                    {
+                        h.text ("timingPlacements");
+                        h.integer ((std::uint64_t) passage.timingPlacements.size());
+                        for (const auto& timing : passage.timingPlacements)
+                        {
+                            h.integer (timing.eventIndex);
+                            h.rational (timing.start);
+                            h.rational (timing.duration);
+                        }
+                    }
                 }
             }
 

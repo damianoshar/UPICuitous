@@ -1355,9 +1355,9 @@ void MainComponent::showLabWorkspace()
         };
         labUi.onPlayRequested = [this] { toggleLabPlayback(); };
         labUi.onAuditionRequested = [this] (const guerrero::Composition& audition,
-                                           guerrero::OfflineRenderTimbre timbre)
+                                           guerrero::OfflineRenderTimbre timbre, bool repeat)
         {
-            startLabPlayback (&audition, timbre);
+            startLabPlayback (&audition, timbre, repeat);
             return labPlaybackError;
         };
         labUi.onStopRequested = [this] { stopLabPlayback(); };

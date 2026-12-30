@@ -13,6 +13,7 @@
 #include "StartScreen.h"
 #include "VoiceDashboardPanel.h"
 #include "Station3DPanel.h"
+#include "guerrero/core/RhythmicRealization.h"
 
 // The canonical Guerrero document is shared with the host shell and the
 // workbench: the laboratory holds a non-owning pointer set by the shell (or
@@ -96,7 +97,7 @@ public:
         juce::String error;
     };
     std::function<void()> onPlayRequested;
-    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
+    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre, bool)> onAuditionRequested;
     std::function<void()> onStopRequested;
     std::function<void (double)> onSeekRequested;   // 0..1 position in the host buffer
     std::function<PlaybackStatus()> onPlaybackState;
@@ -123,7 +124,8 @@ public:
     void importMidi();
     void togglePlayback();
     juce::String startStandalonePlayback (const guerrero::Composition& composition,
-                                         guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
+                                         guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine,
+                                          bool repeat = false);
     void stopPlayback();
     void updatePlayheadUi();
     void rememberRecent (const juce::File& file);
@@ -239,12 +241,17 @@ public:
         return ! scoreView.hasSelection();
     }
     void makeSelectedGraceNotesForTest() { makeSelectedGraceNotes(); }
+    bool editSelectedDurationsForTest (bool extend, bool relative = false)
+    {
+        return editSelectedDurations (extend, relative);
+    }
+    bool scrollSelectedNotesForTest (bool right, bool toLimit) { return scrollSelectedNotes (right, toLimit); }
     bool setSelectedSpellingForTest (bool preferFlats) { return setSelectedSpelling (preferFlats); }
     bool transposeSelectionForTest (int quarterTones) { return transposeSelection (quarterTones); }
     enum class EraseMode
     {
         Events = 1, Dynamics, Articulations, GraceNotes, ArticulationPhrases,
-        ArchitecturalPhrases, Expression, WholePhrases, FilteredEvents
+        ArchitecturalPhrases, Expression, WholePhrases, FilteredEvents, Techniques
     };
     bool eraseSelectedForTest (EraseMode mode, const juce::String& voices = {},
                                const juce::String& materials = {})
@@ -254,7 +261,8 @@ public:
     bool jumpToSlotForTest (guerrero::VoiceId voice, std::uint32_t slot)
     { return jumpToSlot (voice, slot); }
     bool jumpToSectionForTest (guerrero::SectionId section) { return jumpToSection (section); }
-    bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (repeats); }
+    bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (juce::String (repeats)); }
+    bool repeatSelectedNotesForTest (const juce::String& pattern) { return repeatSelectedNotes (pattern); }
     bool setRhythmGridForTest (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text)
     { return setRhythmGrid (voice, bar, text); }
     bool applySelectedTupletMeshForTest() { return applySelectedTupletMesh(); }
@@ -266,6 +274,7 @@ public:
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
     bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
+    bool setInstrumentColoursForTest (const juce::String& text) { return setInstrumentColours (text); }
     bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
     bool setTempoMapForTest (const juce::String& text) { return setTempoMap (text); }
     bool loadTempoFileForTest (const juce::File& file) { return loadTempoFile (file); }
@@ -340,16 +349,23 @@ public:
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
     juce::StringArray scoreLayerNamesForTest() const;
     bool setVoiceInstrumentsForTest (const juce::String& text) { return setVoiceInstruments (text); }
-    bool setScoreFiltersForTest (const juce::String& voices, const juce::String& materials)
+    bool setScoreFiltersForTest (const juce::String& voices, const juce::String& materials,
+                                 const juce::String& instruments = {})
     {
-        return setScoreFilters (voices, materials);
+        return setScoreFilters (voices, materials, instruments);
     }
+    void chooseVoiceFilterForTest (const juce::String& name)
+    {
+        voiceFilterBox.setText (name, juce::sendNotificationSync);
+    }
+    void showScoreVoicePickerForTest() { showScoreVoicePicker(); }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
     bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
     bool editSelectedDynamicsForTest (std::optional<double> level,
                                       guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
                                       std::optional<guerrero::MaterialId> material = std::nullopt)
     { return editSelectedDynamics (level, written, material); }
+    bool setSelectedTechnique (std::uint8_t technique, std::optional<guerrero::MaterialId> material = {});
     bool toggleSelectedArticulationForTest (guerrero::WrittenArticulation mark,
                                            std::optional<guerrero::MaterialId> material = std::nullopt)
     { return toggleSelectedArticulation (mark, material); }
@@ -379,6 +395,8 @@ private:
     void removeSelectedSystem();
     void showCompositionData();
     void showScoreMatrix (bool showDynamics);
+    juce::DocumentWindow* standaloneWindow() const;
+    bool toggleFullScreen();
     void showDensityMenu();
     void showDensityTargetEditor();
     bool setDensityTargets (const juce::String& text);
@@ -386,17 +404,22 @@ private:
     void showPolyphonyReview();
     void showScreenColourEditor();
     bool setScreenColour (const juce::String& value);
+    void showInstrumentColourEditor();
+    bool setInstrumentColours (const juce::String& text);
     void showPitchInformation();
     void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();
     void showScoreFilterEditor();
-    bool setScoreFilters (const juce::String& voices, const juce::String& materials);
+    void showScoreVoicePicker();
+    bool setScoreFilters (const juce::String& voices, const juce::String& materials,
+                          const juce::String& instruments);
     void showCategoryEditor (bool isFlavour);
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt);
     bool editSelectedDynamics (std::optional<double> level,
                                guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
                                std::optional<guerrero::MaterialId> material = std::nullopt);
+    std::vector<guerrero::MusicalEvent*> selectedPitchedEvents (std::optional<guerrero::MaterialId> material);
     bool toggleSelectedArticulation (guerrero::WrittenArticulation mark,
                                      std::optional<guerrero::MaterialId> material = std::nullopt);
     bool setVoiceInstruments (const juce::String& text);
@@ -419,6 +442,10 @@ private:
     void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
     void deleteSelectedEvents();
     void makeSelectedGraceNotes();
+    bool editSelectedDurations (bool extend, bool relative);
+    bool scrollSelectedNotes (bool right, bool toLimit);
+    bool commitScoreTimingEdits (const std::vector<guerrero::MusicalEvent>& firstEdits,
+                                 const std::vector<guerrero::MusicalEvent>& secondEdits, const juce::String& label);
     void showEraser();
     void showEnharmony();
     void showTransposition();
@@ -432,7 +459,7 @@ private:
     void showSectionJumpList();
     bool jumpToSection (guerrero::SectionId section);
     void showRepeatedNotesEditor();
-    bool repeatSelectedNotes (int repeats);
+    bool repeatSelectedNotes (const juce::String& input);
     void chooseRhythmGridMeasure();
     void showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar);
     void showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar);
@@ -442,7 +469,8 @@ private:
     bool toggleTupletMeshPreview();
     bool toggleWorkingTupletMesh();
     bool showTupletMeshPreview (bool wholeScore);
-    bool storeWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events);
+    bool convertWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events,
+                                  guerrero::MeshDirection direction = guerrero::MeshDirection::ToUniformSlots);
     void clearTupletMeshPreview();
     bool retimeSelectedTuplets (guerrero::Composition& composition, std::size_t& changed);
     void showFirstMeasureEditor();

@@ -1356,7 +1356,8 @@ public:
             const guerrero::generator::SpectraToPitchGenerator spectra;
             int presetCount = 0;
             int measuredCount = 0;
-            bool catalogOk = true;
+            int expandedCount = 0, expandedLines = 0;
+            bool catalogOk = checkSpectrumDynamics();
             for (const auto& element : guerrero::generator::elementSpectra)
             {
                 const guerrero::generator::GeneratorParams params {
@@ -1366,6 +1367,19 @@ public:
                 presetCount += hasPreset ? 1 : 0;
                 std::string error;
                 const auto source = spectra.resolveLines (params, error);
+                auto fullParams = params;
+                fullParams["expandedSpectrum"] = GeneratorParam::makeBoolean (true);
+                fullParams["eliminateRepeated"] = GeneratorParam::makeBoolean (false);
+                std::string fullError;
+                const auto fullLines = spectra.resolveLines (fullParams, fullError);
+                const auto fullReading = spectra.generate (fullParams, 0);
+                expandedCount += ! fullLines.empty();
+                expandedLines += (int) fullLines.size();
+                catalogOk = catalogOk && fullLines.size() <= 64
+                    && fullReading.success == ! fullLines.empty()
+                    && fullReading.material.events.size() == fullLines.size()
+                    && std::is_sorted (fullLines.begin(), fullLines.end(),
+                        [] (const auto& a, const auto& b) { return a.relativeIntensity > b.relativeIntensity; });
                 measuredCount += (int) std::count_if (source.begin(), source.end(),
                     [] (const auto& line) { return line.relativeIntensity > 0; });
                 catalogOk = catalogOk && result.success == hasPreset
@@ -1376,7 +1390,8 @@ public:
             const auto hydrogenSource = spectra.resolveLines ({}, lineError);
             const auto customSource = spectra.resolveLines ({
                 {"wavelengths", GeneratorParam::makeText ("656.3;400")}}, lineError);
-            catalogOk = catalogOk && measuredCount == 749 && hydrogenSource.size() == 4
+            catalogOk = catalogOk && expandedCount == 99 && expandedLines == 4514
+                        && measuredCount == 749 && hydrogenSource.size() == 4
                         && hydrogenSource.front().relativeIntensity == 180
                         && customSource.size() == 2 && customSource.front().relativeIntensity == 0
                         && std::abs (customSource.back().frequencyHz() / 1.0e12 - 749.481145) < 0.0001
@@ -1386,16 +1401,60 @@ public:
             panel->setComposition (&score);
             panel->selectGenerator ("spectra-to-pitch");
             const auto hydrogen = panel->previewHashForTest();
+            bool expandedOk = panel->setParameterBoolean ("expandedSpectrum", true)
+                && panel->setParameterBoolean ("eliminateRepeated", false)
+                && panel->previewEvents() && panel->previewEvents()->size() == 19;
+            if (auto* open = findLabButton (*panel, "Spectrum..."))
+                open->onClick();
+            auto* fullChart = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+            if (fullChart != nullptr)
+            {
+                auto& chart = *fullChart->getContentComponent();
+                juce::Slider* minimum = nullptr;
+                juce::ComboBox* lines = nullptr;
+                for (auto* child : chart.getChildren())
+                {
+                    if (child->getTitle() == "Chart minimum intensity") minimum = dynamic_cast<juce::Slider*> (child);
+                    if (child->getTitle() == "First interval line") lines = dynamic_cast<juce::ComboBox*> (child);
+                }
+                expandedOk = expandedOk && minimum && minimum->isEnabled() && lines && lines->getNumItems() == 19;
+                if (auto* change = findLabButton (chart, "Element: Hydrogen"))
+                    change->onClick();
+                auto* picker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                if (picker && picker != fullChart)
+                {
+                    auto* fr = findLabButton (*picker->getContentComponent(), "Fr");
+                    if (fr && fr->isEnabled())
+                        fr->onClick();
+                    else
+                        picker->exitModalState (0);
+                }
+                expandedOk = expandedOk && lines->getNumItems() == 4 && ! minimum->isEnabled()
+                    && lines->getItemText (0) == "422.5655 nm"
+                    && findLabButton (chart, "Element: Francium") != nullptr;
+                fullChart->exitModalState (0);
+            }
+            else
+                expandedOk = false;
+            panel->setParameterBoolean ("eliminateRepeated", true);
+            panel->setParameterBoolean ("expandedSpectrum", false);
+            if (! expandedOk || panel->previewHashForTest() != hydrogen)
+            {
+                std::cout << "FAIL expanded NIST chart, element switching or compact replay\n";
+                catalogOk = false;
+            }
             guerrero::Composition heard;
             guerrero::OfflineRenderTimbre heardTimbre = guerrero::OfflineRenderTimbre::Sine;
             std::vector<float> auditionSamples;
             bool renderedAudition = false;
             int stops = 0;
+            bool heardRepeat = false;
             panel->onAuditionRequested = [&] (const guerrero::Composition& audition,
-                                               guerrero::OfflineRenderTimbre timbre)
+                                               guerrero::OfflineRenderTimbre timbre, bool repeat)
             {
                 heard = audition;
                 heardTimbre = timbre;
+                heardRepeat = repeat;
                 guerrero::OfflineRenderOptions options;
                 options.timbre = timbre;
                 auto rendered = guerrero::renderComposition (audition, options);
@@ -1490,12 +1549,30 @@ public:
                     };
                     const bool viewsOk = different (wavelength, mapped) && different (mapped, bandsImage)
                         && table->getText() == full && panel->previewHashForTest() == hydrogen;
-                    firstLine->setSelectedId (1, juce::sendNotificationSync);
-                    secondLine->setSelectedId (4, juce::sendNotificationSync);
+                    const auto swatches = display.createComponentSnapshot (display.getLocalBounds());
+                    const bool swatchesOk = swatches.getPixelAt (softest->getX() + 25, softest->getBottom() - 2)
+                            == juce::Colour (0xffeeeeee)
+                        && swatches.getPixelAt (loudest->getX() + 25, loudest->getBottom() - 2) == juce::Colour (0xffff6666);
+                    spectrumView->setSelectedId (1, juce::sendNotificationSync);
+                    const auto clickWavelength = [&] (double wavelengthNm)
+                    {
+                        const auto x = chartArea.getX() + (float) (chartArea.getWidth() * std::log (wavelengthNm / 100.0) / std::log (20.0));
+                        const juce::Point<float> point {x, (float) chartArea.getCentreY()};
+                        const auto now = juce::Time::getCurrentTime();
+                        const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                        display.mouseDown ({mouse, point, juce::ModifierKeys::leftButtonModifier,
+                            1, 0, 0, 0, 0, &display, &display, now, point, now, 1, false});
+                    };
+                    clickWavelength (410.2);
+                    clickWavelength (656.3);
+                    const bool pickedInterval = firstLine->getSelectedId() == 1 && secondLine->getSelectedId() == 4;
                     const auto measured = interval->getText();
+                    spectrumView->setSelectedId (2, juce::sendNotificationSync);
                     filter->setValue (100, juce::sendNotificationSync);
                     const auto strongest = table->getText();
-                    chartOk = viewsOk && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
+                    chartOk = viewsOk && swatchesOk && pickedInterval
+                              && filter->isEnabled() && auditionFilter->isEnabled()
+                              && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
                               && measured.contains ("1.59995:1") && measured.contains ("813.63 cents")
                               && secondLine->getSelectedId() == 4 && firstLine->getSelectedId() == 0
                               && interval->getText().contains ("Select two lines")
@@ -1560,6 +1637,18 @@ public:
                         && panel->previewHashForTest() == hydrogen;
 
                     auto& chart = *dialog->getContentComponent();
+                    auto* repeat = findLabButton (chart, "Repeat");
+                    if (repeat != nullptr)
+                    {
+                        chartOk = chartOk && ! heardRepeat && ! repeat->getToggleState();
+                        repeat->setToggleState (true, juce::sendNotificationSync);
+                        listen->onClick();
+                        chartOk = chartOk && heardRepeat && stop->isEnabled();
+                        repeat->setToggleState (false, juce::sendNotificationSync);
+                        chartOk = chartOk && ! stop->isEnabled();
+                    }
+                    else
+                        chartOk = false;
                     auto* listenToLine = findLabButton (chart, "Listen to line");
                     auto* previous = findLabButton (chart, "Previous line");
                     auto* next = findLabButton (chart, "Next line");
@@ -1604,6 +1693,34 @@ public:
                     if (! stepOk)
                         std::cout << "FAIL Elements stepped line audition\n";
                     chartOk = chartOk && stepOk;
+
+                    auto* changeElement = findLabButton (chart, "Element: Hydrogen");
+                    if (changeElement != nullptr)
+                        changeElement->onClick();
+                    auto* spectraPicker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                    bool switchOk = changeElement != nullptr && spectraPicker != nullptr && spectraPicker != dialog;
+                    if (switchOk)
+                    {
+                        auto& picker = *spectraPicker->getContentComponent();
+                        auto* copper = findLabButton (picker, "Cu");
+                        auto* missing = findLabButton (picker, "Og");
+                        switchOk = copper != nullptr && copper->isEnabled()
+                            && missing != nullptr && ! missing->isEnabled();
+                        if (switchOk)
+                            copper->onClick();
+                        else
+                            spectraPicker->exitModalState (0);
+                    }
+                    switchOk = switchOk && findLabButton (chart, "Element: Copper") != nullptr
+                        && filter->isEnabled() && auditionFilter->isEnabled()
+                        && table->getText().contains ("324.7540000") && ! table->getText().contains ("656.3000000")
+                        && selectedAuditionLine != nullptr && selectedAuditionLine->getText() == "324.754 nm"
+                        && auditionFilter->getValue() == 100 && ! stop->isEnabled()
+                        && panel->previewHashForTest() == hydrogen && score.events.empty();
+                    if (! switchOk)
+                        std::cout << "FAIL switching the Spectrum chart's element preset, current line: "
+                                  << (selectedAuditionLine != nullptr ? selectedAuditionLine->getText() : "missing") << '\n';
+                    chartOk = chartOk && switchOk;
                 }
                 dialog->exitModalState (0);
             }
@@ -1637,7 +1754,15 @@ public:
                     {
                         return tile.createComponentSnapshot (tile.getLocalBounds()).getPixelAt (1, 9);
                     };
+                    bool copperLabelMatches = false;
+                    for (auto* child : picker.getChildren())
+                        if (auto* label = dynamic_cast<juce::Label*> (child))
+                            if (label->getText() == "Transition metal")
+                                copperLabelMatches = label->isVisible()
+                                    && picker.getLocalBounds().contains (label->getBounds())
+                                    && label->findColour (juce::Label::textColourId) == familyAccent (*copperTile);
                     pickerOk = showsStrongLine (*hydrogenTile) && ! showsStrongLine (*missingTile)
+                        && copperLabelMatches
                         && hydrogenTile->getTitle() == "1 Hydrogen, Other nonmetal"
                         && copperTile->getTitle() == "29 Copper, Transition metal"
                         && missingTile->getTitle() == "118 Oganesson, Noble gas"
@@ -1982,6 +2107,22 @@ public:
             ok = ok && weighted.success && weighted.provenance.outputHash != flat.provenance.outputHash
                  && std::count_if (weighted.material.objectPoints.begin(), weighted.material.objectPoints.end(),
                                    [] (const auto& point) { return point.x == 0.0; }) > 120;
+            params["ifsMaps"] = GeneratorParam::makeText ("0,0,0,0,0,0; 0,0,0,0,1,0");
+            const auto uncoloured = engine.generate (params, 17);
+            params["ifsColourCopies"] = GeneratorParam::makeBoolean (true);
+            params["material"] = GeneratorParam::makeInteger (254);
+            const auto coloured = engine.generate (params, 17);
+            const auto ifsColourReplay = engine.generate (coloured.provenance.params, 17);
+            bool colourOk = coloured.success && uncoloured.success && uncoloured.material.objectMaterials.empty()
+                && coloured.material.objectPoints.size() == 128 && coloured.material.objectMaterials.size() == 128
+                && ifsColourReplay.success && ifsColourReplay.provenance.outputHash == coloured.provenance.outputHash
+                && coloured.provenance.outputHash != uncoloured.provenance.outputHash;
+            for (std::size_t i = 0; colourOk && i < coloured.material.objectPoints.size(); ++i)
+                colourOk = coloured.material.objectPoints[i].x == uncoloured.material.objectPoints[i].x
+                    && coloured.material.objectMaterials[i] == 254u + static_cast<unsigned> (coloured.material.objectPoints[i].x);
+            params["material"] = GeneratorParam::makeInteger (255);
+            const auto invalidColour = engine.generate (params, 17);
+            ok = ok && colourOk && ! invalidColour.success && invalidColour.material.empty();
 
             auto lab = std::make_unique<CompositionLabComponent>();
             auto& panel = lab->generatorPanelForTest();
@@ -1997,19 +2138,27 @@ public:
             ok = ok && panel.setParameterChoice ("mode", "ifs")
                  && panel.setParameterNumber ("iterations", 128)
                  && panel.setParameterChoice ("ifsProjection", "sphere")
-                 && panel.setParameterNumber ("ifsRadius", 2);
+                 && panel.setParameterNumber ("ifsRadius", 2)
+                 && panel.setParameterNumber ("material", 10)
+                 && panel.setParameterBoolean ("ifsColourCopies", true);
             const auto* sphere = panel.preview();
-            ok = ok && sphere != nullptr && sphere->objectPoints.size() == 128
+            ok = ok && sphere != nullptr && sphere->objectPoints.size() == 128 && sphere->objectMaterials.size() == 128
                  && std::all_of (sphere->objectPoints.begin(), sphere->objectPoints.end(), [] (const auto& p)
                                 { return std::abs (std::hypot (p.x, p.y, p.z) - 2.0) < 1e-10; })
+                 && panel.chaosObjectViewForTest().colourModeForTest() == Station3DView::ColourMode::Material
                  && panel.openObjectForTest() && station.basePointCountForTest() == 128;
             station.flushPreviewForTest();
             ok = ok && station.previewEventCount() == 128;
+            const auto sphereMaterials = sphere != nullptr ? sphere->objectMaterials : std::vector<guerrero::MaterialId> {};
+            const auto mapPointCount = static_cast<int> (std::count (sphereMaterials.begin(), sphereMaterials.end(), 10u));
+            ok = ok && mapPointCount > 0 && mapPointCount < 128
+                 && station.setFilterListsForTest ({}, {"10"}) && station.previewEventCount() == mapPointCount;
             const auto sphereHash = panel.previewHashForTest();
             ok = ok && panel.setParameterChoice ("ifsProjection", "pseudosphere")
                  && panel.previewHashForTest() != sphereHash;
             const auto* pseudo = panel.preview();
             ok = ok && pseudo != nullptr && pseudo->objectPoints.size() == 128
+                 && pseudo->objectMaterials == sphereMaterials
                  && std::all_of (pseudo->objectPoints.begin(), pseudo->objectPoints.end(), [] (const auto& p)
                                 {
                                     const auto ring = std::hypot (p.x, p.y);
@@ -2054,19 +2203,33 @@ public:
                     { return b.x == a.x + 1 && b.y == a.y / 2 - 2 && b.z == a.z / 4 + 4; })
                 && panel.openObjectForTest() && station.basePointCountForTest() == 128;
             polygonOk = polygonOk && axisCloud && axisCloud->objectVoices.empty()
+                && axisCloud->objectMaterials.empty()
                 && panel.setParameterNumber ("voice", 6)
-                && panel.setParameterBoolean ("chaosCloudVertexVoices", true);
+                && panel.setParameterBoolean ("chaosCloudVertexVoices", true)
+                && panel.setParameterNumber ("material", 14)
+                && panel.setParameterBoolean ("chaosCloudVertexColours", true);
             const auto* routedCloud = panel.preview();
+            auto& objectView = panel.chaosObjectViewForTest();
+            const auto viewHash = panel.previewHashForTest();
+            const auto modelBeforeView = station.basePointCountForTest();
+            bool objectPreview = objectView.isVisible() && ! objectView.getBounds().isEmpty()
+                && objectView.colourModeForTest() == Station3DView::ColourMode::Material;
+            objectView.pointerDown (0, {60, 60});
+            objectView.pointerMove (0, {100, 70});
+            objectView.pointerUp (0, {100, 70});
+            objectPreview = objectPreview && objectView.getAxisView() == Station3DView::AxisView::Arbitrary
+                && objectView.getViewYawDegrees() == 20 && objectView.getViewPitchDegrees() == 5
+                && panel.previewHashForTest() == viewHash && station.basePointCountForTest() == modelBeforeView;
             size_t middleVertexPoints = 0;
             if (polygonOk && routedCloud != nullptr && routedCloud->objectPoints.size() == 128
-                && routedCloud->objectVoices.size() == 128)
+                && routedCloud->objectVoices.size() == 128 && routedCloud->objectMaterials.size() == 128)
             {
                 for (size_t i = 0; i < routedCloud->objectPoints.size(); ++i)
                 {
                     const auto voice = routedCloud->objectVoices[i];
                     const auto expectedVoice = static_cast<guerrero::VoiceId> (
                         7 + std::lround ((routedCloud->objectPoints[i].z - 4.0) * 4.0));
-                    polygonOk = polygonOk && voice == expectedVoice;
+                    polygonOk = polygonOk && voice == expectedVoice && routedCloud->objectMaterials[i] == 8u + voice;
                     if (voice == 7)
                         ++middleVertexPoints;
                 }
@@ -2074,11 +2237,11 @@ public:
             else
                 polygonOk = false;
             polygonOk = polygonOk && middleVertexPoints > 0 && panel.openObjectForTest()
-                && station.setFilterListsForTest ({"7"}, {});
+                && station.setFilterListsForTest ({"7"}, {"15"});
             const auto* projectedVertex = station.previewEvents();
             polygonOk = polygonOk && projectedVertex != nullptr && projectedVertex->size() == middleVertexPoints
                 && std::all_of (projectedVertex->begin(), projectedVertex->end(),
-                                [] (const auto& event) { return event.voiceId == 7; });
+                                [] (const auto& event) { return event.voiceId == 7 && event.materialId == 15; });
             GeneratorParams polygonRecipe {
                 {"mode", GeneratorParam::makeText ("point-cloud")},
                 {"iterations", GeneratorParam::makeInteger (20000)},
@@ -2095,6 +2258,12 @@ public:
             const auto invalidVoice = engine.generate (polygonRecipe, 17);
             polygonRecipe["voice"] = GeneratorParam::makeInteger (126);
             const auto lastVoices = engine.generate (polygonRecipe, 17);
+            polygonRecipe["chaosCloudVertexColours"] = GeneratorParam::makeBoolean (true);
+            polygonRecipe["material"] = GeneratorParam::makeInteger (254);
+            const auto invalidMaterial = engine.generate (polygonRecipe, 17);
+            polygonRecipe["material"] = GeneratorParam::makeInteger (253);
+            const auto lastMaterials = engine.generate (polygonRecipe, 17);
+            const auto colourReplay = engine.generate (lastMaterials.provenance.params, 17);
             polygonOk = polygonOk && denseCloud.success && denseCloud.material.events.empty()
                 && denseCloud.material.objectPoints.size() == 20000
                 && denseCloud.material.objectPoints.front().z == -1.0
@@ -2104,16 +2273,25 @@ public:
                 && ! invalidVoice.success && invalidVoice.material.empty()
                 && invalidVoice.error.find ("vertex voices") != std::string::npos
                 && lastVoices.success && lastVoices.material.objectVoices.size() == 20000
-                && *std::max_element (lastVoices.material.objectVoices.begin(), lastVoices.material.objectVoices.end()) == 128;
+                && *std::max_element (lastVoices.material.objectVoices.begin(), lastVoices.material.objectVoices.end()) == 128
+                && ! invalidMaterial.success && invalidMaterial.material.empty()
+                && invalidMaterial.error.find ("vertex materials") != std::string::npos
+                && lastMaterials.success && lastMaterials.material.objectMaterials.size() == 20000
+                && *std::max_element (lastMaterials.material.objectMaterials.begin(), lastMaterials.material.objectMaterials.end()) == 255
+                && colourReplay.success && colourReplay.provenance.outputHash == lastMaterials.provenance.outputHash;
 
+            const bool polygonScoreOk = checkPolygonScore (*lab);
             const bool scoreOk = checkIfsScore (*lab);
+            polygonOk = polygonOk && objectPreview && ! objectView.isVisible();
+            if (! objectPreview)
+                std::cout << "FAIL inline Chaos object preview or independent camera\n";
             std::cout << (ok ? "IFS: affine maps, seeded replay, sphere and pseudosphere, station and OBJ/PLY"
                              : "FAIL IFS object generation or station transfer") << '\n'
-                      << (polygonOk ? "Chaos polygon: iteration X, vertex Z, scale, deltas and vertex voice routing in Station"
+                      << (polygonOk ? "Chaos polygon: iteration X, vertex Z, scale, deltas and vertex voice/material routing in Station"
                                     : "FAIL Chaos polygon point cloud") << '\n'
                       << (scoreOk ? "IFS score: capture, affine copies, chords, grace, limits, reload and paste"
                                   : "FAIL IFS score model, settings or paste") << '\n';
-            ok = ok && polygonOk && scoreOk;
+            ok = ok && polygonOk && polygonScoreOk && scoreOk;
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
@@ -2124,7 +2302,7 @@ public:
             using guerrero::generator::GeneratorParam;
             using guerrero::generator::GeneratorParams;
             const auto registry = guerrero::generator::GeneratorRegistry::builtins();
-            bool ok = true;
+            bool ok = checkBezierSequence();
             for (const auto* id : {"bezier-contour", "spline-contour", "image-contours"})
             {
                 const auto original = registry.run (id, {}, 17);
@@ -2249,7 +2427,29 @@ public:
                         for (int id = 1; id <= 6; ++id)
                             inspectorOk = inspectorOk && view->isItemEnabled (id);
                     }
-                inspector->exitModalState (0);
+                auto& editor = *inspector->getContentComponent();
+                auto* addExclusion = findLabButton (editor, "Add exclusion line");
+                bool drawOk = addExclusion != nullptr && addExclusion->isVisible() && ! addExclusion->isEnabled();
+                if (drawOk)
+                {
+                    const auto now = juce::Time::getCurrentTime();
+                    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                    const auto modifiers = juce::ModifierKeys::leftButtonModifier;
+                    const auto start = juce::Point<float> {296.0f, 369.0f};
+                    const auto end = juce::Point<float> {296.0f, 72.0f};
+                    editor.mouseDown ({mouse, start, modifiers, 1, 0, 0, 0, 0, &editor, &editor, now, start, now, 1, false});
+                    editor.mouseDrag ({mouse, end, modifiers, 1, 0, 0, 0, 0, &editor, &editor, now, start, now, 1, true});
+                    editor.mouseUp ({mouse, end, {}, 0, 0, 0, 0, 0, &editor, &editor, now, start, now, 1, true});
+                    drawOk = addExclusion->isEnabled();
+                    if (drawOk)
+                        addExclusion->onClick();
+                    const auto* cropped = imagePanel.previewEvents();
+                    drawOk = drawOk && imagePanel.getParameterListForTest ("imageContourExclusionLines").size() == 1
+                        && cropped != nullptr && cropped->size() == 8;
+                }
+                if (inspector->isCurrentlyModal())
+                    inspector->exitModalState (0);
+                inspectorOk = imagePanel.setParameterList ("imageContourExclusionLines", {}) && inspectorOk && drawOk;
             }
             cloudOk = cloudOk && inspectorOk && imagePanel.previewHashForTest() == scoreHash;
 
@@ -2328,19 +2528,114 @@ public:
                 juce::ModalComponentManager::getInstance()->getModalComponent (0));
             auto* sendMatrix = sendDialog != nullptr
                 ? findLabButton (*sendDialog->getContentComponent(), "Send to score") : nullptr;
+            compositionlab::ui::LabNumberField* matrixTranspose = nullptr;
+            if (sendDialog != nullptr)
+                for (auto* child : sendDialog->getContentComponent()->getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Transpose")
+                        matrixTranspose = field;
             bool sendOk = sendMatrix != nullptr && sendMatrix->isVisible() && sendMatrix->isEnabled()
+                && matrixTranspose != nullptr && matrixTranspose->isVisible() && matrixTranspose->isEnabled()
                 && contourDocument.identity() == priorMatrixIdentity;
             if (sendOk)
             {
+                auto* territories = findLabButton (*sendDialog->getContentComponent(), "Territories...");
+                if (territories != nullptr)
+                    territories->onClick();
+                auto* territoryDialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                bool territorySelectionOk = false;
+                if (territoryDialog != nullptr && territoryDialog != sendDialog)
+                {
+                    auto& picker = *territoryDialog->getContentComponent();
+                    auto* secondTerritory = findLabButton (picker, "2");
+                    auto* activate = findLabButton (picker, "Apply");
+                    if (secondTerritory != nullptr && activate != nullptr)
+                    {
+                        secondTerritory->setToggleState (false, juce::sendNotificationSync);
+                        activate->onClick();
+                        territorySelectionOk = ! territoryDialog->isCurrentlyModal() && sendDialog->isCurrentlyModal()
+                            && contourDocument.identity() == priorMatrixIdentity
+                            && imagePanel.getParameterListForTest ("imageContourActiveTerritories").isEmpty();
+                    }
+                    if (territoryDialog->isCurrentlyModal())
+                        territoryDialog->exitModalState (0);
+                }
+                auto* pitchRanges = findLabButton (*sendDialog->getContentComponent(), "Pitch ranges...");
+                if (pitchRanges != nullptr)
+                    pitchRanges->onClick();
+                auto* ranges = dynamic_cast<juce::AlertWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                bool rangesOk = false;
+                if (ranges != nullptr && ranges->getName() == "Matrix pitch ranges")
+                {
+                    ranges->getTextEditor ("lowPitch")->setText ("84");
+                    ranges->getTextEditor ("highPitch")->setText ("60");
+                    ranges->getButton ("Apply")->onClick();
+                    rangesOk = ranges->isCurrentlyModal() && contourDocument.identity() == priorMatrixIdentity;
+                    ranges->getTextEditor ("lowPitch")->setText ("60");
+                    ranges->getComboBoxComponent ("imageContourQuarterTones")->setSelectedId (2, juce::dontSendNotification);
+                    ranges->getButton ("Apply")->onClick();
+                    rangesOk = rangesOk && ! ranges->isCurrentlyModal();
+                    if (ranges->isCurrentlyModal())
+                        ranges->exitModalState (0);
+                }
+                matrixTranspose->setValue (3, true);
+                auto& matrix = *sendDialog->getContentComponent();
+                auto* copyContour = findLabButton (matrix, "Copy contour...");
+                auto* undoTerritory = findLabButton (matrix, "Undo territory edit");
+                const auto copyToActiveTerritory = [&]
+                {
+                    if (copyContour == nullptr || ! copyContour->isEnabled())
+                        return false;
+                    copyContour->onClick();
+                    auto* copy = dynamic_cast<juce::AlertWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    if (copy == nullptr)
+                        return false;
+                    copy->getComboBoxComponent ("source")->setSelectedId (2, juce::dontSendNotification);
+                    copy->getComboBoxComponent ("destination")->setSelectedId (1, juce::dontSendNotification);
+                    copy->getButton ("Copy")->onClick();
+                    if (! copy->isCurrentlyModal())
+                        return true;
+                    copy->exitModalState (0);
+                    return false;
+                };
+                bool editsOk = undoTerritory != nullptr && ! undoTerritory->isEnabled()
+                    && copyToActiveTerritory() && undoTerritory->isEnabled();
+                if (editsOk)
+                {
+                    undoTerritory->onClick();
+                    editsOk = ! undoTerritory->isEnabled() && copyToActiveTerritory()
+                        && imagePanel.getParameterListForTest ("imageContourCopies").isEmpty();
+                }
                 sendMatrix->onClick();
                 const auto& passages = contourDocument.composition().generatorPassages;
+                auto sentNotes = contourDocument.composition().events;
+                std::stable_sort (sentNotes.begin(), sentNotes.end(), [] (const auto& a, const auto& b)
+                {
+                    return std::tie (a.startTime, a.voiceId, a.id) < std::tie (b.startTime, b.voiceId, b.id);
+                });
                 const bool committed = contourDocument.undoCount() == priorMatrixUndo + 1
-                    && contourDocument.composition().events.size() == matrixNotes.size();
+                    && sentNotes.size() == 16
+                    && std::all_of (sentNotes.begin(), sentNotes.end(), [] (const auto& note)
+                    {
+                        return note.pitch && note.pitch->value == 63
+                            && note.duration == guerrero::RationalBeatTime (1, 2)
+                            && (note.voiceId == 1 || note.voiceId == 2);
+                    });
                 const bool portable = passages.size() == 1 && passages.front().recipe.params.count ("path") == 0
-                    && passages.front().recipe.params.count ("contourGrid") == 1;
-                const bool replayed = imagePanel.replayPassageForTest (0)
-                    && imagePanel.previewHashForTest() == matrixHash;
-                sendOk = committed && portable && replayed;
+                    && passages.front().recipe.params.count ("contourGrid") == 1
+                    && passages.front().recipe.params.at ("imageContourTranspose").integer == 3
+                    && passages.front().recipe.params.at ("imageContourActiveTerritories").text == "1"
+                    && passages.front().recipe.params.at ("imageContourCopies").text == "1,2"
+                    && passages.front().recipe.params.at ("lowPitch").integer == 60
+                    && passages.front().recipe.params.at ("highPitch").integer == 60
+                    && ! passages.front().recipe.params.at ("imageContourQuarterTones").boolean;
+                const bool replayed = portable && passages.front().recipe.outputHash != matrixHash
+                    && imagePanel.replayPassageForTest (0)
+                    && imagePanel.previewHashForTest() == passages.front().recipe.outputHash;
+                sendOk = territorySelectionOk && rangesOk && editsOk && committed && portable && replayed;
                 if (! sendOk)
                     std::cout << "Image matrix direct send: commit " << committed
                               << ", portable recipe " << portable << ", replay " << replayed
@@ -2359,9 +2654,56 @@ public:
             }
             if (! sendOk)
                 std::cout << "FAIL image matrix direct send, portable recipe or undo\n";
+            bool matrixCloudOk = false;
+            if (pourMatrix != nullptr)
+            {
+                pourMatrix->onClick();
+                if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+                {
+                    auto& inspectorView = *dialog->getContentComponent();
+                    auto* openTerritories = findLabButton (inspectorView, "Territories...");
+                    auto* openStation = findLabButton (inspectorView, "3D Station");
+                    juce::ComboBox* mode = nullptr;
+                    for (auto* child : inspectorView.getChildren())
+                        if (auto* choice = dynamic_cast<juce::ComboBox*> (child))
+                            mode = choice;
+                    if (openTerritories != nullptr && openStation != nullptr && mode != nullptr)
+                    {
+                        openTerritories->onClick();
+                        if (auto* picker = dynamic_cast<juce::DialogWindow*> (
+                                juce::ModalComponentManager::getInstance()->getModalComponent (0)); picker != nullptr && picker != dialog)
+                        {
+                            auto* second = findLabButton (*picker->getContentComponent(), "2");
+                            auto* apply = findLabButton (*picker->getContentComponent(), "Apply");
+                            if (second != nullptr && apply != nullptr)
+                            {
+                                second->setToggleState (false, juce::sendNotificationSync);
+                                apply->onClick();
+                                if (! picker->isCurrentlyModal())
+                                {
+                                    mode->setSelectedId (1, juce::sendNotificationSync);
+                                    if (openStation->isVisible())
+                                    {
+                                        openStation->onClick();
+                                        matrixCloudOk = station.basePointCountForTest() == 8
+                                            && contourDocument.identity() == priorMatrixIdentity;
+                                    }
+                                }
+                            }
+                            if (picker->isCurrentlyModal())
+                                picker->exitModalState (0);
+                        }
+                    }
+                    if (dialog->isCurrentlyModal())
+                        dialog->exitModalState (0);
+                }
+            }
+            if (! matrixCloudOk)
+                std::cout << "FAIL transferring filtered image matrix geometry to the 3D Station\n";
             matrixOk = imagePanel.setParameterChoice ("contourMode", "original")
                 && imagePanel.setParameterChoice ("imageContourReading", "position")
-                && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk && sendOk;
+                && imagePanel.setParameterNumber ("filamentCount", priorFilaments) && matrixOk && sendOk && matrixCloudOk;
             std::cout << (matrixOk ? "Image matrix: preview, paste at a score slot, voice offsets and undo"
                                    : "FAIL image matrix paste handoff") << '\n';
             ok = ok && matrixOk;
@@ -2397,6 +2739,38 @@ public:
             std::cout << (joinOk ? "Image scan joins: contiguous pitches, separate voices and distinct source territories"
                                  : "FAIL image scan joins or source territory boundaries") << '\n';
             ok = ok && joinOk;
+
+            bool clipOk = imagePanel.setParameterChoice ("imageContourReading", "top-down")
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,0,0.5,1"});
+            const auto* clippedNotes = imagePanel.previewEvents();
+            clipOk = clipOk && clippedNotes != nullptr && clippedNotes->size() == 8
+                && clippedNotes->front().startTime == guerrero::RationalBeatTime (0, 1)
+                && clippedNotes->back().startTime + clippedNotes->back().duration == guerrero::RationalBeatTime (4, 1)
+                && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
+            const auto* leftCloud = imagePanel.preview();
+            clipOk = clipOk && leftCloud != nullptr && leftCloud->objectPoints.size() == 8
+                && std::all_of (leftCloud->objectPoints.begin(), leftCloud->objectPoints.end(),
+                                [] (const auto& point) { return point.x < 0.5; })
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,1,0.5,0"});
+            const auto* rightCloud = imagePanel.preview();
+            clipOk = clipOk && rightCloud != nullptr && rightCloud->objectPoints.size() == 8
+                && std::all_of (rightCloud->objectPoints.begin(), rightCloud->objectPoints.end(),
+                                [] (const auto& point) { return point.x > 0.5; })
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,0,0.5,1", "0.5,1,0.5,0"})
+                && imagePanel.statusTextForTest().contains ("no selected contour points")
+                && ! imagePanel.openObjectForTest()
+                && imagePanel.setParameterList ("imageContourExclusionLines", {"0.5,0,0.5,0"})
+                && imagePanel.statusTextForTest().contains ("two distinct endpoints")
+                && ! imagePanel.openObjectForTest();
+            if (! clipOk)
+                std::cout << "Image crop status: " << imagePanel.statusTextForTest() << '\n';
+            clipOk = imagePanel.setParameterList ("imageContourExclusionLines", {})
+                && imagePanel.setParameterChoice ("imageContourOutput", "score")
+                && imagePanel.setParameterChoice ("imageContourReading", "position")
+                && imagePanel.previewHashForTest() == scoreHash && clipOk;
+            std::cout << (clipOk ? "Image exclusion lines: compact score scan, reversed 3D subset, empty intersection and validation"
+                                 : "FAIL image exclusion lines") << '\n';
+            ok = ok && clipOk;
 
             bool territoryOk = imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"});
             const auto* paletteNotes = imagePanel.previewEvents();
@@ -2812,7 +3186,13 @@ public:
         if (args.contains ("--lsystem-models-check"))
         {
             GeneratorLabPanel panel;
+            panel.setSize (390, 650);
             panel.selectGenerator ("l-system");
+            auto* previous = findLabButton (panel, "<");
+            auto* next = findLabButton (panel, ">");
+            const bool emptyNavigation = previous != nullptr && next != nullptr
+                && ! previous->isEnabled() && ! next->isEnabled()
+                && ! previous->getBounds().isEmpty() && ! next->getBounds().isEmpty();
             const juce::TemporaryFile destination (".txt");
             const auto file = destination.getFile();
             const auto defaultHash = panel.previewHashForTest();
@@ -2849,16 +3229,27 @@ public:
                  && panel.setParameterNumber ("durationBeats", 9)
                  && panel.loadGrammarModelForTest (0)
                  && panel.getParameterNumberForTest ("durationBeats") == 9
+                 && panel.getParameterNumberForTest ("iterations") == 2;
+            const bool navigationOk = ok && emptyNavigation && ! previous->isEnabled() && next->isEnabled();
+            if (navigationOk)
+                next->onClick();
+            const bool reachedLast = navigationOk && previous->isEnabled() && ! next->isEnabled()
+                && panel.getParameterNumberForTest ("iterations") == 1;
+            if (reachedLast)
+                previous->onClick();
+            ok = reachedLast && ! previous->isEnabled() && next->isEnabled()
                  && panel.getParameterNumberForTest ("iterations") == 2
                  && panel.removeGrammarModelForTest (0)
                  && panel.writeExpandedGrammarForTest (file)
                  && file.loadFileAsString() == "?45?+FF"
+                 && previous->isEnabled() && next->isEnabled()
                  && panel.loadGrammarModelForTest (0)
+                 && ! previous->isEnabled() && ! next->isEnabled()
                  && ! panel.loadGrammarModelForTest (1)
                  && panel.writeExpandedGrammarForTest (file)
                  && file.loadFileAsString() == "FF";
             ok = ok && presetsOk;
-            std::cout << (ok ? "L-system models: Campos Example 1, grammar reset, session models and text export"
+            std::cout << (ok ? "L-system models: Campos Example 1, grammar reset, session model navigation and text export"
                              : "FAIL L-system models or expanded text export") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
@@ -3125,17 +3516,22 @@ public:
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
                 juce::ComboBox* drawingColour = nullptr;
+                juce::Label* loudest = nullptr;
+                juce::ComboBox* drawingSource = nullptr;
                 juce::ListBox* branchPalette = nullptr;
                 compositionlab::ui::LabNumberField* branch = nullptr;
                 juce::TextButton* allBranches = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
+                    if (child->getTitle() == "Drawing dynamics 127")
+                        loudest = dynamic_cast<juce::Label*> (child);
                     if (auto* box = dynamic_cast<juce::ComboBox*> (child))
                     {
                         if (box->getTitle() == "L-system work view") choice = box;
                         if (box->getTitle() == "L-system drawing plane") plane = box;
                         if (box->getTitle() == "L-system drawing colours") drawingColour = box;
+                        if (box->getTitle() == "L-system drawing source") drawingSource = box;
                     }
                     if (auto* editor = dynamic_cast<juce::TextEditor*> (child)) text = editor;
                     if (auto* list = dynamic_cast<juce::ListBox*> (child);
@@ -3191,10 +3587,13 @@ public:
                         const auto pixel = shape->projectPointForTest ({0.0, 0.0, z}).roundToInt();
                         return coloured.getPixelAt (pixel.x, pixel.y);
                     };
-                    drawingOk = drawingOk && levelAt (0.05) != levelAt (0.25)
+                    drawingOk = drawingOk && loudest != nullptr && loudest->isVisible()
+                        && loudest->getY() == shape->getBottom() && loudest->getWidth() > 0
+                        && loudest->findColour (juce::Label::backgroundColourId) == compositionlab::dynamicsColour (1.0)
+                        && levelAt (0.05) != levelAt (0.25)
                         && levelAt (0.15) == inkAt (0.15);
                     drawingColour->setSelectedId (3, juce::sendNotificationSync);
-                    drawingOk = drawingOk
+                    drawingOk = drawingOk && ! loudest->isVisible()
                         && shape->segmentColour (0) == compositionlab::instrumentColour (1)
                         && shape->segmentColour (1) == compositionlab::instrumentColour (2)
                         && panel.previewHashForTest() == previewHash;
@@ -3211,8 +3610,17 @@ public:
                         && first.contains ("Branch 0") && first.contains ("Material 0")
                         && first.contains ("Level 0.167")
                         && hover (0.15).isEmpty();
+                    drawingColour->setSelectedId (6, juce::sendNotificationSync);
+                    drawingOk = drawingOk && shape->showsZBands()
+                        && shape->segmentColour (0) == juce::Colour (0xffd6b8ff)
+                        && shape->segmentColour (0) == shape->segmentColour (1)
+                        && hover (0.25).contains ("Band 3 ");
+                    drawingColour->setSelectedId (7, juce::sendNotificationSync);
+                    drawingOk = drawingOk && shape->segmentColour (1) == juce::Colour (0xffde89d5)
+                        && hover (0.21).contains ("Band 29 ") && hover (0.29).contains ("Band 29 ")
+                        && hover (0.05).contains ("Level 0.167") && panel.previewHashForTest() == previewHash;
                     drawingColour->setSelectedId (4, juce::sendNotificationSync);
-                    drawingOk = drawingOk
+                    drawingOk = drawingOk && ! shape->showsZBands()
                         && shape->segmentColour (0) == compositionlab::materialColour (0)
                         && shape->segmentColour (1) == compositionlab::materialColour (1)
                         && hover (0.05).contains ("Grammar") && hover (0.25).contains ("Graft A")
@@ -3255,6 +3663,21 @@ public:
                     choice->setSelectedId (2, juce::sendNotificationSync);
                     drawingOk = drawingOk && text->isVisible() && text->isReadOnly()
                         && text->getText() == "Ff[A]" && ! shape->isVisible() && ! branch->isVisible();
+                    drawingOk = drawingOk && drawingSource != nullptr && drawingSource->getSelectedId() == 1
+                        && drawingSource->isItemEnabled (2) && ! drawingSource->isItemEnabled (3);
+                    if (drawingSource != nullptr)
+                    {
+                        branch->setValue (1, true);
+                        drawingSource->setSelectedId (2, juce::sendNotificationSync);
+                        drawingOk = drawingOk && text->getText() == "A" && branch->getValue() == -1;
+                        choice->setSelectedId (1, juce::sendNotificationSync);
+                        drawingColour->setSelectedId (4, juce::sendNotificationSync);
+                        drawingOk = drawingOk && shape->isVisible() && hover (0.05).contains ("Graft A")
+                            && hover (0.25).isEmpty();
+                        drawingSource->setSelectedId (1, juce::sendNotificationSync);
+                        drawingOk = drawingOk && branch->getValue() == 1 && hover (0.25).contains ("Graft A")
+                            && hover (0.05).isEmpty() && panel.previewHashForTest() == previewHash;
+                    }
                 }
                 dialog->exitModalState (0);
             }
@@ -3773,7 +4196,10 @@ public:
             event.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
             event.setWrittenDynamic (guerrero::WrittenDynamic::Sfz);
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
+            event.writtenTechnique = 1;
             event.flavour = 23;
+            event.articulation = 0x80000002u;
+            event.flags = 0xffffffffu;
             source.events.push_back (event);
             event.id = 2;
             event.startTime = {3, 2};
@@ -3781,6 +4207,7 @@ public:
             event.chord.clear();
             source.events.push_back (event);
             event.id = 1; // IDs can overlap across score layers.
+            event.voiceId = 9;
             event.startTime = {2, 1};
             event.duration = {1, 1};
             event.pitch = QuarterTonePitch {64};
@@ -3788,7 +4215,10 @@ public:
             event.dynamics = 0.75;
             event.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Fermata);
+            event.writtenTechnique = 6;
             event.flavour = 211;
+            event.articulation = 0;
+            event.flags = 16;
             source.secondLayer.push_back (event);
             upic::GuerreroDocument document;
             document.setComposition (source);
@@ -3798,12 +4228,42 @@ public:
             auto& panel = lab->generatorPanelForTest();
             panel.selectGenerator ("l-system");
             const auto priorUndoCount = document.undoCount();
+            juce::Button* captureB = nullptr;
+            juce::Button* inspectA = nullptr;
+            juce::Button* inspectB = nullptr;
+            const auto findGraftActions = [&] (auto&& find, juce::Component& parent) -> void
+            {
+                for (auto* child : parent.getChildren())
+                {
+                    if (auto* button = dynamic_cast<juce::Button*> (child))
+                    {
+                        if (button->getTitle() == "Graft B from score") captureB = button;
+                        if (button->getTitle() == "See Graft A") inspectA = button;
+                        if (button->getTitle() == "See Graft B") inspectB = button;
+                    }
+                    find (find, *child);
+                }
+            };
+            findGraftActions (findGraftActions, panel);
             bool ok = panel.setParameterList ("rules", {})
                       && panel.setParameterText ("axiom", "B")
                       && lab->selectEventInScoreForTest (false, 0)
                       && lab->selectEventInScoreForTest (false, 1, true)
                       && lab->selectEventInScoreForTest (true, 0, true)
-                      && panel.captureGraftForTest (1);
+                      && captureB != nullptr && inspectA != nullptr && ! inspectA->isEnabled()
+                      && inspectB != nullptr && ! inspectB->isEnabled();
+            if (ok)
+            {
+                lab->scoreViewForTest().setShowSecondLayer (false);
+                captureB->onClick();
+                lab->scoreViewForTest().setShowSecondLayer (true);
+                bool summaryFound = false;
+                for (auto* child : panel.getChildren())
+                    if (auto* label = dynamic_cast<juce::Label*> (child))
+                        if (label->isVisible() && label->getText() == "Graft B · 3 tones · 2 voices · 1 rest")
+                            summaryFound = true;
+                ok = summaryFound && inspectB->isEnabled() && ! inspectA->isEnabled();
+            }
             const auto captured = panel.getParameterListForTest ("graftB");
             const auto* notes = panel.previewEvents();
             ok = ok && captured.size() == 1 && captured[0].startsWith ("score:")
@@ -3815,13 +4275,16 @@ public:
                  && (*notes)[0].chord.size() == 1 && (*notes)[0].chord.front() != (*notes)[0].pitch
                  && (*notes)[0].prefersFlats()
                  && (*notes)[0].writtenDynamic() == guerrero::WrittenDynamic::Sfz
-                 && (*notes)[0].flavour == 23
+                 && (*notes)[0].flavour == 23 && (*notes)[0].writtenTechnique == 1
+                 && (*notes)[0].articulation == source.events[0].articulation
+                 && (*notes)[0].flags == source.events[0].flags
                  && (*notes)[0].hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto)
                  && (*notes)[1].startTime == RationalBeatTime (2, 1)
                  && (*notes)[1].duration == RationalBeatTime (2, 1)
                  && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
                  && ! (*notes)[1].hasDynamicMark()
-                 && (*notes)[1].flavour == 211
+                 && (*notes)[1].flavour == 211 && (*notes)[1].writtenTechnique == 6
+                 && (*notes)[1].articulation == 0 && (*notes)[1].flags == 16
                  && (*notes)[1].hasWrittenArticulation (guerrero::WrittenArticulation::Fermata)
                  && document.undoCount() == priorUndoCount;
             const auto frozen = panel.previewHashForTest();
@@ -3843,12 +4306,16 @@ public:
                         && pasted[2].chord.size() == 1
                         && pasted[2].notationFlags == source.events[0].notationFlags
                         && pasted[2].writtenArticulations == source.events[0].writtenArticulations
-                        && pasted[2].flavour == source.events[0].flavour
+                        && pasted[2].articulation == source.events[0].articulation
+                        && pasted[2].flags == source.events[0].flags
+                        && pasted[2].flavour == source.events[0].flavour && pasted[2].writtenTechnique == 1
                         && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
                         && pasted[3].materialId == 17 && pasted[3].dynamics == 0.75
                         && pasted[3].notationFlags == source.secondLayer[0].notationFlags
                         && pasted[3].writtenArticulations == source.secondLayer[0].writtenArticulations
-                        && pasted[3].flavour == source.secondLayer[0].flavour
+                        && pasted[3].articulation == source.secondLayer[0].articulation
+                        && pasted[3].flags == source.secondLayer[0].flags
+                        && pasted[3].flavour == source.secondLayer[0].flavour && pasted[3].writtenTechnique == 6
                         && document.undoCount() == priorUndoCount + 1;
                     lab->undoDocument();
                     pasteOk = pasteOk && document.identity() == graftPasteIdentity;
@@ -3865,6 +4332,36 @@ public:
                  && recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
                  && recipeReader.getParameterListForTest ("graftB") == captured
                  && recipeReader.previewHashForTest() == frozen;
+            bool voicesOk = recipeReader.setParameterNumber ("voice", 127)
+                && recipeReader.setParameterBoolean ("lsystemKeepGraftVoices", true);
+            const auto* voiced = recipeReader.previewEvents();
+            voicesOk = voicesOk && voiced != nullptr && voiced->size() == 2
+                && voiced->front().voiceId == 127 && voiced->front().chord.size() == 1
+                && voiced->back().voiceId == 128;
+            voicesOk = voicesOk && recipeReader.setParameterChoice ("lsystemOutput", "point-cloud");
+            const auto* voicedCloud = recipeReader.preview();
+            voicesOk = voicesOk && voicedCloud != nullptr
+                && voicedCloud->objectVoices == std::vector<guerrero::VoiceId> {127, 127, 127, 127, 128, 128};
+            if (voicesOk)
+            {
+                auto& station = lab->stationPanelForTest();
+                station.loadGeometryPoints (voicedCloud->objectPoints, "Voiced graft", voicedCloud->objectVoices,
+                                            voicedCloud->objectMaterials);
+                voicesOk = station.setFilterListsForTest ({"128"}, {});
+                const auto* stationPreview = station.previewEvents();
+                voicesOk = voicesOk && stationPreview != nullptr && stationPreview->size() == 2
+                    && std::all_of (stationPreview->begin(), stationPreview->end(),
+                                    [] (const auto& note) { return note.voiceId == 128; });
+            }
+            voicesOk = recipeReader.setParameterNumber ("voice", 128)
+                && recipeReader.statusTextForTest().contains ("exceed voice 128") && voicesOk;
+            voicesOk = recipeReader.setParameterBoolean ("lsystemKeepGraftVoices", false)
+                && recipeReader.setParameterNumber ("voice", 1)
+                && recipeReader.setParameterChoice ("lsystemOutput", "score")
+                && recipeReader.previewHashForTest() == frozen && voicesOk;
+            if (! voicesOk)
+                std::cout << "FAIL captured graft voices, Station filter or voice limit\n";
+            ok = ok && voicesOk;
             auto invalidRecipe = juce::JSON::parse (graftRecipe.getFile().loadFileAsString());
             if (auto* values = invalidRecipe["parameters"].getDynamicObject())
                 values->setProperty ("graftB", 3);
@@ -3888,8 +4385,12 @@ public:
             const auto priorIdentity = document.identity();
             const auto grammarHash = panel.previewHashForTest();
             ok = ok && ! panel.seeGraftForTest (0) && panel.previewHashForTest() == grammarHash
-                 && panel.seeGraftForTest (1) && panel.previewHashForTest() == frozen
-                 && panel.getParameterListForTest ("graftB") == captured;
+                 && inspectB != nullptr && inspectB->isEnabled();
+            if (ok)
+            {
+                inspectB->onClick();
+                ok = panel.previewHashForTest() == frozen && panel.getParameterListForTest ("graftB") == captured;
+            }
             panel.sendToDocumentForTest();
             ok = ok && document.identity() == priorIdentity && document.undoCount() == priorUndoCount;
             panel.flushPreviewForTest();
@@ -3992,6 +4493,42 @@ public:
             if (! capturedGrace || ! singleGraceOk)
                 std::cout << "FAIL score graft grace-note timing\n";
             ok = ok && capturedGrace && singleGraceOk;
+            {
+                upic::GuerreroDocument graceDocument;
+                graceDocument.setComposition (guerrero::Composition {});
+                auto graceLab = std::make_unique<CompositionLabComponent>();
+                graceLab->setDocument (&graceDocument);
+                graceLab->selectGenerator ("l-system");
+                auto& gracePanel = graceLab->generatorPanelForTest();
+                const auto beforeGrace = graceDocument.identity();
+                const auto beforeGraceUndo = graceDocument.undoCount();
+                bool sentGrace = singleGraceOk && gracePanel.setParameterList ("rules", {})
+                    && gracePanel.setParameterList ("graftB", {juce::String (graceGraft)})
+                    && gracePanel.setParameterText ("axiom", "B");
+                if (sentGrace)
+                    gracePanel.sendToDocumentForTest();
+                const auto savedGrace = guerrero::saveComposition (graceDocument.composition());
+                const auto restoredGrace = savedGrace.success ? guerrero::loadComposition (savedGrace.text)
+                                                              : guerrero::CompositionLoadResult {};
+                sentGrace = sentGrace && graceDocument.undoCount() == beforeGraceUndo + 1
+                    && restoredGrace.success && restoredGrace.composition.events.size() == 1
+                    && restoredGrace.composition.events.front().isGraceNote()
+                    && restoredGrace.composition.generatorPassages.size() == 1
+                    && restoredGrace.composition.generatorPassages.front().startBeat
+                        == restoredGrace.composition.generatorPassages.front().endBeat;
+                if (sentGrace)
+                {
+                    const auto registry = guerrero::generator::GeneratorRegistry::builtins();
+                    const auto graceReplay = guerrero::generator::replayPassage (registry, restoredGrace.composition.generatorPassages.front());
+                    sentGrace = graceReplay.success && graceReplay.material.events.size() == 1
+                        && graceReplay.material.events.front().isGraceNote()
+                        && graceReplay.material.events.front().duration == RationalBeatTime (0)
+                        && graceDocument.undo() && graceDocument.identity() == beforeGrace;
+                }
+                if (! sentGrace)
+                    std::cout << "FAIL grace-only graft send, save, replay or undo\n";
+                ok = ok && sentGrace;
+            }
 
             auto triad = source.events.front();
             triad.chord.push_back ({72});
@@ -4004,6 +4541,36 @@ public:
             const auto limited = LSystemGenerator().generate (triadRecipe, 12345);
             chordVoicesOk = chordVoicesOk && limited.success && limited.material.events.size() == 1
                 && limited.material.events.front().voiceId == 1 && limited.material.events.front().chord.size() == 2;
+            auto rotatedRecipe = triadRecipe;
+            rotatedRecipe["globalRotateX"] = GeneratorParam::makeNumber (180);
+            const auto rotated = LSystemGenerator().generate (rotatedRecipe, 12345);
+            guerrero::Composition rotatedScore;
+            rotatedScore.events = rotated.material.events;
+            const auto savedTriad = guerrero::saveComposition (rotatedScore);
+            const auto loadedTriad = guerrero::loadComposition (savedTriad.text);
+            const auto& notesAfterLoad = loadedTriad.composition.events;
+            const bool rotationOk = rotated.success && savedTriad.success
+                && loadedTriad.success && notesAfterLoad.size() == 1 && notesAfterLoad[0].pitch
+                && notesAfterLoad[0].chord.size() == 2
+                && notesAfterLoad[0].pitch->value < notesAfterLoad[0].chord[0].value
+                && notesAfterLoad[0].chord[0].value < notesAfterLoad[0].chord[1].value
+                && notesAfterLoad[0].dynamics == triad.dynamics;
+            if (! rotationOk)
+                std::cout << "FAIL rotated score graft chord ordering or reload\n";
+            ok = ok && rotationOk;
+
+            auto shortRecipe = triadRecipe;
+            shortRecipe["durationBeats"] = GeneratorParam::makeNumber (0.001);
+            const auto oneTickChord = LSystemGenerator().generate (shortRecipe, 12345);
+            shortRecipe["axiom"] = GeneratorParam::makeText ("FFB");
+            const auto tooManySteps = LSystemGenerator().generate (shortRecipe, 12345);
+            const bool shortGraftOk = oneTickChord.success && oneTickChord.material.events.size() == 1
+                && oneTickChord.material.events.front().chord.size() == 2
+                && oneTickChord.material.events.front().duration == RationalBeatTime (1, 960)
+                && ! tooManySteps.success && tooManySteps.error.find ("too short") != std::string::npos;
+            if (! shortGraftOk)
+                std::cout << "FAIL single-tick chord graft or ordinary step duration limit\n";
+            chordVoicesOk = chordVoicesOk && shortGraftOk;
             triadRecipe["manualSeedPoints"] = GeneratorParam::makeText ("2,90");
             const auto seededChord = LSystemGenerator().generate (triadRecipe, 12345);
             chordVoicesOk = chordVoicesOk && seededChord.success && seededChord.material.events.size() == 1
@@ -4018,6 +4585,10 @@ public:
             chordVoicesOk = chordVoicesOk && legacyGraft.success && legacyGraft.material.events.size() == 3
                 && std::all_of (legacyGraft.material.events.begin(), legacyGraft.material.events.end(),
                                 [] (const auto& note) { return note.chord.empty(); });
+            auto invalidFlagsRecipe = triadRecipe;
+            invalidFlagsRecipe["graftB"] = GeneratorParam::makeText ("score:0,1,0,0.25,9,0,0,0,0,0,4294967296");
+            const auto invalidFlags = LSystemGenerator().generate (invalidFlagsRecipe, 12345);
+            chordVoicesOk = chordVoicesOk && ! invalidFlags.success && invalidFlags.material.empty();
             auto middle = source.events.front();
             middle.duration = {1, 1};
             middle.chord.clear();
@@ -4126,6 +4697,55 @@ public:
             guerrero::Composition score;
             panel->setComposition (&score);
             panel->selectGenerator ("fractal-scape");
+            bool inverseFromMatrix = panel->setParameterChoice ("mode", "julia")
+                && panel->setParameterNumber ("centreX", 0.1)
+                && panel->setParameterNumber ("juliaReal", -0.123)
+                && panel->setParameterNumber ("juliaImag", 0.25);
+            const auto juliaHash = panel->previewHashForTest();
+            auto work = panel->makeFractalMatrixForTest();
+            const auto editInverse = [&work] (const char* command, int count)
+            {
+                auto* open = work != nullptr ? findLabButton (*work, command) : nullptr;
+                if (open == nullptr || ! open->isVisible())
+                    return false;
+                open->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                if (dialog == nullptr)
+                    return false;
+                auto& editor = *dialog->getContentComponent();
+                auto* apply = findLabButton (editor, "Apply");
+                for (auto* child : editor.getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Inverse points" && apply != nullptr)
+                    {
+                        field->setValue (count);
+                        apply->onClick();
+                        if (! dialog->isCurrentlyModal())
+                            return true;
+                        break;
+                    }
+                dialog->exitModalState (0);
+                return false;
+            };
+            inverseFromMatrix = inverseFromMatrix && editInverse ("Julia inverse...", 128)
+                && panel->getParameterChoiceTextForTest ("mode") == "Inverse Julia"
+                && panel->getParameterNumberForTest ("juliaReal") == -0.123
+                && panel->getParameterNumberForTest ("juliaImag") == 0.25
+                && panel->getParameterNumberForTest ("centreX") == 0
+                && panel->getParameterNumberForTest ("inversePoints") == 128;
+            const auto inverseHash = panel->previewHashForTest();
+            inverseFromMatrix = inverseFromMatrix && editInverse ("Inverse points...", 512)
+                && panel->getParameterNumberForTest ("inversePoints") == 512
+                && panel->previewHashForTest() != inverseHash;
+            auto* back = work != nullptr ? findLabButton (*work, "Back") : nullptr;
+            if (back != nullptr && back->isEnabled())
+                back->onClick();
+            inverseFromMatrix = inverseFromMatrix && panel->getParameterChoiceTextForTest ("mode") == "Julia"
+                && panel->previewHashForTest() == juliaHash;
+            if (! inverseFromMatrix)
+                std::cout << "FAIL opening or editing Inverse Julia from the Julia work matrix\n";
+            ok = ok && inverseFromMatrix && panel->setParameterBoolean ("inverseMatrix", false);
             const auto previewCount = [&panel]()
             {
                 const auto* events = panel->previewEvents();
@@ -4182,12 +4802,130 @@ public:
             panel.selectGenerator ("fractal-scape");
             panel.getSelectedScoreEvents = [&selection] { return selection; };
             const auto imported = findLabButton (panel, "From score");
+            const bool zoomed = panel.setParameterNumber ("span", 0.25)
+                && panel.setParameterNumber ("centreX", 0.5)
+                && panel.setParameterNumber ("matrixClass", 4);
             if (imported != nullptr)
                 imported->onClick();
-            bool ok = imported != nullptr && panel.getParameterChoiceTextForTest ("mode") == "Score model"
+            bool ok = zoomed && imported != nullptr && panel.getParameterChoiceTextForTest ("mode") == "Score model"
+                && panel.getParameterNumberForTest ("span") == 3.0
+                && panel.getParameterNumberForTest ("centreX") == -0.5
+                && panel.getParameterNumberForTest ("matrixClass") == -1
                 && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0,0,170", "0,1,170", "1,0.5,42"}
                 && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3
                 && panel.setParameterBoolean ("fractalModelColourByOrigin", true);
+            if (ok && panel.setParameterNumber ("span", 4.0))
+                imported->onClick();
+            ok = ok && panel.getParameterNumberForTest ("span") == 4.0
+                && panel.setParameterChoice ("mode", "mandelbrot")
+                && panel.setParameterNumber ("centreX", 0.25);
+            auto sourceMatrix = panel.makeFractalMatrixForTest();
+            auto* importInMatrix = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "From score") : nullptr;
+            auto* backToMatrix = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "Back") : nullptr;
+            const auto mandelbrotHash = panel.previewHashForTest();
+            bool matrixImportOk = importInMatrix != nullptr && importInMatrix->isEnabled() && backToMatrix != nullptr;
+            if (matrixImportOk)
+            {
+                const auto originalModel = panel.getParameterListForTest ("fractalScoreModel");
+                panel.getSelectedScoreEvents = [] { return std::vector<MusicalEvent> {}; };
+                importInMatrix->onClick();
+                matrixImportOk = panel.previewHashForTest() == mandelbrotHash
+                    && panel.getParameterListForTest ("fractalScoreModel") == originalModel
+                    && ! backToMatrix->isEnabled();
+                panel.getSelectedScoreEvents = [&selection] { return selection; };
+                importInMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.getParameterChoiceTextForTest ("mode") == "Score model"
+                    && panel.getParameterNumberForTest ("centreX") == -0.5
+                    && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3 && backToMatrix->isEnabled();
+                const auto firstImportHash = panel.previewHashForTest();
+                panel.getSelectedScoreEvents = [&selection] { return std::vector<MusicalEvent> {selection.back()}; };
+                importInMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
+                    && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0.5,0.5,42"};
+                backToMatrix->onClick();
+                panel.getSelectedScoreEvents = [&selection] { return selection; };
+                matrixImportOk = matrixImportOk && panel.previewHashForTest() == firstImportHash
+                    && panel.getParameterListForTest ("fractalScoreModel") == originalModel
+                    && backToMatrix->isEnabled();
+                if (! matrixImportOk)
+                {
+                    std::cout << "FAIL restoring the previous Fractal Scape score selection\n";
+                    setApplicationReturnValue (1);
+                    quit();
+                    return;
+                }
+                backToMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.previewHashForTest() == mandelbrotHash
+                    && panel.getParameterNumberForTest ("centreX") == 0.25
+                    && panel.getParameterChoiceTextForTest ("mode") == "Mandelbrot";
+                importInMatrix->onClick();
+                matrixImportOk = matrixImportOk && panel.getParameterChoiceTextForTest ("mode") == "Score model";
+            }
+            if (! matrixImportOk)
+                std::cout << "FAIL score import directly into the Work matrix\n";
+            ok = ok && matrixImportOk;
+            const auto updateModel = [&sourceMatrix] (double x, double y, int steps, int breaks, bool origin)
+            {
+                auto* settings = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "Model settings...") : nullptr;
+                if (settings == nullptr || ! settings->isVisible())
+                    return false;
+                settings->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                if (dialog == nullptr)
+                    return false;
+                auto& editor = *dialog->getContentComponent();
+                auto* apply = findLabButton (editor, "Apply");
+                auto* colour = findLabButton (editor, "Colour by origin");
+                int fields = 0;
+                int shifts = 0;
+                for (auto* child : editor.getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                    {
+                        const auto caption = field->getCaption();
+                        if (caption == "Shift model X" || caption == "Shift model Y")
+                        {
+                            for (auto* control : editor.getChildren())
+                                if (auto* slider = dynamic_cast<juce::Slider*> (control);
+                                    slider != nullptr && slider->getTitle() == caption)
+                                {
+                                    field->setValue (-1.0, true);
+                                    if (slider->getValue() != -1.0)
+                                        continue;
+                                    const auto value = caption == "Shift model X" ? x : y;
+                                    slider->setValue (value, juce::sendNotificationSync);
+                                    if (std::abs (field->getValue() - value) < 1e-8)
+                                        ++shifts;
+                                }
+                        }
+                        else if (caption == "Mandelbrot steps") field->setValue (steps);
+                        else if (caption == "Breaks per duration") field->setValue (breaks);
+                        else continue;
+                        ++fields;
+                    }
+                if (apply != nullptr && colour != nullptr && fields == 4 && shifts == 2)
+                {
+                    colour->setToggleState (origin, juce::dontSendNotification);
+                    apply->onClick();
+                    if (! dialog->isCurrentlyModal())
+                        return true;
+                }
+                dialog->exitModalState (0);
+                return false;
+            };
+            const auto originalModelHash = panel.previewHashForTest();
+            bool modelControlsOk = matrixImportOk && updateModel (0.1, 0.2, 0, 1, false);
+            const auto* changed = panel.previewEvents();
+            modelControlsOk = modelControlsOk && changed != nullptr && changed->size() == 2
+                && changed->front().materialId == 0 && panel.previewHashForTest() != originalModelHash
+                && updateModel (6, 0, 1, 0, true)
+                && panel.getParameterNumberForTest ("fractalModelSteps") == 1
+                && panel.previewEvents() == nullptr
+                && updateModel (0, 0, 0, 0, true) && panel.previewHashForTest() == originalModelHash;
+            if (! modelControlsOk)
+                std::cout << "FAIL Work matrix model settings, empty view or restore\n";
+            ok = ok && modelControlsOk;
+            sourceMatrix.reset();
             juce::TemporaryFile recipe (".json");
             auto restored = std::make_unique<GeneratorLabPanel>();
             restored->selectGenerator ("fractal-scape");
@@ -4254,7 +4992,114 @@ public:
                 && collision.success && collision.fractalMatrix.cells[4 * 9 + 4].sourceClass == 4
                 && collision.fractalMatrix.cells[4 * 9 + 4].originMaterial == 17
                 && collision.material.events.front().materialId == 17;
-            std::cout << (ok ? "Fractal score model: chord capture, origin colours, orbit movement, settings reload and copy for paste"
+            params["fractalScoreModel"] = GeneratorParam::makeText ("0.25,0.5,17;0.75,0.5,17");
+            params["matrixReading"] = GeneratorParam::makeText ("top-down");
+            params["durationBeats"] = GeneratorParam::makeNumber (9);
+            const auto withGap = generator.generate (params, 1);
+            params["matrixSkipEmptyColumns"] = GeneratorParam::makeBoolean (true);
+            const auto compact = generator.generate (params, 1);
+            const auto compactReplay = generator.generate (compact.provenance.params, 1);
+            const bool compactOk = withGap.success && withGap.material.events.size() == 2
+                && withGap.material.events.front().startTime == RationalBeatTime (2)
+                && withGap.material.events.back().startTime == RationalBeatTime (6)
+                && compact.success && compact.material.events.size() == 1
+                && compact.material.events.front().startTime == RationalBeatTime (0)
+                && compact.material.events.front().duration == RationalBeatTime (9)
+                && compact.material.events.front().materialId == 17
+                && compact.fractalMatrix.cells[4 * 9 + 2].transferred
+                && compact.fractalMatrix.cells[4 * 9 + 6].transferred
+                && compactReplay.success && compactReplay.provenance.outputHash == compact.provenance.outputHash;
+            params["matrixReading"] = GeneratorParam::makeText ("rows");
+            const auto literal = generator.generate (params, 1);
+            if (! compactOk || ! literal.success || literal.provenance.outputHash != withGap.provenance.outputHash)
+                std::cout << "FAIL compact matrix columns, join or preserved row positions\n";
+            ok = ok && compactOk && literal.success && literal.provenance.outputHash == withGap.provenance.outputHash;
+            Composition transferredMatrix;
+            restored->setComposition (&transferredMatrix);
+            bool workReadingOk = restored->setParameterChoice ("mode", "score-model")
+                && restored->setParameterList ("fractalScoreModel", {"0.25,0.5,17", "0.75,0.5,17"})
+                && restored->setParameterNumber ("gridX", 9) && restored->setParameterNumber ("gridY", 9)
+                && restored->setParameterNumber ("durationBeats", 9);
+            auto workReading = restored->makeFractalMatrixForTest();
+            juce::ComboBox* modeChoice = nullptr;
+            compositionlab::ui::LabNumberField* contract = nullptr;
+            compositionlab::ui::LabNumberField* shift = nullptr;
+            compositionlab::ui::LabNumberField* depth = nullptr;
+            if (workReading != nullptr)
+                for (auto* child : workReading->getChildren())
+                {
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTitle() == "Matrix reading")
+                        modeChoice = box;
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                    {
+                        if (field->getCaption() == "Contract Y") contract = field;
+                        if (field->getCaption() == "Shift Y") shift = field;
+                        if (field->getCaption() == "Microinterval depth") depth = field;
+                    }
+                }
+            auto* skip = workReading != nullptr ? findLabButton (*workReading, "Skip empty columns") : nullptr;
+            auto* send = workReading != nullptr ? findLabButton (*workReading, "Send to score") : nullptr;
+            workReadingOk = workReadingOk && modeChoice != nullptr && skip != nullptr && send != nullptr
+                && contract != nullptr && shift != nullptr && depth != nullptr
+                && ! skip->isEnabled();
+            if (workReadingOk)
+            {
+                modeChoice->setSelectedId (2, juce::sendNotificationSync);
+                workReadingOk = skip->isEnabled() && restored->previewEvents() != nullptr
+                    && restored->previewEvents()->size() == 2;
+                skip->setToggleState (true, juce::sendNotificationSync);
+                auto* transfer = findLabButton (*workReading, "Transfer...");
+                if (transfer != nullptr)
+                    transfer->onClick();
+                auto* routing = dynamic_cast<juce::AlertWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                bool routingOk = false;
+                if (routing != nullptr && routing->getName() == "Matrix transfer settings")
+                {
+                    if (auto* destinations = routing->getTextEditor ("destinations"))
+                    {
+                        const auto unchanged = restored->previewHashForTest();
+                        destinations->setText ("205,205");
+                        routing->getButton ("Apply")->onClick();
+                        routingOk = routing->isCurrentlyModal() && restored->previewHashForTest() == unchanged;
+                        destinations->setText ("205,9");
+                        routing->getTextEditor ("polyphony")->setText ("2,1");
+                        routing->getComboBoxComponent ("pitch")->setSelectedId (2, juce::dontSendNotification);
+                        routing->getButton ("Apply")->onClick();
+                        routingOk = routingOk && ! routing->isCurrentlyModal();
+                    }
+                    if (routing->isCurrentlyModal())
+                        routing->exitModalState (0);
+                }
+                workReadingOk = workReadingOk && routingOk;
+                contract->setValue (0.25, true);
+                depth->setValue (0, true);
+                const auto* before = restored->previewEvents();
+                const auto pitch = before != nullptr && before->size() == 1 ? before->front().pitch : std::nullopt;
+                shift->setValue (2, true);
+                send->onClick();
+                workReadingOk = workReadingOk && pitch.has_value() && transferredMatrix.events.size() == 1
+                    && transferredMatrix.events.front().voiceId == 205
+                    && transferredMatrix.events.front().pitch.has_value()
+                    && transferredMatrix.events.front().pitch->value == pitch->value + 2
+                    && transferredMatrix.events.front().duration == RationalBeatTime (9)
+                    && transferredMatrix.generatorPassages.size() == 1;
+                if (workReadingOk)
+                {
+                    const auto& transferParams = transferredMatrix.generatorPassages.front().recipe.params;
+                    workReadingOk = transferParams.at ("matrixSkipEmptyColumns").boolean
+                        && transferParams.at ("matrixPitchSource").text == "palette"
+                        && transferParams.at ("matrixDestinationVoices").text == "205,9"
+                        && transferParams.at ("matrixVoicePolyphony").text == "2,1"
+                        && transferParams.at ("fractalContractY").number == 0.25
+                        && transferParams.at ("fractalShiftY").integer == 2
+                        && transferParams.at ("fractalMicrointervalDepth").number == 0;
+                }
+            }
+            if (! workReadingOk)
+                std::cout << "FAIL work matrix reading, pitch mapping or direct send\n";
+            ok = ok && workReadingOk;
+            std::cout << (ok ? "Fractal score model: chord capture, origin colours, orbit movement, settings reload and matrix pitch transfer"
                              : "FAIL Fractal score model import, interaction or transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
@@ -4345,9 +5190,52 @@ public:
                     && mergePanel.previewHashForTest() != mergedHash
                     && mergePanel.loadGeneratorSettingsForTest (mergedSettings.getFile())
                     && mergePanel.previewHashForTest() == mergedHash;
-                bool mergeNavigation = mergePanel.setParameterBoolean ("matrixMaterials", false)
-                    && mergePanel.setParameterList ("matrixPaletteIds", {"44"});
+                bool mergeNavigation = mergePanel.setParameterBoolean ("matrixMaterials", false);
                 auto mergeView = mergePanel.makeFractalMatrixForTest();
+                auto* filter = mergeView != nullptr ? findLabButton (*mergeView, "Colour filter...") : nullptr;
+                bool colourFilterOk = false;
+                if (filter != nullptr && filter->isEnabled())
+                {
+                    filter->onClick();
+                    auto* filterDialog = dynamic_cast<juce::DialogWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    if (filterDialog != nullptr)
+                    {
+                        auto& editor = *filterDialog->getContentComponent();
+                        auto* apply = findLabButton (editor, "Apply");
+                        juce::TextEditor* ids = nullptr;
+                        compositionlab::ui::LabNumberField* sourceClass = nullptr;
+                        for (auto* child : editor.getChildren())
+                        {
+                            if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->getName() == "Palette IDs")
+                                ids = field;
+                            if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
+                                sourceClass = field;
+                        }
+                        if (apply != nullptr && ids != nullptr && ids->isEnabled() && sourceClass != nullptr)
+                        {
+                            const auto unfiltered = mergePanel.previewHashForTest();
+                            sourceClass->setValue (3);
+                            ids->setText ("44, 128");
+                            apply->onClick();
+                            colourFilterOk = filterDialog->isCurrentlyModal() && mergePanel.previewHashForTest() == unfiltered
+                                && mergePanel.getParameterNumberForTest ("matrixClass") == -1;
+                            ids->setText ("44, 044");
+                            apply->onClick();
+                            colourFilterOk = colourFilterOk && ! filterDialog->isCurrentlyModal()
+                                && mergePanel.getParameterNumberForTest ("matrixClass") == 3
+                                && mergePanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"44"};
+                            const auto* filtered = mergePanel.previewEvents();
+                            colourFilterOk = colourFilterOk && filtered != nullptr && ! filtered->empty()
+                                && mergePanel.previewHashForTest() != unfiltered;
+                        }
+                        if (filterDialog->isCurrentlyModal())
+                            filterDialog->exitModalState (0);
+                    }
+                }
+                if (! colourFilterOk)
+                    std::cout << "FAIL Work matrix numeric colour filter\n";
+                mergeNavigation = mergeNavigation && colourFilterOk;
                 auto* panRight = mergeView != nullptr ? findLabButton (*mergeView, "Right") : nullptr;
                 if (panRight != nullptr && panRight->isEnabled())
                 {
@@ -4476,6 +5364,19 @@ public:
                     std::cout << "FAIL Fractal Scape direct matrix bounds and history\n";
                 ok = ok && boundsOk;
                 pick();
+                const auto source = matrix.cells[(size_t) (matrix.columns / 2)].sourceRgb;
+                const auto channel = [source] (int shift)
+                {
+                    return juce::String (((source >> shift) & 255u) / 255.0, 5);
+                };
+                const auto triple = "(" + channel (16) + ", " + channel (8) + ", " + channel (0) + ")";
+                bool rgbReadout = false;
+                for (auto* child : view->getChildren())
+                    if (auto* label = dynamic_cast<juce::Label*> (child))
+                        rgbReadout |= label->getText().contains ("Source RGB #") && label->getText().contains (triple);
+                if (! rgbReadout)
+                    std::cout << "FAIL Fractal Scape normalized RGB readout\n";
+                ok = ok && rgbReadout;
                 ok = ok && press ("Keep this class");
                 const auto selectedClass = (int) panel.getParameterNumberForTest ("matrixClass");
                 const auto selectedCount = std::count_if (matrix.cells.begin(), matrix.cells.end(),
@@ -4494,6 +5395,33 @@ public:
                      && panel.getParameterNumberForTest ("juliaImag") == 1.5
                      && press ("Right") && panel.getParameterNumberForTest ("centreX") == 0.75;
                 const auto originalJulia = panel.previewHashForTest();
+                juce::ComboBox* filamentMode = nullptr;
+                for (auto* child : view->getChildren())
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTitle() == "Filaments")
+                        filamentMode = box;
+                bool companionOk = linkedOk && filamentMode != nullptr;
+                if (companionOk)
+                {
+                    // The inactive Mandelbrot grid is on the left when Julia is active.
+                    const juce::Rectangle<int> companionArea (14, 62, view->getWidth() / 2 - 22, 126);
+                    const auto before = view->createComponentSnapshot (companionArea);
+                    filamentMode->setSelectedId (2, juce::sendNotificationSync);
+                    const auto filaments = view->createComponentSnapshot (companionArea);
+                    filamentMode->setSelectedId (1, juce::sendNotificationSync);
+                    const auto restored = view->createComponentSnapshot (companionArea);
+                    bool changed = false;
+                    for (int y = 0; y < before.getHeight(); ++y)
+                        for (int x = 0; x < before.getWidth(); ++x)
+                        {
+                            const auto pixel = before.getPixelAt (x, y);
+                            changed |= filaments.getPixelAt (x, y) != pixel;
+                            companionOk &= restored.getPixelAt (x, y) == pixel;
+                        }
+                    companionOk = companionOk && changed && panel.previewHashForTest() == originalJulia;
+                }
+                if (! companionOk)
+                    std::cout << "FAIL inactive Mandelbrot grid update after shared filament edit\n";
+                ok = ok && companionOk;
                 bool parameterOk = false;
                 if (linkedOk && press ("Bounds..."))
                 {
@@ -4828,6 +5756,30 @@ public:
             ok = ok && rowPitchOk;
             GeneratorLabPanel rgbPanel;
             rgbPanel.selectGenerator ("fractal-scape");
+            auto* camposRgb = findLabButton (rgbPanel, "Campos RGB");
+            if (camposRgb != nullptr)
+                camposRgb->onClick();
+            const auto swatches = rgbPanel.getParameterListForTest ("matrixRgbPalette");
+            juce::TemporaryFile camposSettings (".json");
+            bool presetOk = swatches.size() == 127 && swatches[0] == "1,254,0,0"
+                && swatches[126] == "127,233,204,131"
+                && rgbPanel.setParameterBoolean ("matrixMaterials", true)
+                && rgbPanel.previewEvents() != nullptr && ! rgbPanel.previewEvents()->empty();
+            std::set<int> used;
+            if (presetOk)
+                for (const auto& event : *rgbPanel.previewEvents())
+                    used.insert ((int) event.materialId);
+            const auto presetHash = rgbPanel.previewHashForTest();
+            presetOk = presetOk && used.size() > 6 && *used.begin() >= 1 && *used.rbegin() <= 127
+                && rgbPanel.saveGeneratorSettingsForTest (camposSettings.getFile())
+                && rgbPanel.setParameterList ("matrixRgbPalette", {})
+                && rgbPanel.previewHashForTest() != presetHash
+                && rgbPanel.loadGeneratorSettingsForTest (camposSettings.getFile())
+                && rgbPanel.getParameterListForTest ("matrixRgbPalette") == swatches
+                && rgbPanel.previewHashForTest() == presetHash;
+            if (! presetOk)
+                std::cout << "FAIL Campos RGB palette loading, material transfer or recipe\n";
+            ok = ok && presetOk;
             bool rgbOk = rgbPanel.setParameterList ("matrixRgbPalette", {"11,0,0,0", "99,255,255,255"})
                 && rgbPanel.setParameterBoolean ("matrixMaterials", true)
                 && rgbPanel.setParameterNumber ("matrixPalette", 99)
@@ -4904,6 +5856,7 @@ public:
             workMatrix = settingsPanel.makeFractalMatrixForTest();
             if (paletteOk && workMatrix != nullptr && nextColour != transferredIds.end())
             {
+                juce::Point<int> pickedPixel;
                 const auto pick = [&] (int palette)
                 {
                     const auto& cells = mapped.fractalMatrix.cells;
@@ -4916,6 +5869,7 @@ public:
                     const auto y = index / matrix.columns;
                     const juce::Point<float> point {12.0f + (x + 0.5f) * 506.0f / matrix.columns,
                         324.0f - (y + 0.5f) * 280.0f / matrix.rows};
+                    pickedPixel = point.toInt();
                     const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
                     const auto now = juce::Time::getCurrentTime();
                     auto* view = workMatrix.get();
@@ -4925,7 +5879,18 @@ public:
                 };
                 const auto beforePalette = settingsPanel.previewHashForTest();
                 const int other = *nextColour;
-                paletteOk = pick (20) && click ("Keep palette ID")
+                const auto render = [&] { return workMatrix->createComponentSnapshot (workMatrix->getLocalBounds()); };
+                const bool pickedOther = pick (other);
+                const auto otherPixel = pickedPixel;
+                const bool pickedSolo = pick (20);
+                const auto initialColour = render().getPixelAt (otherPixel.x, otherPixel.y);
+                const auto soloOk = pickedOther && pickedSolo && initialColour != juce::Colour (0xff171b24)
+                    && click ("Solo colour") && render().getPixelAt (otherPixel.x, otherPixel.y) == juce::Colour (0xff171b24)
+                    && settingsPanel.previewHashForTest() == beforePalette
+                    && click ("Show all colours") && render().getPixelAt (otherPixel.x, otherPixel.y) == initialColour;
+                if (! soloOk)
+                    std::cout << "FAIL Fractal Scape display-only colour isolation\n";
+                paletteOk = soloOk && click ("Keep palette ID")
                     && pick (other) && click ("Add palette ID")
                     && settingsPanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"20", juce::String (other)}
                     && settingsPanel.previewEvents() != nullptr
@@ -5202,10 +6167,15 @@ public:
                       && inverse.success && inverseWithRanges.success
                       && inverseWithRanges.provenance.outputHash == inverse.provenance.outputHash
                       && ! invalid.success && invalid.error.find ("iteration range") != std::string::npos;
-            const auto editWorkRange = [&] (int start, int end, bool checkReversed)
+            const auto editWorkRange = [&] (int start, int end, bool checkReversed, int maxIterations = 64, double radius = 4.0)
             {
                 auto matrixView = settingsPanel.makeFractalMatrixForTest();
-                auto* editRange = matrixView != nullptr ? findLabButton (*matrixView, "Iteration filter") : nullptr;
+                if (matrixView == nullptr)
+                    return false;
+                const auto rangeLabel = "Iterations " + juce::String (start) + juce::String::charToString (0x2013) + juce::String (end);
+                auto* editRange = findLabButton (*matrixView, "Iteration filter");
+                if (editRange == nullptr)
+                    editRange = findLabButton (*matrixView, rangeLabel);
                 if (editRange == nullptr || ! editRange->isEnabled())
                     return false;
                 editRange->onClick();
@@ -5218,18 +6188,25 @@ public:
                 auto* apply = findLabButton (picker, "Apply");
                 compositionlab::ui::LabNumberField* first = nullptr;
                 compositionlab::ui::LabNumberField* last = nullptr;
+                compositionlab::ui::LabNumberField* iterationLimit = nullptr;
+                compositionlab::ui::LabNumberField* escapeRadius = nullptr;
                 for (auto* child : picker.getChildren())
                     if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
                     {
                         if (field->getCaption() == "First iteration") first = field;
                         if (field->getCaption() == "Last iteration") last = field;
+                        if (field->getCaption() == "Maximum iterations") iterationLimit = field;
+                        if (field->getCaption() == "Escape radius") escapeRadius = field;
                     }
-                if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr)
+                if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr
+                    || iterationLimit == nullptr || escapeRadius == nullptr)
                 {
                     dialog->exitModalState (0);
                     return false;
                 }
                 enable->setToggleState (true, juce::sendNotificationSync);
+                iterationLimit->setValue (maxIterations);
+                escapeRadius->setValue (radius);
                 bool rejected = true;
                 if (checkReversed)
                 {
@@ -5244,14 +6221,32 @@ public:
                 first->setValue (start);
                 last->setValue (end);
                 apply->onClick();
-                return rejected && editRange->getButtonText()
-                    == "Iterations " + juce::String (start) + juce::String::charToString (0x2013) + juce::String (end);
+                return rejected && ! dialog->isCurrentlyModal() && editRange->getButtonText() == rangeLabel;
+            };
+            const auto bypassWorkRange = [&] (const char* mode, const auto& original)
+            {
+                auto matrixView = settingsPanel.makeFractalMatrixForTest();
+                if (matrixView == nullptr)
+                    return false;
+                auto* toggle = findLabButton (*matrixView, "Disable filter");
+                if (toggle == nullptr || ! toggle->isEnabled() || toggle->getBounds().isEmpty())
+                    return false;
+                const auto unfiltered = engine.generate ({{"mode", GeneratorParam::makeText (mode)}}, 0);
+                toggle->onClick();
+                const bool disabled = toggle->getButtonText() == "Enable filter" && unfiltered.success
+                    && unfiltered.provenance.outputHash != original.provenance.outputHash
+                    && settingsPanel.previewHashForTest() == unfiltered.provenance.outputHash;
+                toggle->onClick();
+                return disabled && toggle->getButtonText() == "Disable filter"
+                    && settingsPanel.previewHashForTest() == original.provenance.outputHash;
             };
             rangesOk = rangesOk && editWorkRange (2, 2, true)
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash
+                 && bypassWorkRange ("mandelbrot", mandelbrot)
                  && settingsPanel.setParameterChoice ("mode", "julia")
                  && editWorkRange (1, 3, false)
                  && settingsPanel.previewHashForTest() == julia.provenance.outputHash
+                 && bypassWorkRange ("julia", julia)
                  && settingsPanel.setParameterChoice ("mode", "mandelbrot")
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash;
             juce::TemporaryFile rangeRecipe (".json");
@@ -5263,6 +6258,25 @@ public:
             if (! rangesOk)
                 std::cout << "FAIL independent Mandelbrot and Julia iteration ranges\n";
             ok = ok && rangesOk;
+            auto samplingParams = params;
+            samplingParams["mandelbrotFilterMin"] = GeneratorParam::makeInteger (2);
+            samplingParams["maxIterations"] = GeneratorParam::makeInteger (28);
+            samplingParams["escapeRadius"] = GeneratorParam::makeNumber (2.5);
+            samplingParams["mode"] = GeneratorParam::makeText ("julia");
+            const auto sampledJulia = engine.generate (samplingParams, 0);
+            samplingParams["mode"] = GeneratorParam::makeText ("mandelbrot");
+            const auto sampledMandelbrot = engine.generate (samplingParams, 0);
+            const bool samplingOk = editWorkRange (1, 3, true, 28, 2.5)
+                && sampledJulia.success && sampledMandelbrot.success
+                && sampledJulia.provenance.outputHash != julia.provenance.outputHash
+                && settingsPanel.previewHashForTest() == sampledJulia.provenance.outputHash
+                && settingsPanel.setParameterChoice ("mode", "mandelbrot")
+                && settingsPanel.getParameterNumberForTest ("maxIterations") == 28
+                && settingsPanel.getParameterNumberForTest ("escapeRadius") == 2.5
+                && settingsPanel.previewHashForTest() == sampledMandelbrot.provenance.outputHash;
+            if (! samplingOk)
+                std::cout << "FAIL shared Work matrix sampling and independent iteration filters\n";
+            ok = ok && samplingOk;
             std::cout << (ok ? "Fractal matrix: class and palette transfer, navigation, area filters and settings round-trip"
                              : "FAIL Fractal work-matrix inspection or navigation") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -5279,20 +6293,41 @@ public:
             panel->selectGenerator ("fractal-scape");
             const auto* complete = panel->previewEvents();
             const auto fullCount = complete == nullptr ? 0u : complete->size();
-            bool ok = panel->setParameterChoice ("filamentMode", "rgb");
+            auto filamentMatrix = panel->makeFractalMatrixForTest();
+            juce::ComboBox* filamentMode = nullptr;
+            compositionlab::ui::LabNumberField* unitColours = nullptr;
+            if (filamentMatrix != nullptr)
+                for (auto* child : filamentMatrix->getChildren())
+                {
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTitle() == "Filaments")
+                        filamentMode = box;
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "Unit colours")
+                        unitColours = field;
+                }
+            if (filamentMode == nullptr || unitColours == nullptr)
+            {
+                std::cout << "FAIL missing Work matrix filament controls\n";
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+            bool ok = filamentMode->getSelectedId() == 1 && ! unitColours->isEnabled();
+            filamentMode->setSelectedId (2, juce::sendNotificationSync);
             const auto* rgb = panel->previewEvents();
             const auto rgbCount = rgb == nullptr ? 0u : rgb->size();
-            ok = ok && rgbCount > 0 && rgbCount < fullCount
-                 && panel->setParameterChoice ("filamentMode", "unit")
-                 && panel->setParameterNumber ("filamentColours", 2);
+            ok = ok && rgbCount > 0 && rgbCount < fullCount && ! unitColours->isEnabled();
+            filamentMode->setSelectedId (3, juce::sendNotificationSync);
+            ok = ok && unitColours->isEnabled();
+            unitColours->setValue (2, true);
             const auto* unit = panel->previewEvents();
             const auto unitCount = unit == nullptr ? 0u : unit->size();
             const auto unitHash = panel->previewHashForTest();
-            ok = ok && unitCount > 0 && unitCount < rgbCount
-                 && panel->setParameterNumber ("filamentColours", 16)
-                 && panel->previewHashForTest() != unitHash
-                 && panel->setParameterNumber ("filamentColours", 2)
-                 && panel->previewHashForTest() == unitHash;
+            unitColours->setValue (16, true);
+            ok = ok && unitCount > 0 && unitCount < rgbCount && panel->previewHashForTest() != unitHash;
+            unitColours->setValue (2, true);
+            ok = ok && panel->previewHashForTest() == unitHash;
+            filamentMatrix.reset();
             const auto count = [&panel]()
             {
                 const auto* events = panel->previewEvents();
@@ -5303,29 +6338,66 @@ public:
             const auto preserved = count();
             ok = ok && panel->setParameterChoice ("fractalArea", "exclude")
                  && preserved > 0 && count() > 0 && count() + preserved == unitCount
-                 && panel->setParameterChoice ("fractalArea", "all")
-                 && panel->addToMosaicForTest()
+                 && panel->setParameterChoice ("fractalArea", "preserve");
+            auto mandelbrotMatrix = panel->makeFractalMatrixForTest();
+            auto* addTile = mandelbrotMatrix != nullptr ? findLabButton (*mandelbrotMatrix, "Add to mosaic") : nullptr;
+            auto* emptyMosaic = mandelbrotMatrix != nullptr ? findLabButton (*mandelbrotMatrix, "See mosaic") : nullptr;
+            ok = ok && addTile != nullptr && addTile->isEnabled()
+                && emptyMosaic != nullptr && ! emptyMosaic->isEnabled();
+            if (ok)
+            {
+                addTile->onClick();
+                ok = emptyMosaic->isEnabled();
+            }
+            mandelbrotMatrix.reset();
+            ok = ok && panel->setParameterChoice ("fractalArea", "all")
                  && panel->setParameterChoice ("mode", "julia")
                  && panel->setParameterChoice ("filamentMode", "off")
                  && panel->setParameterNumber ("startBeat", 8);
             const auto* julia = panel->previewEvents();
             const auto juliaCount = julia == nullptr ? 0u : julia->size();
-            ok = ok && juliaCount > 0 && panel->addToMosaicForTest (27)
-                 && panel->seeMosaicForTest() && score.events.empty();
+            auto juliaMatrix = panel->makeFractalMatrixForTest();
+            auto* addColour = juliaMatrix != nullptr ? findLabButton (*juliaMatrix, "Add with colour") : nullptr;
+            auto* see = juliaMatrix != nullptr ? findLabButton (*juliaMatrix, "See mosaic") : nullptr;
+            auto* clear = juliaMatrix != nullptr ? findLabButton (*juliaMatrix, "Delete mosaic") : nullptr;
+            compositionlab::ui::LabNumberField* material = nullptr;
+            if (juliaMatrix != nullptr)
+                for (auto* child : juliaMatrix->getChildren())
+                    if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                        field != nullptr && field->getCaption() == "ID")
+                        material = field;
+            ok = ok && juliaCount > 0 && addColour != nullptr && addColour->isEnabled()
+                && material != nullptr && see != nullptr && see->isEnabled() && clear != nullptr && clear->isEnabled();
+            if (ok)
+            {
+                material->setValue (27);
+                addColour->onClick();
+                see->onClick();
+                ok = score.events.empty();
+            }
             const auto* mosaic = panel->previewEvents();
-            ok = ok && mosaic != nullptr && mosaic->size() == unitCount + juliaCount
-                 && std::all_of (mosaic->begin(), mosaic->begin() + unitCount, [] (const auto& event)
+            ok = ok && mosaic != nullptr && mosaic->size() == preserved + juliaCount
+                 && std::all_of (mosaic->begin(), mosaic->begin() + preserved, [] (const auto& event)
                                 { return event.materialId == 0 && event.startTime < RationalBeatTime (8, 1); })
-                 && std::all_of (mosaic->begin() + unitCount, mosaic->end(), [] (const auto& event)
+                 && std::all_of (mosaic->begin() + preserved, mosaic->end(), [] (const auto& event)
                                 { return event.materialId == 27 && event.startTime >= RationalBeatTime (8, 1); });
             panel->sendToDocumentForTest();
             const auto saved = guerrero::saveComposition (score);
             const auto reloaded = saved.success ? guerrero::loadComposition (saved.text)
                                                 : guerrero::CompositionLoadResult{};
-            ok = ok && reloaded.success && reloaded.composition.events.size() == unitCount + juliaCount;
-            panel->clearMosaicForTest();
-            ok = ok && ! panel->seeMosaicForTest() && score.events.size() == unitCount + juliaCount;
-            std::cout << (ok ? "Fractal Scape: filament modes, palette, area, mosaic colour, transfer and reload"
+            ok = ok && reloaded.success && reloaded.composition.events.size() == preserved + juliaCount
+                && reloaded.composition.generatorPassages.size() == 2
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("mode").text == "mandelbrot"
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("fractalArea").text == "preserve"
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("filamentMode").text == "unit"
+                && reloaded.composition.generatorPassages[0].recipe.params.at ("filamentColours").integer == 2
+                && reloaded.composition.generatorPassages[1].recipe.params.at ("mode").text == "julia"
+                && reloaded.composition.generatorPassages[1].materialOverride == guerrero::MaterialId {27};
+            if (clear != nullptr)
+                clear->onClick();
+            ok = ok && ! see->isEnabled() && ! clear->isEnabled()
+                && ! panel->seeMosaicForTest() && score.events.size() == preserved + juliaCount;
+            std::cout << (ok ? "Fractal Scape: filament modes, palette, area, Work matrix mosaic, transfer and reload"
                              : "FAIL Fractal Scape filament or mosaic workflow") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
@@ -5687,6 +6759,11 @@ public:
             ok = ok && filterOk && zoneOk && noMatchRefused && badZoneRefused
                  && polyWarningOk && polyCleanOk && handoff;
             ok = checkSavedStationWorkspace (composition) && ok;
+            ok = checkStationChordProjection() && ok;
+            ok = checkStationPerspectiveTransfer() && ok;
+            ok = checkStationOneTickTransfer() && ok;
+            ok = checkStationPitchSequence() && ok;
+            ok = checkStationPreservedTiming() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -6166,8 +7243,10 @@ public:
             ok = ok && view.scoreMatrix().empty() && view.polyphonySummary().isEmpty();
 
             ok = checkScoreFilters (score) && ok;
-            std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics and filters"
-                             : "FAIL score matrices or polyphony") << '\n';
+            ok = checkScoreDurationEditing() && ok;
+            ok = checkScoreScrolling() && ok;
+            std::cout << (ok ? "Score matrices and polyphony: exact times, chords, rests, dynamics, filters and timing edits"
+                             : "FAIL score matrices, polyphony or timing edits") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
@@ -6353,7 +7432,28 @@ public:
                 }
             ok = ok && document.nextUndoLabel() == "Repeat notes (Material C)"
                 && document.undo() && document.identity() == priorIdentity;
-            std::cout << (ok ? "Material C: score selection, repeated attacks, reload, schedule, UPIC arcs and undo"
+            bool patternOk = lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (false, 1, true)
+                && ! lab->repeatSelectedNotesForTest ("1,0,2")
+                && ! lab->repeatSelectedNotesForTest ("1,,2")
+                && ! lab->repeatSelectedNotesForTest ("1,")
+                && ! lab->repeatSelectedNotesForTest ("3,-2")
+                && document.identity() == priorIdentity && document.undoCount() == priorUndo
+                && lab->repeatSelectedNotesForTest ("3, 1, 2");
+            const auto patternFile = saveComposition (document.composition());
+            const auto patterned = loadComposition (patternFile.text);
+            const auto& split = patterned.composition.events;
+            patternOk = patternOk && patternFile.success && patterned.success && split.size() == 7
+                && split[0].duration == RationalBeatTime (1, 2) && split[1].duration == RationalBeatTime (1, 6)
+                && split[2].duration == RationalBeatTime (1, 3) && split[3].id == 2
+                && split[4].startTime == RationalBeatTime (5, 2) && split[5].startTime == RationalBeatTime (8, 3)
+                && split[5].startTime + split[5].duration == RationalBeatTime (3, 1)
+                && split[6].id == 3 && patterned.composition.secondLayer.size() == 1
+                && document.undoCount() == priorUndo + 1 && document.undo() && document.identity() == priorIdentity;
+            if (! patternOk)
+                std::cout << "FAIL weighted note split, invalid pattern refusal, persistence or undo\n";
+            ok = ok && patternOk;
+            std::cout << (ok ? "Material C: equal and weighted attacks, reload, schedule, UPIC arcs and undo"
                              : "FAIL Material C repeated notes")
                       << ' ' << saved.error << loaded.error << schedule.error << projected.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -6600,7 +7700,7 @@ public:
                 && document.undoCount() == meshUndo;
             bool auditionedMesh = false, auditionPlaying = false;
             lab->setStandalonePlayback (false);
-            lab->onAuditionRequested = [&] (const Composition& audition, OfflineRenderTimbre)
+            lab->onAuditionRequested = [&] (const Composition& audition, OfflineRenderTimbre, bool)
             {
                 auditionedMesh = audition.events.front().duration == RationalBeatTime (17, 100)
                     && audition.secondLayer.back().startTime == RationalBeatTime (9, 2);
@@ -6673,6 +7773,95 @@ public:
                     return event.voiceId == 1 && event.startTime == uniformStart;
                 }) == 2 && lab->toggleWorkingTupletMeshForTest()
                 && document.undo() && document.undo() && document.identity() == beforeMesh;
+            lab->refreshFromDocument();
+            auto& station = lab->stationPanelForTest();
+            bool stationMesh = lab->toggleWorkingTupletMeshForTest()
+                && lab->insertAtSlotForTest (1, 22, 1, 90)
+                && station.setSelectionListsForTest ({"1"}, {})
+                && station.setSelectionRangeForTest (4.49, 4.51)
+                && station.setToggleForTest ("compress", false)
+                && station.importSelectionForTest();
+            station.flushPreviewForTest();
+            const auto* stationPreview = station.previewEvents();
+            stationMesh = stationMesh && stationPreview != nullptr && stationPreview->size() == 1
+                && stationPreview->front().startTime == mappedStart;
+            if (stationMesh)
+            {
+                const auto projectedDuration = stationPreview->front().duration;
+                const auto beforeSend = document.undoCount();
+                station.sendToDocumentForTest();
+                const auto matrix = view.scoreMatrix();
+                const auto found = matrix.find (mappedStart);
+                stationMesh = document.undoCount() == beforeSend + 1
+                    && document.composition().events.back().startTime == uniformStart
+                    && found != matrix.end();
+                if (stationMesh)
+                {
+                    const auto voice = found->second.find ({1, false});
+                    stationMesh = voice != found->second.end()
+                        && std::find (voice->second.durations.begin(), voice->second.durations.end(), projectedDuration)
+                            != voice->second.durations.end();
+                }
+            }
+            stationMesh = stationMesh && lab->toggleWorkingTupletMeshForTest()
+                && document.undo() && document.undo() && document.identity() == beforeMesh;
+            if (! stationMesh)
+                std::cout << "FAIL working tuplet mesh Station import, direct send or undo: "
+                          << station.statusTextForTest() << '\n';
+            lab->refreshFromDocument();
+            lab->selectGenerator ("l-system");
+            auto& generator = lab->generatorPanelForTest();
+            bool generatedMesh = lab->toggleWorkingTupletMeshForTest()
+                && generator.setParameterList ("rules", {})
+                && generator.setParameterText ("axiom", "F")
+                && generator.setParameterNumber ("startBeat", 4.5)
+                && generator.setParameterNumber ("durationBeats", 0.5);
+            const auto* meshGeneratorPreview = generator.previewEvents();
+            generatedMesh = generatedMesh && meshGeneratorPreview != nullptr && meshGeneratorPreview->size() == 1
+                && meshGeneratorPreview->front().startTime == mappedStart
+                && meshGeneratorPreview->front().duration == RationalBeatTime (1, 2);
+            if (generatedMesh)
+            {
+                generator.sendToDocumentForTest();
+                const auto& score = document.composition();
+                const auto savedMesh = saveComposition (score);
+                const auto restoredMesh = savedMesh.success ? loadComposition (savedMesh.text) : CompositionLoadResult {};
+                const auto registry = guerrero::generator::GeneratorRegistry::builtins();
+                generatedMesh = score.generatorPassages.size() == 1 && restoredMesh.success
+                    && restoredMesh.composition.generatorPassages.size() == 1
+                    && score.events.back().startTime == uniformStart
+                    && score.generatorPassages.front().timingPlacements.size() == 1;
+                if (generatedMesh)
+                {
+                    upic::GuerreroDocument restoredDocument;
+                    restoredDocument.setComposition (restoredMesh.composition);
+                    const auto restoredIdentity = restoredDocument.identity();
+                    auto changedPlacement = restoredMesh.composition;
+                    changedPlacement.generatorPassages.front().timingPlacements.front().duration = RationalBeatTime (1);
+                    restoredDocument.setComposition (std::move (changedPlacement));
+                    const auto replay = guerrero::generator::replayPassage (registry, restoredMesh.composition.generatorPassages.front());
+                    generatedMesh = restoredIdentity == document.identity() && restoredDocument.identity() != restoredIdentity
+                        && replay.success && replay.material.events.size() == 1
+                        && replay.material.events.front().startTime == score.events.back().startTime
+                        && replay.material.events.front().duration == score.events.back().duration
+                        && generator.replayPassageForTest (0);
+                    const auto* mappedReplay = generator.previewEvents();
+                    generatedMesh = generatedMesh && mappedReplay != nullptr && mappedReplay->size() == 1
+                        && mappedReplay->front().startTime == mappedStart
+                        && mappedReplay->front().duration == RationalBeatTime (1, 2);
+                }
+            }
+            generatedMesh = generatedMesh && lab->toggleWorkingTupletMeshForTest()
+                && generator.previewEvents() != nullptr && generator.previewEvents()->size() == 1
+                && generator.previewEvents()->front().startTime == uniformStart
+                && lab->toggleWorkingTupletMeshForTest()
+                && generator.previewEvents() != nullptr && generator.previewEvents()->size() == 1
+                && generator.previewEvents()->front().startTime == mappedStart
+                && generator.previewEvents()->front().duration == RationalBeatTime (1, 2)
+                && lab->toggleWorkingTupletMeshForTest() && document.undo() && document.identity() == beforeMesh;
+            if (! generatedMesh)
+                std::cout << "FAIL working tuplet mesh generator send, saved recipe or replay: "
+                          << generator.statusTextForTest() << '\n';
             if (! meshApplied)
                 std::cout << "FAIL apply tuplet mesh: two layers, exact durations, or undo\n";
             if (! previewShown || ! auditionedSelection || ! previewHidden || ! previewClosedOnSelection)
@@ -6682,7 +7871,7 @@ public:
             if (! editsRoundTrip)
                 std::cout << "FAIL working tuplet mesh copy, paste, insert or undo timing\n";
             ok = ok && meshApplied && previewShown && auditionedSelection && previewHidden
-                && previewClosedOnSelection && workingMeshRestored && editsRoundTrip;
+                && previewClosedOnSelection && workingMeshRestored && editsRoundTrip && stationMesh && generatedMesh;
             std::cout << (ok ? "Rhythm grid: manual editing, mesh application, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -6797,6 +7986,27 @@ public:
                     meterPainted = regularMeter.getPixelAt (x, y) != changedMeter.getPixelAt (x, y);
             if (! meterPainted)
                 std::cout << "FAIL second bar meter paint\n";
+            meterView->setMeasureBarBelowScore (true);
+            const auto barX = meterView->eventBounds (0).getX();
+            const juce::Rectangle<int> belowSecondBar (302, 226, 70, 28);
+            const auto lowerChanged = meterView->createComponentSnapshot (belowSecondBar);
+            meterScore.meters.clear();
+            meterView->setComposition (&meterScore, true);
+            const auto lowerRegular = meterView->createComponentSnapshot (belowSecondBar);
+            meterView->setShowMeasures (false);
+            const auto lowerHidden = meterView->createComponentSnapshot (belowSecondBar);
+            bool lowerMeterPainted = false, lowerRulerHidden = false;
+            for (int y = 0; y < belowSecondBar.getHeight(); ++y)
+                for (int x = 0; x < belowSecondBar.getWidth(); ++x)
+                {
+                    lowerMeterPainted |= lowerChanged.getPixelAt (x, y) != lowerRegular.getPixelAt (x, y);
+                    lowerRulerHidden |= lowerRegular.getPixelAt (x, y) != lowerHidden.getPixelAt (x, y);
+                }
+            meterView->setShowMeasures (true);
+            const bool stableTimeAxis = meterView->eventBounds (0).getX() == barX;
+            if (! lowerMeterPainted || ! lowerRulerHidden || ! stableTimeAxis)
+                std::cout << "FAIL lower measure ruler, time signature or horizontal alignment\n";
+            ok = ok && lowerMeterPainted && lowerRulerHidden && stableTimeAxis;
             ok = ok && meterPainted;
             const auto priorTempoIdentity = document.identity();
             const auto priorTempoUndo = document.undoCount();
@@ -6928,9 +8138,42 @@ public:
             };
             const auto root = view.eventBounds (0).getCentre();
             const auto other = view.eventBounds (1).getCentre();
+            view.setShowPointerPitch (true);
             const auto chord = hover ({root.x, root.y + (other.y - root.y) * (17.0f / 8.0f)});
+            const auto flatPitch = view.pointerPitchText();
+            bool pointerOk = flatPitch.startsWith ("Db-4   73 q.t.") && flatPitch.endsWith (" Hz");
+            view.setShowStaff (true);
+            const auto staffRoot = view.eventBounds (0).getCentre();
+            // E3 to written D4 spans six diatonic steps at five pixels each.
+            hover (staffRoot.translated (0, -30));
+            pointerOk = pointerOk && view.pointerPitchText() == flatPitch;
+            view.setCompletePitchInformation (false);
+            pointerOk = pointerOk && view.pointerPitchText().isEmpty();
+            view.setCompletePitchInformation (true);
+            pointerOk = pointerOk && view.pointerPitchText() == flatPitch;
+            hover (view.eventBounds (0, true).getCentre());
+            pointerOk = pointerOk && view.pointerPitchText().contains ("92 q.t.");
+            view.setShowSecondLayer (false);
+            pointerOk = pointerOk && view.pointerPitchText().isEmpty();
+            view.setShowSecondLayer (true);
+            hover (view.eventBounds (2).getCentre());
+            pointerOk = pointerOk && view.pointerPitchText().contains ("82 q.t.");
+            view.setShowGraceNotes (false);
+            pointerOk = pointerOk && view.pointerPitchText().isEmpty();
+            view.setShowGraceNotes (true);
+            view.setShowStaff (false);
+            view.setShowPointerPitch (false);
+            if (! pointerOk)
+                std::cout << "FAIL pointer spelling, staff chord, second layer or grace note " << flatPitch << '\n';
+            ok = ok && pointerOk;
+            view.setCompletePitchInformation (false);
+            const auto firstPitch = hover (root);
+            view.setCompletePitchInformation (true);
+            const auto fullChord = view.eventReadoutForTest();
             const auto second = hover (view.eventBounds (0, true).getCentre());
             const bool inspectorOk = chord.contains ("Voice 1") && chord.contains ("Slot 1")
+                && chord.contains ("E3 Db-4") && fullChord.contains ("E3 Db-4")
+                && firstPitch.contains ("E3 (56)") && ! firstPitch.contains ("Db-4")
                 && chord.contains ("Chord (2)") && chord.contains ("Material 0")
                 && second.contains ("Voice 2") && second.contains ("Layer 2");
             if (! inspectorOk)
@@ -6947,6 +8190,40 @@ public:
             if (! exactGraceBeat || ! hiddenGraceDoesNotSnap)
                 std::cout << "FAIL vertical staff grace-note onset hit testing\n";
             ok = ok && exactGraceBeat && hiddenGraceDoesNotSnap;
+            view.setShowDurationOverview (true);
+            const auto lanes = view.durationOverviewBoundsForTest();
+            const juce::Point<float> overlap {view.eventBounds (1).getX() + 1.0f,
+                                               lanes.getY() + lanes.getHeight() * 0.75f};
+            bool overviewHit = hover (overlap).contains ("Layer 2");
+            view.setShowSecondLayer (false);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("Grace");
+            view.setShowGraceNotes (false);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("(64)")
+                && hover (overlap).contains ("(64)");
+            view.setShowGraceNotes (true);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("Grace");
+            view.setShowSecondLayer (true);
+            overviewHit = overviewHit && view.eventReadoutForTest().contains ("Layer 2");
+            view.setShowDurationOverview (false);
+            if (! overviewHit)
+                std::cout << "FAIL duration overview hit after layer or grace visibility change\n";
+            ok = ok && overviewHit;
+            view.setShowStaff (true);
+            view.setShowGraceNotes (false);
+            const auto staffOnset = [&] (int index, bool secondLayer, float offset)
+            {
+                hover (view.eventBounds (index, secondLayer).getCentre().translated (offset, 0.0f));
+                return view.verticalStaffBeat();
+            };
+            const bool exactStaffBeat = staffOnset (1, false, -3.0f) == time
+                && staffOnset (0, true, 3.0f) == time
+                && view.verticalStaffNotesAt (view.verticalStaffBeat())
+                    == Pitches {{56, true}, {64, false}, {73, true}, {92, false}};
+            view.setShowStaff (false);
+            view.setShowGraceNotes (true);
+            if (! exactStaffBeat)
+                std::cout << "FAIL vertical staff fractional notehead onset\n";
+            ok = ok && exactStaffBeat;
             ok = ok && view.verticalStaffNotesAt (RationalBeatTime (2, 1)) == Pitches {{64, false}};
             view.setShowSecondLayer (false);
             view.setShowGraceNotes (false);
@@ -6991,29 +8268,35 @@ public:
             auto silentRegisterScore = registerScore;
             silentRegisterScore.events.front().startTime = RationalBeatTime (1, 1);
             ScoreView registerView;
-            registerView.setSize (640, 380);
             registerView.setShowVerticalStaff (true);
-            registerView.setComposition (&silentRegisterScore);
-            const auto registerBounds = registerView.getLocalBounds();
-            const auto blankRegisters = registerView.createComponentSnapshot (registerBounds);
-            registerView.setComposition (&registerScore);
-            const auto soundedRegisters = registerView.createComponentSnapshot (registerBounds);
-            registerView.setColourMode (compositionlab::ScoreColourMode::Flavour);
-            const auto flavourRegisters = registerView.createComponentSnapshot (registerBounds);
-            std::vector<int> staffLines;
-            for (int y = 32; y < 188; ++y)
-                if (blankRegisters.getPixelAt (615, y) == juce::Colour (0xff657184))
-                    staffLines.push_back (y);
-            bool registersOk = staffLines.size() == 20;
-            if (registersOk)
-                for (int line = 2; line < 20; line += 5)
-                {
-                    const auto y = staffLines[(size_t) line];
-                    registersOk = registersOk && soundedRegisters.getPixelAt (574, y)
-                        == compositionlab::materialColour (3)
-                        && flavourRegisters.getPixelAt (574, y) == juce::Colours::white
-                        && soundedRegisters.getPixelAt (574, y) != blankRegisters.getPixelAt (574, y);
-                }
+            const auto checkRegisters = [&] (int height, int minimumSpan)
+            {
+                registerView.setSize (640, height);
+                registerView.setColourMode (compositionlab::ScoreColourMode::Material);
+                registerView.setComposition (&silentRegisterScore);
+                const auto registerBounds = registerView.getLocalBounds();
+                const auto blankRegisters = registerView.createComponentSnapshot (registerBounds);
+                registerView.setComposition (&registerScore);
+                const auto soundedRegisters = registerView.createComponentSnapshot (registerBounds);
+                registerView.setColourMode (compositionlab::ScoreColourMode::Flavour);
+                const auto flavourRegisters = registerView.createComponentSnapshot (registerBounds);
+                std::vector<int> staffLines;
+                for (int y = 32; y < height - 46; ++y)
+                    if (blankRegisters.getPixelAt (615, y) == juce::Colour (0xff657184))
+                        staffLines.push_back (y);
+                bool registersOk = staffLines.size() == 20 && staffLines.back() - staffLines.front() >= minimumSpan;
+                if (registersOk)
+                    for (int line = 2; line < 20; line += 5)
+                    {
+                        const auto y = staffLines[(size_t) line];
+                        registersOk = registersOk && soundedRegisters.getPixelAt (574, y)
+                            == compositionlab::materialColour (3)
+                            && flavourRegisters.getPixelAt (574, y) == juce::Colours::white
+                            && soundedRegisters.getPixelAt (574, y) != blankRegisters.getPixelAt (574, y);
+                    }
+                return registersOk;
+            };
+            const bool registersOk = checkRegisters (234, 105) && checkRegisters (392, 235);
             if (! registersOk)
                 std::cout << "FAIL four vertical staff registers, chord pitch placement or score colouring\n";
             ok = ok && registersOk;
@@ -7121,6 +8404,15 @@ public:
                 && colour (ScoreColourMode::Material, 0, 60, 1, 0.5, 1.0, false)
                        == fallback;
 
+            std::set<juce::uint32> swatchColours;
+            for (int id = 1; id <= 127; ++id)
+                swatchColours.insert (colour (ScoreColourMode::Material, id).getARGB());
+            ok = ok && swatchColours.size() == 126
+                && colour (ScoreColourMode::Material, 1).getARGB() == 0xfffe0000u
+                && colour (ScoreColourMode::Material, 7).getARGB() == 0xffe0a4e8u
+                && colour (ScoreColourMode::Material, 127).getARGB() == 0xffe9cc83u
+                && colour (ScoreColourMode::Material, 76) == colour (ScoreColourMode::Material, 106);
+
             const auto low = colour (ScoreColourMode::Pitch, 1, 60);
             const auto high = colour (ScoreColourMode::Pitch, 1, 84);
             const auto rest = colour (ScoreColourMode::Pitch, 1, -1);
@@ -7162,6 +8454,77 @@ public:
                 event.dynamics = level;
                 return event;
             };
+            guerrero::Composition flavours;
+            flavours.events = {note (1, 1, 1, 1, 0.1), note (2, 1, 2, 1, 0.1)};
+            flavours.events.back().flavour = 23;
+            ScoreView flavourView;
+            flavourView.setSize (640, 300);
+            flavourView.setComposition (&flavours);
+            flavourView.setColourMode (ScoreColourMode::Flavour);
+            flavourView.setShowDynamics (true);
+            for (const bool staff : {false, true})
+            {
+                flavourView.setShowStaff (staff);
+                const auto image = flavourView.createComponentSnapshot (flavourView.getLocalBounds());
+                for (int i = 0; i < 2; ++i)
+                {
+                    const auto centre = flavourView.eventBounds (i).getCentre().roundToInt();
+                    const auto expected = i == 0 ? juce::Colours::white : instrumentColour (23);
+                    if (image.getPixelAt (centre.x, centre.y) != expected)
+                    {
+                        std::cout << "FAIL flavour shading with dynamics, staff=" << staff << " event=" << i << '\n';
+                        ok = false;
+                    }
+                }
+            }
+            flavourView.selectEventForTest (false, 0);
+            ok = ok && flavourView.eventReadoutForTest().contains ("Flavour unassigned");
+            flavourView.selectEventForTest (false, 1);
+            ok = ok && flavourView.eventReadoutForTest().contains ("Flavour 23");
+
+            flavours.events.front().pitch = guerrero::QuarterTonePitch {84};
+            flavours.secondLayer = {note (3, 1, 3, 1, 0.6)};
+            flavours.secondLayer.front().chord = {{84}};
+            flavours.secondLayer.front().flavour = 23;
+            flavours.secondLayer.front().materialId = 3;
+            flavourView.clearSelection();
+            flavourView.setComposition (&flavours);
+            const auto samePixels = [] (const juce::Image& a, const juce::Image& b)
+            {
+                for (int y = 0; y < a.getHeight(); ++y)
+                    for (int x = 0; x < a.getWidth(); ++x)
+                        if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                            return false;
+                return true;
+            };
+            for (const bool staff : {false, true})
+            {
+                flavourView.setShowStaff (staff);
+                const auto root = flavourView.eventBounds (0, true);
+                const auto tone = root.withCentre ({root.getCentreX(), flavourView.eventBounds (0).getCentreY()})
+                                      .expanded (1.0f).getSmallestIntegerContainer();
+                const auto snapshot = [&] (ScoreColourMode mode)
+                {
+                    flavourView.setColourMode (mode);
+                    return flavourView.createComponentSnapshot (tone);
+                };
+                const auto material = snapshot (ScoreColourMode::Material);
+                for (const auto mode : {ScoreColourMode::Pitch, ScoreColourMode::Voice, ScoreColourMode::Duration,
+                                        ScoreColourMode::Flavour})
+                {
+                    const auto normal = snapshot (mode);
+                    flavourView.selectEventForTest (true, 0);
+                    const auto selected = snapshot (mode);
+                    flavourView.clearSelection();
+                    if (samePixels (normal, material) || ! samePixels (normal, selected))
+                    {
+                        std::cout << "FAIL second-layer chord colour " << scoreColourModeName (mode)
+                                  << " staff=" << staff << '\n';
+                        ok = false;
+                    }
+                }
+            }
+
             score.events = {note (1, 1, 1, 1, 0.1), note (2, 2, 0, 2, 0.9),
                             note (3, 1, 2, 1, 0.1), note (4, 1, 1, 1, 0.1),
                             note (5, 2, 1, 0, 1.0), note (6, 2, 1, 1, 1.0)};
@@ -7259,15 +8622,22 @@ public:
             const auto undoCount = document.undoCount();
             const auto ctrl = juce::ModifierKeys::ctrlModifier;
             lab->setScoreColourMode ((int) ScoreColourMode::Material + 1);
+            const auto pitchMaterial = coloured.eventColourForTest (events.front());
             const bool durationShortcut = coloured.keyPressed (juce::KeyPress ('R', ctrl, 0));
             const auto durationBounds = coloured.eventBounds (0);
             const auto redrawColour = coloured.eventColourForTest (events.front());
             const bool pitchShortcut = coloured.keyPressed (juce::KeyPress ('A', ctrl, 0));
-            const bool redrawOk = selected && durationShortcut && pitchShortcut
+            const bool materialRestored = coloured.eventColourForTest (events.front()) == pitchMaterial;
+            lab->setScoreColourMode ((int) ScoreColourMode::Instrument + 1);
+            const bool instrumentPreserved = coloured.keyPressed (juce::KeyPress ('R', ctrl, 0))
+                && coloured.eventColourForTest (events.front()) == instrumentColour (12)
+                && coloured.keyPressed (juce::KeyPress ('A', ctrl, 0))
+                && coloured.eventColourForTest (events.front()) == instrumentColour (12);
+            const bool redrawOk = selected && durationShortcut && pitchShortcut && materialRestored && instrumentPreserved
                 && durationBounds.getX() == pitchBounds.getX()
                 && durationBounds.getWidth() == pitchBounds.getWidth()
                 && durationBounds.getHeight() > pitchBounds.getHeight()
-                && redrawColour == instrumentColour (12)
+                && redrawColour == pitchMaterial && redrawColour != instrumentColour (12)
                 && coloured.eventBounds (0) == pitchBounds
                 && coloured.selectedEvents().size() == 1
                 && coloured.selectedEvents().front().id == events.front().id
@@ -7275,6 +8645,56 @@ public:
             if (! redrawOk)
                 std::cout << "FAIL score redraw shortcuts, geometry or selection\n";
             ok = ok && redrawOk;
+            coloured.setShowDurationOverview (true);
+            const auto overview = coloured.durationOverviewBoundsForTest();
+            const auto lastPitchBar = coloured.eventBounds ((int) events.size() - 1);
+            const juce::Point<float> inLastLane {lastPitchBar.getCentreX(), overview.getY() + overview.getHeight() * 5.0f / 6.0f};
+            const auto overviewInk = coloured.createComponentSnapshot (overview.toNearestInt());
+            const auto inkAtLastLane = (inLastLane - overview.getPosition()).roundToInt();
+            bool overviewOk = ! overview.isEmpty()
+                && overviewInk.getPixelAt (inkAtLastLane.x, inkAtLastLane.y) == instrumentColour (900)
+                && coloured.eventBounds (0).getX() == pitchBounds.getX()
+                && coloured.eventBounds (0).getWidth() == pitchBounds.getWidth();
+            coloured.pointerDown (0, inLastLane);
+            coloured.pointerUp (0, inLastLane);
+            overviewOk = overviewOk && coloured.selectedEvent() == events.back().id;
+            coloured.setVoiceFilter (1);
+            coloured.pointerDown (0, inLastLane);
+            coloured.pointerUp (0, inLastLane);
+            overviewOk = overviewOk && ! coloured.hasSelection();
+            coloured.setVoiceFilter (-1);
+            coloured.keyPressed (juce::KeyPress ('R', ctrl, 0));
+            overviewOk = overviewOk && coloured.durationOverviewBoundsForTest().isEmpty();
+            coloured.keyPressed (juce::KeyPress ('A', ctrl, 0));
+            overviewOk = overviewOk && coloured.durationOverviewBoundsForTest() == overview
+                && document.identity() == identity && document.undoCount() == undoCount;
+            coloured.setShowDurationOverview (false);
+            if (! overviewOk)
+                std::cout << "FAIL duration overview paint, time alignment or event selection\n";
+            ok = ok && overviewOk;
+
+            const auto customColour = juce::Colour (0xff3452a0u);
+            const bool customApplied = lab->setInstrumentColoursForTest ("12:#3452A0, 900:000000")
+                && document.identity() != identity && document.undoCount() == undoCount + 1
+                && coloured.eventColourForTest (events.front()) == customColour
+                && coloured.eventColourForTest (events[1]) == customColour
+                && coloured.eventColourForTest (events.back()) == juce::Colours::black;
+            const auto paletteIdentity = document.identity();
+            const bool badPaletteRefused = ! lab->setInstrumentColoursForTest ("12:#123456, 12:#abcdef")
+                && ! lab->setInstrumentColoursForTest ("12:#abcd") && document.identity() == paletteIdentity;
+            const bool paletteReloaded = document.saveToText (text, error) && reopened.loadFromText (text, error)
+                && reopened.identity() == paletteIdentity
+                && reopened.composition().instrumentColours == document.composition().instrumentColours;
+            const bool paletteCleared = lab->setInstrumentColoursForTest ("")
+                && document.composition().instrumentColours.empty() && document.identity() == identity
+                && coloured.eventColourForTest (events.front()) == instrumentColour (12)
+                && document.undo() && document.identity() == paletteIdentity
+                && document.undo() && document.identity() == identity;
+            const bool paletteOk = customApplied && badPaletteRefused && paletteReloaded && paletteCleared;
+            if (! paletteOk)
+                std::cout << "FAIL custom instrument colours: applied=" << customApplied << " refused=" << badPaletteRefused
+                          << " reloaded=" << paletteReloaded << " cleared=" << paletteCleared << '\n';
+            ok = ok && paletteOk;
             const bool undone = document.undo() && document.identity() == before
                 && document.composition().voiceInstruments.empty();
             const bool instrumentOk = assigned && grouped && refused && reloaded && undone;
@@ -7284,7 +8704,7 @@ public:
                           << " reloaded=" << reloaded << " undone=" << undone << '\n';
             ok = ok && instrumentOk;
 
-            std::cout << (ok ? "score colours: palettes, dynamics, filters, instrument save and redraw shortcuts"
+            std::cout << (ok ? "score colours: palettes, dynamics, filters, custom instrument colours and redraw shortcuts"
                              : "FAIL the score colour mappings")
                       << std::endl;
             if (! ok)
@@ -7719,7 +9139,57 @@ public:
             ok = ok && source.getNextReadPosition() == 0
                 && ! source.isFinished();
 
-            std::cout << (ok ? "playback: seek, cursor, silence at the end and reset"
+            source.setBuffer (samples, 2, 44100.0, true);
+            source.setNextReadPosition (3);
+            source.getNextAudioBlock (info);
+            ok = ok && source.isLooping() && ! source.isFinished()
+                && source.getNextReadPosition() == 1
+                && block.getSample (0, 0) == 7.0f && block.getSample (1, 0) == 8.0f
+                && block.getSample (0, 1) == 1.0f && block.getSample (1, 1) == 2.0f;
+            guerrero::Composition score;
+            score.tempoMap = {{{4, 1}, 60.0}, {{0, 1}, 120.0}, {{4, 1}, 90.0}};
+            guerrero::MusicalEvent event;
+            event.id = 1;
+            event.startTime = {5, 1};
+            event.duration = {3, 1};
+            event.pitch = guerrero::QuarterTonePitch {72};
+            score.events.push_back (event);
+            ScoreView scoreView;
+            scoreView.setSize (640, 380);
+            scoreView.setComposition (&score);
+            scoreView.setShowDurationOverview (true);
+            scoreView.setPlayheadSeconds (guerrero::secondsAtBeat (score, 5.0));
+            const auto initialX = scoreView.playheadXForTest();
+            scoreView.zoomTime (0.75);
+            scoreView.panTime (0.1);
+            const auto movedX = scoreView.playheadXForTest();
+            const auto overview = scoreView.durationOverviewBoundsForTest().toNearestInt();
+            const auto snapshot = scoreView.createComponentSnapshot (scoreView.getLocalBounds());
+            const auto playheadColour = juce::Colour (0xffffa040);
+            const bool aligned = std::abs (initialX - movedX) > 1.0f
+                && std::abs (movedX - scoreView.eventBounds (0).getX()) < 0.01f
+                && (int) movedX >= overview.getX() && (int) movedX < overview.getRight()
+                && snapshot.getPixelAt ((int) movedX, overview.getY() + 2) == playheadColour
+                && snapshot.getPixelAt ((int) movedX, overview.getBottom() + 16) == playheadColour;
+            if (! aligned)
+                std::cout << "FAIL score playhead alignment after tempo changes, zoom and pan "
+                          << initialX << ' ' << movedX << ' ' << scoreView.eventBounds (0).getX()
+                          << " overview " << overview.toString()
+                          << '\n';
+            ok = ok && aligned;
+            scoreView.setPlotPointerForTest ({movedX, (float) overview.getCentreY()});
+            bool pointerTime = scoreView.pointerTimeText().isEmpty();
+            scoreView.setShowPointerTime (true);
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667";
+            scoreView.setMeasureBarBelowScore (true);
+            scoreView.setPlotPointerForTest ({movedX, 320.0f});
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667";
+            scoreView.setPlotPointerForTest ({movedX, 379.0f});
+            pointerTime = pointerTime && scoreView.pointerTimeText().isEmpty();
+            if (! pointerTime)
+                std::cout << "FAIL tempo-aware pointer time in duration overview and measure bar\n";
+            ok = ok && pointerTime;
+            std::cout << (ok ? "playback: seek, cursor, silence at the end, reset and repeat"
                              : "FAIL the playback cursor")
                       << std::endl;
             if (! ok)
@@ -7997,6 +9467,35 @@ public:
         }
         check (cantorWorkOk && panel.previewHashForTest() == cantorPitchHash,
                "cantor work view steps through curves independently of score preview");
+        bool initiatingReading = false;
+        if (auto* work = findLabButton (panel, "Work curve..."))
+        {
+            work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& view = *dialog->getContentComponent();
+                auto* previous = findLabButton (view, "Previous");
+                auto* use = findLabButton (view, "Use this iteration");
+                if (previous != nullptr && use != nullptr)
+                {
+                    previous->onClick();
+                    previous->onClick();
+                    use->onClick();
+                    const auto* notes = panel.previewEvents();
+                    initiatingReading = ! dialog->isCurrentlyModal()
+                        && panel.getParameterNumberForTest ("iterations") == 0
+                        && notes != nullptr && notes->size() == 1
+                        && notes->front().duration == guerrero::RationalBeatTime (4, 1)
+                        && notes->front().pitch == guerrero::QuarterTonePitch::fromHz (440.0);
+                }
+                if (dialog->isCurrentlyModal())
+                    dialog->exitModalState (0);
+            }
+        }
+        check (initiatingReading && panel.setParameterNumber ("iterations", 2)
+                    && panel.previewHashForTest() == cantorPitchHash,
+               "cantor uses the initiating stage as the score reading and restores the original generation");
         check (panel.setParameterNumber ("cantorDynamicsIterations", 1)
                    && panel.setParameterList ("cantorDynamicsInitiator", {"0,0.25", "1,1"})
                    && panel.setParameterList ("cantorDynamicsGenerator", {"0,0", "0.5,0.25", "1,1"})
@@ -8010,6 +9509,45 @@ public:
                    && std::abs ((*layered)[1].dynamics - 0.275) < 1e-9
                    && std::abs ((*layered)[3].dynamics - 0.575) < 1e-9,
                "cantor interpolates the dynamics curve at the pitch curve's onsets");
+        const auto layeredHash = panel.previewHashForTest();
+        bool cantorOverlayOk = false;
+        if (auto* work = findLabButton (panel, "Work curve..."))
+        {
+            work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& view = *dialog->getContentComponent();
+                auto* overlay = findLabButton (view, "Overlay dynamics curve");
+                auto* previous = findLabButton (view, "Previous");
+                if (overlay != nullptr && previous != nullptr && overlay->isEnabled())
+                {
+                    const juce::Rectangle<int> plot (16, 50, 508, 250);
+                    const auto containsOverlay = [&]
+                    {
+                        const auto image = view.createComponentSnapshot (plot);
+                        for (int y = 0; y < image.getHeight(); ++y)
+                            for (int x = 0; x < image.getWidth(); ++x)
+                            {
+                                const auto pixel = image.getPixelAt (x, y);
+                                if (pixel.getRed() > 175 && pixel.getGreen() > 112 && pixel.getBlue() < 130)
+                                    return true;
+                            }
+                        return false;
+                    };
+                    cantorOverlayOk = ! containsOverlay();
+                    overlay->setToggleState (true, juce::sendNotificationSync);
+                    cantorOverlayOk = cantorOverlayOk && containsOverlay();
+                    previous->onClick();
+                    cantorOverlayOk = cantorOverlayOk && containsOverlay();
+                    overlay->setToggleState (false, juce::sendNotificationSync);
+                    cantorOverlayOk = cantorOverlayOk && ! containsOverlay();
+                }
+                dialog->exitModalState (0);
+            }
+        }
+        check (cantorOverlayOk && panel.previewHashForTest() == layeredHash,
+               "cantor work view compares pitch and dynamics without changing the score preview");
         check (panel.setParameterText ("cantorRotations", "0; 180")
                    && panel.setParameterText ("cantorDynamicsRotations", "180"),
                "cantor accepts independent rotation sequences");
@@ -8019,6 +9557,30 @@ public:
                    && (*rotated)[1].pitch == guerrero::QuarterTonePitch::fromHz (220.0 * std::pow (2.0, 0.8125))
                    && std::abs ((*rotated)[1].dynamics - 0.425) < 1e-9,
                "cantor rotates each layer in the specified generation");
+        {
+            const auto savedHash = panel.previewHashForTest();
+            juce::TemporaryFile settings (".json");
+            auto restored = std::make_unique<GeneratorLabPanel>();
+            restored->selectGenerator ("cantor-set");
+            const auto* settingsButton = findLabButton (panel, juce::String (L"Settings\u2026"));
+            bool cantorSettingsOk = settingsButton != nullptr && settingsButton->isVisible()
+                && panel.saveGeneratorSettingsForTest (settings.getFile())
+                && restored->loadGeneratorSettingsForTest (settings.getFile())
+                && restored->previewHashForTest() == savedHash
+                && restored->getParameterListForTest ("cantorDynamicsInitiator")
+                    == juce::StringArray {"0,0.25", "1,1"};
+            const auto saved = settings.getFile().loadFileAsString();
+            auto invalid = juce::JSON::parse (saved);
+            if (auto* values = invalid["parameters"].getDynamicObject())
+                values->setProperty ("cantorDynamicsGenerator", "0,0;1,0");
+            else
+                cantorSettingsOk = false;
+            cantorSettingsOk = cantorSettingsOk && settings.getFile().replaceWithText (juce::JSON::toString (invalid))
+                && ! restored->loadGeneratorSettingsForTest (settings.getFile())
+                && restored->statusTextForTest().contains ("Dynamics curve")
+                && restored->previewHashForTest() == savedHash;
+            check (cantorSettingsOk, "cantor restores both saved curve layers and rejects a malformed dynamics curve");
+        }
         check (panel.setParameterText ("cantorRotations", "90")
                    && panel.statusTextForTest().contains ("0 or 180 degrees")
                    && panel.setParameterText ("cantorRotations", "0"),
@@ -9554,7 +11116,7 @@ public:
     class MainWindow : public juce::DocumentWindow
     {
     public:
-        explicit MainWindow (juce::String name)
+        explicit MainWindow (juce::String name, bool showWindow = true)
             : DocumentWindow (name, juce::Colours::black, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
@@ -9564,7 +11126,13 @@ public:
             lab->setDocument (&document);
             setContentOwned (lab, true);
             centreWithSize (1440, 860);
-            setVisible (true);
+            setVisible (showWindow);
+        }
+
+        ~MainWindow() override
+        {
+            if (isKioskMode())
+                juce::Desktop::getInstance().setKioskModeComponent (nullptr);
         }
 
         void closeButtonPressed() override
@@ -9910,6 +11478,81 @@ private:
         if (! placementOk)
             std::cout << "FAIL note dynamics placement or visibility\n";
         ok = ok && placementOk;
+        // A written change must affect only its own voice's label strip.
+        auto laneScore = labelScore;
+        laneScore.events[0].notationFlags = 0;
+        laneScore.secondLayer[0].voiceId = 2;
+        ScoreView lanes;
+        lanes.setSize (640, 380);
+        lanes.setComposition (&laneScore);
+        lanes.setDynamicsBesideNotes (true);
+        lanes.setShowDurationOverview (true);
+        const auto snapshot = [&] { return lanes.createComponentSnapshot (lanes.getLocalBounds()); };
+        const auto stripChanged = [] (const juce::Image& a, const juce::Image& b, int bottom)
+        {
+            for (int y = bottom - 14; y < bottom - 1; ++y)
+                for (int x = 0; x < a.getWidth(); ++x)
+                    if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
+                        return true;
+            return false;
+        };
+        const auto checkLanes = [&] (int middle, int bottom)
+        {
+            const auto both = snapshot();
+            laneScore.events[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+            const auto primaryHidden = snapshot();
+            laneScore.secondLayer[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+            const auto bothHidden = snapshot();
+            laneScore.events[0].notationFlags = 0;
+            laneScore.secondLayer[0].notationFlags = 0;
+            laneScore.secondLayer[0].setWrittenDynamic (WrittenDynamic::Sfz);
+            return stripChanged (both, primaryHidden, middle)
+                && ! stripChanged (both, primaryHidden, bottom)
+                && ! stripChanged (primaryHidden, bothHidden, middle)
+                && stripChanged (primaryHidden, bothHidden, bottom);
+        };
+        const auto overview = lanes.durationOverviewBoundsForTest();
+        bool lanesOk = checkLanes ((int) overview.getCentreY(), (int) overview.getBottom());
+        lanes.setShowPitch (false);
+        const auto firstBar = lanes.eventBounds (0);
+        const auto secondBar = lanes.eventBounds (0, true);
+        const auto laneHeight = secondBar.getY() - firstBar.getY();
+        const auto laneEnd = firstBar.getCentreY() + (laneHeight + 16.0f) * 0.5f;
+        lanesOk = lanesOk && checkLanes ((int) laneEnd, (int) (laneEnd + laneHeight));
+        // Eight compact lanes leave room for the attack tick only. Changing
+        // the mark's text must not spill ink into any neighbouring lane.
+        lanes.setShowPitch (true);
+        for (int voice = 3; voice <= 8; ++voice)
+        {
+            auto extra = note ((guerrero::EventId) voice + 1, 0, 76, 0.5);
+            extra.voiceId = (guerrero::VoiceId) voice;
+            laneScore.events.push_back (extra);
+        }
+        lanes.setComposition (&laneScore);
+        const auto compact = lanes.durationOverviewBoundsForTest().toNearestInt();
+        const auto compactSnapshot = [&] { return lanes.createComponentSnapshot (compact); };
+        const auto compactMarked = compactSnapshot();
+        laneScore.secondLayer[0].setWrittenDynamic (WrittenDynamic::Sffff);
+        const auto compactRenamed = compactSnapshot();
+        laneScore.secondLayer[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+        const auto compactErased = compactSnapshot();
+        bool foundTick = false;
+        for (int y = 0; y < compact.getHeight(); ++y)
+            for (int x = 0; x < compact.getWidth(); ++x)
+            {
+                const auto pixel = compactMarked.getPixelAt (x, y);
+                lanesOk = lanesOk && pixel == compactRenamed.getPixelAt (x, y);
+                if (pixel != compactErased.getPixelAt (x, y))
+                {
+                    foundTick = true;
+                    lanesOk = lanesOk && y >= compact.getHeight() / 8 && y < (compact.getHeight() + 3) / 4;
+                }
+            }
+        lanesOk = lanesOk && foundTick;
+        if (! lanesOk)
+            std::cout << "FAIL voice dynamics in duration view or overview\n";
+        ok = ok && lanesOk;
+
         using Articulation = guerrero::WrittenArticulation;
         score.events[0].articulation = 42;
         document.setComposition (score);
@@ -9920,7 +11563,10 @@ private:
             && lab->toggleSelectedArticulationForTest (Articulation::Staccato)
             && lab->toggleSelectedArticulationForTest (Articulation::Trill)
             && lab->toggleSelectedArticulationForTest (Articulation::Tremolo)
-            && lab->toggleSelectedArticulationForTest (Articulation::Fermata);
+            && lab->toggleSelectedArticulationForTest (Articulation::Fermata)
+            && lab->setSelectedTechnique (6)
+            && ! lab->setSelectedTechnique (6)
+            && ! lab->setSelectedTechnique (255);
         const auto marksFile = guerrero::saveComposition (document.composition());
         const auto marksReload = marksFile.success ? guerrero::loadComposition (marksFile.text)
                                                   : guerrero::CompositionLoadResult {};
@@ -9933,6 +11579,9 @@ private:
             && marksReload.composition.events[0].hasWrittenArticulation (Articulation::Tremolo)
             && marksReload.composition.secondLayer[0].hasWrittenArticulation (Articulation::Fermata)
             && marksReload.composition.secondLayer[0].hasWrittenArticulation (Articulation::Staccato)
+            && marksReload.composition.events[0].writtenTechnique == 6
+            && marksReload.composition.secondLayer[0].writtenTechnique == 6
+            && marksXml.text.find ("<technical><other-technical>Pizz.</other-technical></technical>") != std::string::npos
             && marksReload.composition.events[0].articulation == 42
             && marksXml.success && marksXml.text.find ("<articulations><accent/><staccato/></articulations>") != std::string::npos
             && marksXml.text.find ("<ornaments><trill-mark/><tremolo type=\"single\">3</tremolo></ornaments>") != std::string::npos
@@ -9943,12 +11592,22 @@ private:
         view->setShowArticulations (true);
         const auto markedArticulation = renderLabels();
         view->setShowArticulations (false);
-        articulationOk = articulationOk && differsBelow (markedArticulation, renderLabels(), noteWithArticulation)
+        view->setShowTechniques (true);
+        const auto techniqueOnly = renderLabels();
+        view->setShowTechniques (false);
+        articulationOk = articulationOk && differsBelow (markedArticulation, techniqueOnly, noteWithArticulation)
+            && differsBelow (techniqueOnly, renderLabels(), noteWithArticulation)
             && lab->toggleSelectedArticulationForTest (Articulation::Accent)
             && ! document.composition().events[0].hasWrittenArticulation (Articulation::Accent)
             && lab->eraseSelectedForTest (CompositionLabComponent::EraseMode::Articulations)
             && document.composition().events[0].writtenArticulations == 0
-            && document.composition().secondLayer[0].writtenArticulations == 0;
+            && document.composition().secondLayer[0].writtenArticulations == 0
+            && document.composition().events[0].writtenTechnique == 6
+            && lab->eraseSelectedForTest (CompositionLabComponent::EraseMode::Techniques)
+            && document.composition().events[0].writtenTechnique == 0
+            && document.composition().secondLayer[0].writtenTechnique == 0;
+        lab->undoDocument();
+        articulationOk = articulationOk && document.composition().events[0].writtenTechnique == 6;
         lab->undoDocument();
         articulationOk = articulationOk && document.composition().events[0].hasWrittenArticulation (Articulation::Staccato);
         if (! articulationOk)
@@ -9968,10 +11627,15 @@ private:
             && document.composition().events[0].dynamics == 0.87
             && document.composition().events[1].dynamics == 0.26
             && document.composition().secondLayer[0].dynamics == 0.87
+            && lab->setSelectedTechnique (1, 23)
+            && document.composition().events[0].writtenTechnique == 1
+            && document.composition().events[1].writtenTechnique == 0
+            && document.composition().secondLayer[0].writtenTechnique == 1
             && lab->toggleSelectedArticulationForTest (Articulation::Tenuto, 23)
             && document.composition().events[0].hasWrittenArticulation (Articulation::Tenuto)
             && ! document.composition().events[1].hasWrittenArticulation (Articulation::Tenuto)
             && document.composition().secondLayer[0].hasWrittenArticulation (Articulation::Tenuto);
+        lab->undoDocument();
         lab->undoDocument();
         lab->undoDocument();
         scopeOk = scopeOk && document.identity() == uneditedMaterialScore;
@@ -9983,12 +11647,195 @@ private:
         return ok;
     }
 
+    static bool checkScoreDurationEditing()
+    {
+        using namespace guerrero;
+        const auto makeNote = [] (EventId id, VoiceId voice, RationalBeatTime time, RationalBeatTime duration)
+        {
+            MusicalEvent note;
+            note.id = id;
+            note.voiceId = voice;
+            note.startTime = time;
+            note.duration = duration;
+            note.pitch = QuarterTonePitch {80};
+            return note;
+        };
+        auto chord = makeNote (1, 1, {1, 5}, {3, 5});
+        chord.chord = {{90}};
+        chord.dynamics = 0.3;
+        auto grace = makeNote (5, 1, {4, 5}, {0, 1});
+        grace.notationFlags = MusicalEvent::kFlagGraceNote;
+        auto rest = makeNote (6, 1, {1, 1}, {1, 10});
+        rest.pitch.reset();
+
+        Composition score;
+        score.rhythmGrids = {{1, {{0, {4, 8, 4, 4}}}}};
+        score.events = {chord, makeNote (2, 1, {6, 5}, {1, 5}), makeNote (3, 2, {1, 2}, {1, 5}),
+                        makeNote (4, 1, {1, 5}, {1, 5}), grace, rest};
+        score.secondLayer = {makeNote (1, 1, {1, 5}, {1, 10}), makeNote (2, 1, {9, 10}, {1, 10})};
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        const auto original = document.identity();
+        const auto originalUndo = document.undoCount();
+        const auto& edited = document.composition();
+        const bool extended = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->editSelectedDurationsForTest (true)
+            && edited.events[0].startTime == chord.startTime && edited.events[0].duration == RationalBeatTime (1)
+            && edited.events[0].chord == chord.chord && edited.events[0].dynamics == chord.dynamics
+            && edited.secondLayer[0].duration == RationalBeatTime (7, 10)
+            && edited.events[3].duration == RationalBeatTime (1, 5)
+            && document.undoCount() == originalUndo + 1;
+        const auto extendedFile = saveComposition (edited);
+        const auto reopened = extendedFile.success ? loadComposition (extendedFile.text) : CompositionLoadResult {};
+        const bool undo = document.undo() && document.identity() == original;
+        lab->refreshFromDocument();
+        const bool shortest = lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->editSelectedDurationsForTest (false)
+            && edited.events[0].duration == RationalBeatTime (1, 4)
+            && edited.secondLayer[0].duration == RationalBeatTime (1, 10);
+        const bool originalRestored = document.undo() && document.identity() == original;
+        lab->refreshFromDocument();
+        const auto relativeDuration = [&] (bool extend, RationalBeatTime expected)
+        {
+            return lab->selectEventInScoreForTest (false, 0)
+                && lab->editSelectedDurationsForTest (extend, true) && edited.events[0].duration == expected;
+        };
+        const bool relative = relativeDuration (true, {17, 20}) && relativeDuration (true, {1, 1})
+            && relativeDuration (false, {3, 4}) && document.undo() && document.undo() && document.undo()
+            && document.identity() == original;
+        lab->refreshFromDocument();
+        const bool working = lab->toggleWorkingTupletMeshForTest()
+            && lab->selectEventInScoreForTest (false, 0)
+            && lab->editSelectedDurationsForTest (false)
+            && edited.events[0].startTime == chord.startTime
+            && edited.events[0].duration == RationalBeatTime (1, 5)
+            && lab->scoreViewForTest().scoreMatrix().at ({1, 4}).at ({1, false}).durations
+                == std::vector<RationalBeatTime> {{1, 4}};
+        const auto beforeNoop = document.undoCount();
+        const bool lastUnaffected = lab->selectEventInScoreForTest (false, 1)
+            && ! lab->editSelectedDurationsForTest (true) && document.undoCount() == beforeNoop;
+
+        auto realised = makeRealisedScoreFixture();
+        if (! realised)
+            return false;
+        auto& events = realised->events;
+        events.erase (std::remove_if (events.begin(), events.end(),
+            [] (const auto& event) { return event.voiceId == 1; }), events.end());
+        DurationSequence durations;
+        durations.durations = {{2}, {2}};
+        const auto longNotes = realizeThreadToEvents (*realised, realised->threads.front().id, {1, {{0, {4, 4, 4, 4}}}},
+            durations, {firstRealisedSequence, {220.0, 60}, {0, 127, InstrumentRangePolicy::Reject}});
+        if (! longNotes.success)
+        {
+            std::cout << "FAIL duration edit fixture: " << longNotes.error << '\n';
+            return false;
+        }
+        events.insert (events.begin(), longNotes.events.begin(), longNotes.events.end());
+        lab->toggleWorkingTupletMeshForTest();
+        document.setComposition (*realised);
+        lab->refreshFromDocument();
+        const auto priorRealisation = document.identity();
+        const bool detached = lab->selectEventInScoreForTest (false, 0)
+            && lab->editSelectedDurationsForTest (false)
+            && edited.events[0].duration == RationalBeatTime (1, 4)
+            && std::all_of (edited.events.begin(), edited.events.end(), [] (const auto& event)
+                { return event.rhythmicProvenance.has_value() == (event.voiceId == 2); })
+            && document.undo() && document.identity() == priorRealisation;
+
+        const bool ok = extended && reopened.success && undo && shortest && originalRestored
+            && relative && working && lastUnaffected && detached;
+        if (! ok)
+            std::cout << "FAIL duration edit: extension=" << extended << " reload=" << reopened.success
+                      << " undo=" << undo << " one slot=" << shortest << " restore=" << originalRestored
+                      << " relative=" << relative << " working mesh=" << working << " last note=" << lastUnaffected
+                      << " detached sequence=" << detached << '\n';
+        return ok;
+    }
+
+    static bool checkScoreScrolling()
+    {
+        using namespace guerrero;
+        const auto noteAt = [] (EventId id, VoiceId voice, RationalBeatTime start, RationalBeatTime duration)
+        {
+            MusicalEvent note;
+            note.id = id;
+            note.voiceId = voice;
+            note.startTime = start;
+            note.duration = duration;
+            note.pitch = QuarterTonePitch {80};
+            return note;
+        };
+        Composition score;
+        score.events = {noteAt (1, 1, {0, 1}, {1, 2}), noteAt (2, 1, {1, 1}, {1, 4}),
+                        noteAt (3, 1, {2, 1}, {1, 4}), noteAt (4, 1, {3, 1}, {1, 4})};
+        score.secondLayer = {noteAt (2, 2, {1, 4}, {1, 4}), noteAt (3, 2, {3, 2}, {1, 2}),
+                             noteAt (4, 2, {3, 1}, {1, 4})};
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        const auto& edited = document.composition();
+        const auto checkShift = [&] (RationalBeatTime shift)
+        {
+            return edited.events[1].startTime == score.events[1].startTime + shift
+                && edited.events[2].startTime == score.events[2].startTime + shift
+                && edited.secondLayer[1].startTime == score.secondLayer[1].startTime + shift
+                && edited.events[0].startTime == score.events[0].startTime
+                && edited.events[3].startTime == score.events[3].startTime
+                && edited.secondLayer[1].duration == score.secondLayer[1].duration;
+        };
+        const auto beforeUndo = document.undoCount();
+        const bool selected = lab->selectEventInScoreForTest (false, 1)
+            && lab->selectEventInScoreForTest (false, 2, true) && lab->selectEventInScoreForTest (true, 1, true);
+        const bool nudge = selected && lab->scrollSelectedNotesForTest (true, false) && checkShift ({1, 4});
+        const bool right = nudge && lab->scrollSelectedNotesForTest (true, true) && checkShift ({3, 4});
+        const auto saved = saveComposition (edited);
+        const auto reloaded = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool persisted = reloaded.success
+            && reloaded.composition.events[2].startTime == RationalBeatTime (11, 4)
+            && reloaded.composition.secondLayer[1].startTime == RationalBeatTime (9, 4);
+        const bool left = right && lab->scrollSelectedNotesForTest (false, true) && checkShift ({-1, 2});
+        const bool undo = left && ! lab->scrollSelectedNotesForTest (false, false)
+            && document.undoCount() == beforeUndo + 3 && document.undo() && checkShift ({3, 4});
+        lab->refreshFromDocument();
+        const bool lastNote = lab->selectEventInScoreForTest (false, 3) && ! lab->scrollSelectedNotesForTest (true, true)
+            && lab->scrollSelectedNotesForTest (true, false) && edited.events[3].startTime == RationalBeatTime (13, 4);
+
+        Composition mesh;
+        mesh.rhythmGrids = {{1, {{0, {4, 8, 4, 4}}}}};
+        auto grace = noteAt (2, 1, {2, 5}, {0, 1});
+        grace.notationFlags = MusicalEvent::kFlagGraceNote;
+        mesh.events = {noteAt (1, 1, {1, 5}, {1, 5}), grace};
+        document.setComposition (mesh);
+        lab->refreshFromDocument();
+        const bool meshScroll = lab->toggleWorkingTupletMeshForTest() && lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (false, 1, true) && lab->scrollSelectedNotesForTest (true, false)
+            && edited.events[0].startTime == RationalBeatTime (2, 5) && edited.events[0].duration == RationalBeatTime (1, 5)
+            && edited.events[1].startTime == RationalBeatTime (3, 5) && edited.events[1].isGraceNote()
+            && edited.events[1].duration == RationalBeatTime (0);
+        const bool ok = nudge && right && persisted && left && undo && lastNote && meshScroll;
+        if (! ok)
+            std::cout << "FAIL score scrolling: nudge=" << nudge << " right=" << right << " left=" << left
+                      << " reload=" << persisted << " undo=" << undo << " last note=" << lastNote
+                      << " mesh=" << meshScroll << '\n';
+        return ok;
+    }
+
     static bool checkScoreFilters (guerrero::Composition score)
     {
         score.events[0].materialId = 7;
         score.events[1].materialId = 9;
         score.events[2].materialId = 11;
         score.secondLayer[0].materialId = 7;
+        auto unassigned = score.events[0];
+        unassigned.id = 5;
+        unassigned.voiceId = 3;
+        score.events.push_back (unassigned);
+        score.voiceInstruments = {{1, 12}, {2, 12}};
         upic::GuerreroDocument document;
         document.setComposition (score);
         auto lab = std::make_unique<CompositionLabComponent>();
@@ -10031,10 +11878,153 @@ private:
         filteredView.pointerDown (0, hiddenNote);
         filteredView.pointerUp (0, hiddenNote);
         filterOk = filterOk && filteredView.hasSelection()
-            && lab->setScoreFiltersForTest ({}, {}) && ! filteredView.hasSelection()
+            && lab->setScoreFiltersForTest ({}, "7", "10-12") && ! filteredView.hasSelection();
+        intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 2
+            && intersection.begin()->second.count ({1, false}) == 1
+            && intersection.begin()->second.count ({2, true}) == 1
+            && ! lab->setScoreFiltersForTest ({}, {}, "4294967296")
+            && filteredView.scoreMatrix().begin()->second.size() == 2;
+        filteredView.setSystemVoices (std::vector<guerrero::VoiceId> {1, 3});
+        intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 1
+            && intersection.begin()->second.count ({1, false}) == 1;
+        filteredView.setSystemVoices (std::nullopt);
+        filterOk = filterOk && lab->setScoreFiltersForTest ({}, {}, "0");
+        intersection = filteredView.scoreMatrix();
+        filterOk = filterOk && intersection.size() == 1 && intersection.begin()->second.size() == 1
+            && intersection.begin()->second.count ({3, false}) == 1
+            && lab->setScoreFiltersForTest ({}, {})
             && document.identity() == priorIdentity && document.undoCount() == priorUndo;
         if (! filterOk)
-            std::cout << "FAIL score voice/material filters, hit testing or document state\n";
+            std::cout << "FAIL score voice/material/instrument filters, hit testing or document state\n";
+
+        lab->chooseVoiceFilterForTest ("Monophonic");
+        auto byPolyphony = filteredView.scoreMatrix();
+        bool peakFilterOk = byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 1
+            && byPolyphony.begin()->second.count ({2, true}) == 1;
+        lab->chooseVoiceFilterForTest ("Polyphonic");
+        byPolyphony = filteredView.scoreMatrix();
+        peakFilterOk = peakFilterOk && byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 2
+            && byPolyphony.begin()->second.count ({1, false}) == 1
+            && byPolyphony.begin()->second.count ({3, false}) == 1;
+        lab->chooseVoiceFilterForTest ("2 pitches");
+        lab->refreshFromDocument();
+        byPolyphony = filteredView.scoreMatrix();
+        peakFilterOk = peakFilterOk && byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 2
+            && lab->setScoreFiltersForTest ("1-2", "7", "12");
+        byPolyphony = filteredView.scoreMatrix();
+        peakFilterOk = peakFilterOk && byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 1
+            && byPolyphony.begin()->second.count ({1, false}) == 1;
+        lab->chooseVoiceFilterForTest ("3 pitches");
+        peakFilterOk = peakFilterOk && filteredView.scoreMatrix().empty();
+        lab->chooseVoiceFilterForTest ("Monophonic");
+        filteredView.setShowSecondLayer (false);
+        peakFilterOk = peakFilterOk && filteredView.scoreMatrix().empty();
+        filteredView.setShowSecondLayer (true);
+        lab->chooseVoiceFilterForTest ("All voices");
+        peakFilterOk = peakFilterOk && lab->setScoreFiltersForTest ({}, {})
+            && document.identity() == priorIdentity && document.undoCount() == priorUndo;
+        if (! peakFilterOk)
+            std::cout << "FAIL voice peak filter, layer visibility, refresh or document state\n";
+        filterOk = filterOk && peakFilterOk;
+
+        const auto chooseVoices = [&] (const auto& choose)
+        {
+            lab->showScoreVoicePickerForTest();
+            auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+            if (dialog == nullptr || dialog->getName() != "Choose voices")
+                return false;
+            auto& content = *dialog->getContentComponent();
+            auto* apply = findLabButton (content, "Apply");
+            const auto before = filteredView.scoreVoiceFilter();
+            if (apply == nullptr || ! choose (content) || filteredView.scoreVoiceFilter() != before)
+            {
+                dialog->exitModalState (0);
+                return false;
+            }
+            apply->onClick();
+            return true;
+        };
+        bool pickerOk = chooseVoices ([] (auto& content)
+        {
+            auto* voice = findLabButton (content, "2");
+            if (voice == nullptr || ! voice->getToggleState())
+                return false;
+            voice->setToggleState (false, juce::dontSendNotification);
+            return true;
+        });
+        auto byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 2
+            && byVoices.begin()->second.count ({1, false}) == 1
+            && byVoices.begin()->second.count ({3, false}) == 1;
+        pickerOk = chooseVoices ([] (auto& content)
+        {
+            for (auto* child : content.getChildren())
+                if (auto* field = dynamic_cast<juce::TextEditor*> (child))
+                    field->setText (child->getName() == "First voice" ? "2" : "3");
+            if (auto* range = findLabButton (content, "Select range"))
+            {
+                range->onClick();
+                return true;
+            }
+            return false;
+        }) && pickerOk;
+        byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 2
+            && byVoices.begin()->second.count ({2, true}) == 1
+            && byVoices.begin()->second.count ({3, false}) == 1;
+        for (const auto* action : {"Deselect all", "Select all"})
+        {
+            pickerOk = chooseVoices ([action] (auto& content)
+            {
+                if (auto* button = findLabButton (content, action))
+                {
+                    button->onClick();
+                    return true;
+                }
+                return false;
+            }) && pickerOk;
+            pickerOk = pickerOk && filteredView.scoreMatrix().empty() == (juce::String (action) == "Deselect all");
+        }
+        pickerOk = chooseVoices ([] (auto& content)
+        {
+            auto* exact = findLabButton (content, "2 pitches");
+            auto* first = findLabButton (content, "1");
+            auto* second = findLabButton (content, "2");
+            auto* third = findLabButton (content, "3");
+            if (exact == nullptr || first == nullptr || second == nullptr || third == nullptr)
+                return false;
+            exact->onClick();
+            if (! first->getToggleState() || second->getToggleState() || ! third->getToggleState())
+                return false;
+            third->setToggleState (false, juce::dontSendNotification);
+            return true;
+        }) && pickerOk;
+        byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 1
+            && byVoices.begin()->second.count ({1, false}) == 1;
+        const auto chooseMono = [] (auto& content)
+        {
+            if (auto* mono = findLabButton (content, "Monophonic"))
+            {
+                mono->onClick();
+                return true;
+            }
+            return false;
+        };
+        pickerOk = chooseVoices (chooseMono) && pickerOk;
+        byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 1
+            && byVoices.begin()->second.count ({2, true}) == 1;
+        filteredView.setShowSecondLayer (false);
+        pickerOk = chooseVoices (chooseMono) && pickerOk && filteredView.scoreMatrix().empty();
+        filteredView.setShowSecondLayer (true);
+        pickerOk = lab->setScoreFiltersForTest ({}, {}) && pickerOk;
+        pickerOk = pickerOk && document.identity() == priorIdentity && document.undoCount() == priorUndo;
+        if (! pickerOk)
+            std::cout << "FAIL score voice picker, range, all/none or polyphony selection\n";
+        filterOk = filterOk && pickerOk;
 
         auto* materialButton = findLabButton (*lab, "Set material...");
         auto expected = document.composition();
@@ -10157,6 +12147,26 @@ private:
         };
 
         using Mod = ModulationKind;
+        const juce::KeyPress fullScreenKey (juce::KeyPress::F11Key);
+        check (! lab->keyPressed (fullScreenKey), "an embedded Lab leaves full screen to its host");
+        {
+            MainWindow window ("CompositionLab full screen check", false);
+            auto& standalone = window.getLabComponent();
+            auto& desktop = juce::Desktop::getInstance();
+            const auto originalBounds = window.getBounds();
+            const auto* display = desktop.getDisplays().getDisplayForRect (window.getScreenBounds());
+            check (display != nullptr && standalone.keyPressed (fullScreenKey)
+                       && desktop.getKioskModeComponent() == &window
+                       && window.getBounds() == display->logicalBounds.getSmallestIntegerContainer(),
+                   "standalone F11 fills the current display");
+            check (standalone.keyPressed (fullScreenKey)
+                       && desktop.getKioskModeComponent() == nullptr && window.getBounds() == originalBounds,
+                   "standalone F11 exits full screen and restores window bounds");
+            standalone.keyPressed (fullScreenKey);
+        }
+        check (juce::Desktop::getInstance().getKioskModeComponent() == nullptr,
+               "closing the standalone during full screen releases the display");
+
         const std::pair<Mod, juce::StringArray> modulationFields[] = {
             {Mod::TransposePitch, {"Amount"}}, {Mod::InvertPitch, {"Invert centre"}},
             {Mod::RetrogradeTime, {}}, {Mod::ScaleDurations, {"Amount"}}, {Mod::OffsetTime, {"Amount"}},
@@ -10317,7 +12327,7 @@ private:
             check (false, "the export viewport has no loss table");
 
         auto& station = lab->stationPanelForTest();
-        station.setSize (450, 1400);
+        station.setSize (450, Station3DPanel::minimumContentHeight);
         station.importCurrentSelection();
         auto& viewport = station.viewForTest();
         const auto identity = document.identity();
@@ -10336,8 +12346,790 @@ private:
                    && document.identity() == identity,
                "pinching the Station viewport zooms without editing the score");
 
+        const auto stepAxis = [&station] (const juce::String& caption, const juce::String& key, double step)
+        {
+            for (auto* child : station.getChildren())
+                if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                    field != nullptr && field->getCaption() == caption)
+                {
+                    auto* plus = findLabButton (*field, "+");
+                    auto* minus = findLabButton (*field, "-");
+                    const auto before = station.getNumberForTest (key);
+                    if (plus == nullptr || minus == nullptr)
+                        return false;
+                    plus->onClick();
+                    const auto increased = station.getNumberForTest (key);
+                    minus->onClick();
+                    return increased == before + step && station.getNumberForTest (key) == before;
+                }
+            return false;
+        };
+        check (station.setNumberForTest ("rotationStep", 12.5, false)
+                   && stepAxis ("Rot X", "rotX", 12.5) && stepAxis ("Rot Y", "rotY", 12.5)
+                   && stepAxis ("Rot Z", "rotZ", 12.5) && document.identity() == identity,
+               "the Station rotation buttons use the configured increment on each axis");
+        check (stepAxis ("Move X", "moveX", 1.0) && station.setNumberForTest ("moveStep", 2.75, false)
+                   && stepAxis ("Move X", "moveX", 2.75) && stepAxis ("Move Y", "moveY", 2.75)
+                   && stepAxis ("Move Z", "moveZ", 2.75) && document.identity() == identity,
+               "the Station movement buttons use the default and configured distances without editing the score");
+
+        auto* rotateAxis = findLabButton (station, "Rotate about axis...");
+        const bool hasAxisButton = rotateAxis != nullptr && ! rotateAxis->getBounds().isEmpty();
+        if (hasAxisButton)
+            rotateAxis->onClick();
+        auto* axisDialog = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
+        check (hasAxisButton && axisDialog != nullptr && axisDialog->getName() == "Rotate about axis"
+                   && axisDialog->getTextEditor ("direction") != nullptr
+                   && axisDialog->getTextEditorContents ("angleStep") == "0"
+                   && axisDialog->getTextEditorContents ("shiftStep") == "0 0 0"
+                   && findLabButton (*axisDialog, "Show guide") != nullptr,
+               "Station arbitrary rotation opens its axis and guide controls");
+        if (axisDialog != nullptr)
+            axisDialog->exitModalState (0);
+
+        using guerrero::geometry::Point3;
+        station.loadGeometryPoints ({{0, 3, 4}, {1, 3, 4}, {0, 5, 4}, {0, 3, 7}},
+                                    "Axis rotation fixture", {1, 2, 1, 2}, {7, 8, 9, 10});
+        const Point3 pivot {2, 3, 4};
+        const double unit = 1.0 / std::sqrt (3.0);
+        const Point3 axis {unit, unit, unit};
+        check (station.setNumberForTest ("moveX", 2.0, false)
+                   && station.setOptionalNumberForTest ("zoneMinX", 2.9, false)
+                   && station.setOptionalNumberForTest ("zoneMaxX", 3.1, false)
+                   && station.displayedPointCountForTest() == 1
+                   && ! station.rotateAboutAxisForTest (pivot, axis, 120.0)
+                   && station.displayedPointCountForTest() == 1 && station.getNumberForTest ("moveX") == 2.0,
+               "a rotation that removes the filtered preview leaves the Station model and transform intact");
+        check (station.setOptionalNumberForTest ("zoneMinX", std::nullopt, false)
+                   && station.setOptionalNumberForTest ("zoneMaxX", std::nullopt, false)
+                   && station.rotateAboutAxisForTest (pivot, axis, 120.0)
+                   && station.getNumberForTest ("moveX") == 0.0 && document.identity() == identity,
+               "an axis rotation composes with the current transform without editing the document");
+        station.resetViewForTest();
+        const auto withGuide = viewport.createComponentSnapshot (viewport.getLocalBounds());
+        viewport.setRotationGuide (std::nullopt);
+        const auto withoutGuide = viewport.createComponentSnapshot (viewport.getLocalBounds());
+        bool guideVisible = false;
+        for (int y = 0; y < withGuide.getHeight() && ! guideVisible; ++y)
+            for (int x = 0; x < withGuide.getWidth(); ++x)
+                if (withGuide.getPixelAt (x, y) != withoutGuide.getPixelAt (x, y))
+                {
+                    guideVisible = true;
+                    break;
+                }
+        check (guideVisible, "the rotation guide can be shown and hidden independently of geometry");
+        check (station.keepWorkspaceForTest(), "rotated Station geometry can be kept with the score");
+        const auto axisSave = guerrero::saveComposition (document.composition());
+        const auto axisLoad = axisSave.success ? guerrero::loadComposition (axisSave.text)
+                                               : guerrero::CompositionLoadResult {};
+        const auto axisWorkspace = axisLoad.success ? axisLoad.composition.stationWorkspace : nullptr;
+        const Point3 expectedRotation[] {{2, 3, 4}, {2, 4, 4}, {2, 3, 6}, {5, 3, 4}};
+        bool exactRotation = axisWorkspace != nullptr && axisWorkspace->source.points.size() == std::size (expectedRotation);
+        if (exactRotation)
+            for (size_t i = 0; i < std::size (expectedRotation); ++i)
+            {
+                const auto& point = axisWorkspace->source.points[i];
+                exactRotation = exactRotation && std::abs (point.position.x - expectedRotation[i].x) < 1.0e-9
+                    && std::abs (point.position.y - expectedRotation[i].y) < 1.0e-9
+                    && std::abs (point.position.z - expectedRotation[i].z) < 1.0e-9
+                    && point.voiceId == 1u + i % 2 && point.materialId == 7u + i;
+            }
+        check (exactRotation, "120 degree rotation about the diagonal preserves expected coordinates and point tags on reload");
+
+        station.loadGeometryPoints ({{1, 0, 0}, {1, 0, 1}, {1, 0, 2}},
+                                    "Progressive axis fixture", {1, 2, 1}, {7, 8, 9});
+        juce::TemporaryFile originalPath (".xyz"), restoredPath (".xyz");
+        auto* undoRotation = findLabButton (station, "Undo model edit");
+        const auto beforeSweep = document.identity();
+        bool restored = station.exportObjectForTest (originalPath.getFile())
+            && station.rotateAboutAxisForTest ({}, {0, 0, 1}, 90, -45, {0, -1, 0.5})
+            && undoRotation != nullptr && undoRotation->isEnabled();
+        if (restored)
+            undoRotation->onClick();
+        check (restored && station.exportObjectForTest (restoredPath.getFile())
+                   && originalPath.getFile().loadFileAsString() == restoredPath.getFile().loadFileAsString()
+                   && document.identity() == beforeSweep,
+               "one model undo restores the entire per-point rotation and translation");
+        const bool swept = station.rotateAboutAxisForTest ({}, {0, 0, 1}, 0, 2, {1.2, 0, 0})
+            && document.identity() == beforeSweep && station.keepWorkspaceForTest();
+        const auto sweepSave = guerrero::saveComposition (document.composition());
+        const auto sweepLoad = guerrero::loadComposition (sweepSave.text);
+        const auto sweepWorkspace = sweepLoad.composition.stationWorkspace;
+        bool sweepOk = swept && sweepSave.success && sweepLoad.success && sweepWorkspace
+            && sweepWorkspace->source.points.size() == 3;
+        for (size_t i = 0; sweepOk && i < 3; ++i)
+        {
+            const auto& point = sweepWorkspace->source.points[i];
+            const auto angle = juce::degreesToRadians (2.0 * (double) i);
+            sweepOk = std::abs (point.position.x - (std::cos (angle) + 1.2 * (double) i)) < 1.0e-9
+                && std::abs (point.position.y - std::sin (angle)) < 1.0e-9
+                && point.position.z == (double) i && point.voiceId == 1u + i % 2 && point.materialId == 7u + i;
+        }
+        check (sweepOk, "two degrees and 1.2 X units per point survive workspace reload with voice and material tags");
+
+        auto* invertDynamics = findLabButton (station, "Invert dynamics");
+        check (invertDynamics != nullptr && ! invertDynamics->getBounds().isEmpty(),
+               "Station lays out the dynamics inversion control");
+        if (invertDynamics != nullptr)
+        {
+            station.loadGeometryPoints ({{1, 60, 0.2}, {2, 65, 0.6}, {3, 70, 0.9}},
+                                        "Dynamics inversion fixture", {1, 2, 1}, {7, 8, 9});
+            station.setToggleForTest ("compress", false);
+            const auto originalScore = document.identity();
+            const auto* preview = station.previewEvents();
+            const auto original = preview != nullptr ? *preview : std::vector<guerrero::MusicalEvent> {};
+            invertDynamics->onClick();
+            station.flushPreviewForTest();
+            preview = station.previewEvents();
+            const double expectedDynamics[] {0.9, 0.5, 0.2};
+            bool inverted = preview != nullptr && preview->size() == 3 && original.size() == 3;
+            if (inverted)
+                for (size_t i = 0; i < original.size(); ++i)
+                {
+                    const auto& event = (*preview)[i];
+                    inverted = inverted && std::abs (event.dynamics - expectedDynamics[i]) < 1.0e-9
+                        && event.startTime == original[i].startTime && event.duration == original[i].duration
+                        && event.pitch == original[i].pitch && event.voiceId == original[i].voiceId
+                        && event.materialId == original[i].materialId;
+                }
+            check (inverted && document.identity() == originalScore,
+                   "dynamics inversion reflects projected levels and preserves timing, pitch and point tags");
+            invertDynamics->onClick();
+            station.flushPreviewForTest();
+            preview = station.previewEvents();
+            check (preview != nullptr && preview->size() == original.size()
+                       && std::equal (preview->begin(), preview->end(), original.begin(), [] (const auto& a, const auto& b)
+                           { return std::abs (a.dynamics - b.dynamics) < 1.0e-9; }),
+                   "a second inversion restores the original dynamics");
+        }
+
+        station.loadGeometryPoints ({{1, 60, 0.5}, {2, 65, 0.8}}, "Axis scale fixture", {1, 2}, {7, 8});
+        auto* scaleAxes = findLabButton (station, "Scale X/Y/Z...");
+        const bool scaleAvailable = scaleAxes != nullptr && ! scaleAxes->getBounds().isEmpty();
+        if (scaleAvailable)
+            scaleAxes->onClick();
+        auto* scaleDialog = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
+        check (scaleAvailable && scaleDialog != nullptr && scaleDialog->getName() == "Scale X/Y/Z"
+                   && scaleDialog->getTextEditor ("factors") != nullptr,
+               "Station exposes independent axis scaling");
+        if (scaleDialog != nullptr)
+            scaleDialog->exitModalState (0);
+        const auto beforeScaling = document.identity();
+        check (station.setNumberForTest ("moveX", 1.0, false)
+                   && ! station.scaleAxesForTest ({2, 0, 0.5})
+                   && station.getNumberForTest ("moveX") == 1.0
+                   && station.scaleAxesForTest ({2, 0.5, 0.5})
+                   && station.getNumberForTest ("moveX") == 0.0
+                   && beforeScaling == document.identity(),
+               "axis scaling rejects invalid factors and applies after the current transform");
+        check (station.keepWorkspaceForTest(), "axis-scaled geometry can be kept with the score");
+        const auto scaled = document.composition().stationWorkspace;
+        const bool scaledGeometry = scaled && scaled->source.points.size() == 2
+            && scaled->source.points[0].position.x == 4 && scaled->source.points[0].position.y == 30
+            && scaled->source.points[0].position.z == 0.25
+            && scaled->source.points[1].position.x == 6 && scaled->source.points[1].position.y == 32.5
+            && scaled->source.points[1].position.z == 0.4 && scaled->source.points[1].materialId == 8
+            && scaled->source.points[1].voiceId == 2;
+        check (scaledGeometry, "independent axis scaling preserves the expected coordinates and point tags");
+
+        auto* retrieve = findLabButton (station, "Retrieve primal");
+        const auto beforeRetrieve = document.identity();
+        const bool filtered = station.setOptionalNumberForTest ("zoneMinX", 5.0, false)
+            && station.displayedPointCountForTest() == 1;
+        check (filtered, "the zone filter narrows the scaled model");
+        check (retrieve != nullptr && ! retrieve->getBounds().isEmpty() && retrieve->isEnabled(),
+               "the Station lays out and enables retrieval after import");
+        if (retrieve != nullptr && retrieve->isEnabled())
+            retrieve->onClick();
+        check (station.displayedPointCountForTest() == 2 && document.identity() == beforeRetrieve,
+               "retrieving the primal model clears filters without editing the score");
+        check (station.keepWorkspaceForTest(), "the recovered Station model can be kept with the score");
+        const auto primal = document.composition().stationWorkspace;
+        check (primal && primal->source.points.size() == 2 && ! primal->filter.zone.minX
+                   && primal->source.points[0].position.x == 1 && primal->source.points[0].position.y == 60
+                   && primal->source.points[0].position.z == 0.5
+                   && primal->source.points[1].position.x == 2 && primal->source.points[1].position.y == 65
+                   && primal->source.points[1].position.z == 0.8
+                   && primal->source.points[1].voiceId == 2 && primal->source.points[1].materialId == 8,
+               "the retrieved snapshot restores the last imported coordinates and point tags");
+
+        auto* pointColour = findLabButton (station, "Point colour...");
+        const bool colourControl = pointColour != nullptr && ! pointColour->getBounds().isEmpty()
+            && pointColour->isEnabled();
+        if (colourControl)
+            pointColour->onClick();
+        auto* colourDialog = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
+        check (colourControl && colourDialog != nullptr && colourDialog->getName() == "Point colour"
+                   && findLabButton (*colourDialog, "Remove colour") != nullptr,
+               "Station exposes material reassignment and removal");
+        if (colourDialog != nullptr)
+            colourDialog->exitModalState (0);
+
+        const auto beforeColour = document.identity();
+        check (station.setNumberForTest ("moveX", 1, false)
+                   && station.setOptionalNumberForTest ("colour", 7, false)
+                   && station.setOptionalNumberForTest ("zoneMinX", 1.5, false)
+                   && station.displayedPointCountForTest() == 1
+                   && ! station.changePointColourForTest (256)
+                   && station.changePointColourForTest (42)
+                   && station.displayedPointCountForTest() == 2 && document.identity() == beforeColour
+                   && station.keepWorkspaceForTest(),
+               "Station recolours filtered points and retains the transform");
+        const auto recoloured = document.composition().stationWorkspace;
+        check (recoloured && recoloured->source.points.size() == 2
+                   && recoloured->source.points[0].materialId == 42 && recoloured->source.points[1].materialId == 8
+                   && recoloured->source.points[0].position.x == 1 && recoloured->translation.x == 1
+                   && ! recoloured->filter.colour && recoloured->filter.zone.minX == 1.5,
+               "recolouring saves only matched materials and clears the previous colour filter");
+        check (station.setOptionalNumberForTest ("colour", 8, false)
+                   && station.changePointColourForTest (0) && station.keepWorkspaceForTest()
+                   && document.composition().stationWorkspace
+                   && document.composition().stationWorkspace->source.points[0].materialId == 42
+                   && document.composition().stationWorkspace->source.points[1].materialId == 0,
+               "removing colour assigns material zero to the matching point");
+
+        auto* removePoints = findLabButton (station, "Remove filtered points");
+        const bool removeControl = removePoints != nullptr && removePoints->isEnabled()
+            && ! removePoints->getBounds().isEmpty();
+        const auto beforeRemoval = document.identity();
+        if (removeControl)
+            removePoints->onClick();
+        check (removeControl && station.basePointCountForTest() == 2 && document.identity() == beforeRemoval
+                   && station.statusTextForTest().contains ("matches every point"),
+               "Station refuses removal of the entire working model");
+        const bool markedForRemoval = removeControl
+            && station.setOptionalNumberForTest ("zoneMinX", 2.5, false)
+            && station.displayedPointCountForTest() == 1;
+        if (markedForRemoval)
+            removePoints->onClick();
+        check (markedForRemoval && station.basePointCountForTest() == 1
+                   && station.displayedPointCountForTest() == 1 && document.identity() == beforeRemoval
+                   && station.keepWorkspaceForTest(),
+               "Station removes only the points matching the transformed zone");
+        const auto pruned = document.composition().stationWorkspace;
+        check (pruned && pruned->source.points.size() == 1 && pruned->source.points.front().position.x == 1
+                   && pruned->source.points.front().materialId == 42 && pruned->translation.x == 1
+                   && ! pruned->filter.zone.minX,
+               "removal preserves the surviving point and its transform and clears the filter");
+        auto* undoModel = findLabButton (station, "Undo model edit");
+        const auto beforeModelUndo = document.identity();
+        const bool canUndoModel = undoModel != nullptr && undoModel->isEnabled()
+            && ! undoModel->getBounds().isEmpty();
+        if (canUndoModel)
+            undoModel->onClick();
+        check (canUndoModel, "Station enables model undo after point removal");
+        check (canUndoModel && ! undoModel->isEnabled() && station.basePointCountForTest() == 2
+                   && station.displayedPointCountForTest() == 1
+                   && station.getNumberForTest ("moveX") == 1 && document.identity() == beforeModelUndo,
+               "Station model undo restores geometry and filter (base "
+                   + juce::String (station.basePointCountForTest()) + ", shown "
+                   + juce::String (station.displayedPointCountForTest()) + ", move X "
+                   + juce::String (station.getNumberForTest ("moveX")) + ")");
+        if (retrieve != nullptr && retrieve->isEnabled())
+            retrieve->onClick();
+        check (station.basePointCountForTest() == 2 && station.displayedPointCountForTest() == 2,
+               "retrieving the primal geometry recovers deleted points");
+
+        station.loadGeometryPoints ({{1, 60, -127}, {2, 65, 120}}, "Signed depth", {1, 2}, {7, 8});
+        station.resetViewForTest();
+        const auto beforeBands = document.identity();
+        bool signedOk = station.setViewChoiceForTest ("colour", "Signed Z")
+            && viewport.zBandLevel (-150) == -127 && viewport.zBandLevel (160) == 120
+            && viewport.zBandLevel (-8) == -10 && viewport.zBandLevel (0) == 3;
+        const auto signedImage = viewport.createComponentSnapshot (viewport.getLocalBounds());
+        const auto lowPoint = viewport.projectPointForTest ({1, 60, -127});
+        const auto highPoint = viewport.projectPointForTest ({2, 65, 120});
+        viewport.inspectPointAt (lowPoint);
+        signedOk = signedOk && station.pointReadoutForTest().contains ("Band -127")
+            && signedImage.getPixelAt ((int) lowPoint.x, (int) lowPoint.y) == juce::Colour (0xff14139c)
+            && signedImage.getPixelAt ((int) highPoint.x, (int) highPoint.y) == juce::Colour (0xfff00043)
+            && station.setViewChoiceForTest ("colour", "Z x 127")
+            && viewport.zBandLevel (0.8) == 107 && viewport.zBandLevel (-1) == -127
+            && station.setViewChoiceForTest ("colour", "Material") && ! viewport.showsZBands()
+            && document.identity() == beforeBands;
+        check (signedOk, "signed Z colours, clipped end bands and normalized scale preserve the score");
+
+        station.loadGeometryPoints ({{1, 60, 0.5}, {2, 65, 0.8}}, "Inspection fixture", {1, 2}, {7, 8});
+        station.resetViewForTest();
+        const bool inspectionView = station.setNumberForTest ("moveX", 1, false)
+            && station.setViewChoiceForTest ("axis", "XZ");
+        viewport.setZoom (0.75);
+        viewport.setPan ({4, -4});
+        viewport.inspectPointAt (viewport.projectPointForTest ({3, 65, 0.8}));
+        const auto inspected = station.pointReadoutForTest();
+        check (inspectionView && inspected.contains ("X 3.000") && inspected.contains ("Y 65.000")
+                   && inspected.contains ("Z 0.800") && inspected.contains ("Voice 2")
+                   && inspected.contains ("Material 8"),
+               "Station point inspection reports transformed coordinates and tags after projection, zoom and pan");
+        const guerrero::geometry::Point3 farPoint {2, 60, 0.5};
+        const auto orthographic = viewport.projectPointForTest (farPoint);
+        const auto beforePerspective = document.identity();
+        const auto* perspectiveView = findLabButton (station, "Perspective view");
+        check (perspectiveView != nullptr && ! perspectiveView->getBounds().isEmpty()
+                   && station.setToggleForTest ("perspectiveView", true, false),
+               "the Station presents a perspective view toggle");
+        const auto perspective = viewport.projectPointForTest (farPoint);
+        viewport.inspectPointAt (perspective);
+        check (perspective.getDistanceFrom (orthographic) > 8.0f
+                   && station.pointReadoutForTest().contains ("X 2.000")
+                   && station.pointReadoutForTest().contains ("Y 60.000")
+                   && station.pointReadoutForTest().contains ("Voice 1")
+                   && station.setNumberForTest ("perspective", 1.0, false)
+                   && viewport.projectPointForTest (farPoint).getDistanceFrom (orthographic)
+                       > perspective.getDistanceFrom (orthographic)
+                   && station.setToggleForTest ("perspectiveView", false, false)
+                   && viewport.projectPointForTest (farPoint) == orthographic
+                   && document.identity() == beforePerspective,
+               "Station perspective follows the view depth, preserves point picking and restores the flat view");
+        check (station.setOptionalNumberForTest ("zoneMaxX", 2.5, false)
+                   && station.pointReadoutForTest().isEmpty() && station.displayedPointCountForTest() == 1,
+               "Station point inspection clears when its point is filtered out");
+        viewport.inspectPointAt (viewport.projectPointForTest ({2, 60, 0.5}));
+        check (station.pointReadoutForTest().contains ("Voice 1"), "Station point inspection follows the filtered points");
+        viewport.inspectPointAt ({-12, -12});
+        check (station.pointReadoutForTest().isEmpty(), "Station clears the point readout away from the plot");
+
+        auto* information = findLabButton (station, "Information...");
+        const auto beforeInformation = document.identity();
+        const bool canInspect = information != nullptr && information->isEnabled()
+            && ! information->getBounds().isEmpty();
+        if (canInspect)
+            information->onClick();
+        auto* informationWindow = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        auto* reportText = informationWindow != nullptr
+            ? dynamic_cast<juce::TextEditor*> (informationWindow->getContentComponent()) : nullptr;
+        const auto report = reportText != nullptr ? reportText->getText() : juce::String();
+        check (canInspect && reportText != nullptr && reportText->isReadOnly()
+                   && report.contains ("Points: 1 of 2") && report.contains ("Voices: 1\nMaterials: 1")
+                   && report.contains ("X: 2.000 to 2.000  (span 0.000)")
+                   && report.contains ("Events: 1\nDropped points: 0\nPeak simultaneous pitches: 1")
+                   && document.identity() == beforeInformation,
+               "Station information describes the filtered model and projected score without editing the document");
+        if (informationWindow != nullptr)
+            informationWindow->exitModalState (0);
+
+        auto* draw = findLabButton (station, "Draw model...");
+        const auto beforeDrawing = document.identity();
+        const bool canDraw = draw != nullptr && ! draw->getBounds().isEmpty();
+        if (canDraw)
+            draw->onClick();
+        auto* drawing = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        bool drawingWorks = canDraw && drawing != nullptr && drawing->getName() == "Draw Station model";
+        if (drawingWorks)
+        {
+            auto& editor = *drawing->getContentComponent();
+            auto* apply = findLabButton (editor, "Replace model");
+            auto* undoPoint = findLabButton (editor, "Undo point");
+            const auto click = [&editor] (juce::Point<float> pos)
+            {
+                const auto time = juce::Time::getCurrentTime();
+                const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                editor.mouseDown ({mouse, pos, juce::ModifierKeys::leftButtonModifier,
+                                   1, 0, 0, 0, 0, &editor, &editor, time, pos, time, 1, false});
+            };
+            drawingWorks = apply != nullptr && undoPoint != nullptr && ! apply->isEnabled();
+            if (drawingWorks)
+            {
+                click ({125, 110});
+                drawingWorks = apply->isEnabled() && undoPoint->isEnabled();
+                undoPoint->onClick();
+                drawingWorks = drawingWorks && ! apply->isEnabled() && document.identity() == beforeDrawing;
+                click ({150, 125});
+                click ({300, 210});
+                apply->onClick();
+                drawingWorks = drawingWorks && station.basePointCountForTest() == 2
+                    && document.identity() == beforeDrawing && station.keepWorkspaceForTest();
+                const auto authored = document.composition().stationWorkspace;
+                drawingWorks = drawingWorks && authored && authored->source.points.size() == 2
+                    && authored->source.points[0].position.x < authored->source.points[1].position.x
+                    && authored->source.points[0].position.y > authored->source.points[1].position.y
+                    && authored->source.points[0].position.z == 0.5;
+            }
+            if (juce::Component::getCurrentlyModalComponent() == drawing)
+                drawing->exitModalState (0);
+        }
+        check (drawingWorks, "Station drawing captures and replaces a geometric model without editing score events");
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
+        return ok;
+    }
+
+    static bool checkStationChordProjection()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        StationModel model {{
+            {{1.0001, 60, 0.4}, 1, 7, {1, 4}, 1},
+            {{1.0003, 64, 0.4}, 1, 7, {1, 4}, 2},
+            {{1.0004, 60, 0.4}, 1, 7, {1, 4}, 3},
+            {{1.0000, 65, 0.4}, 2, 7, {1, 4}, 4},
+            {{1.0000, 66, 0.4}, 1, 8, {1, 4}, 5},
+            {{1.0000, 67, 0.5}, 1, 7, {1, 4}, 6},
+            {{1.0000, 69, 0.4}, 1, 7, {1, 2}, 7}
+        }};
+        ProjectionOptions options;
+        options.compressOutOfRange = false;
+        const auto plain = projectBack (model, options);
+        options.joinCoincidentPitches = true;
+        const auto joined = projectBack (model, options);
+        const bool compatible = plain.success && joined.success && plain.events.size() == 7
+            && joined.events.size() == 6 && joined.events.front().startTime == RationalBeatTime (1)
+            && joined.events.front().pitch == QuarterTonePitch {60}
+            && joined.events.front().chord == std::vector<QuarterTonePitch> {{64}}
+            && joined.events[1].id == 3 && joined.events[1].pitch == QuarterTonePitch {60}
+            && std::all_of (joined.events.begin() + 1, joined.events.end(),
+                            [] (const auto& event) { return event.chord.empty(); })
+            && joined.outputHash != plain.outputHash;
+
+        StationModel wideChord;
+        for (std::uint32_t i = 0; i < limits::kMaxChordPitches + 2; ++i)
+            wideChord.points.push_back ({{1, 60.0 + i, 0.4}, 1, 7, {1, 4}, i + 1});
+        const auto split = projectBack (wideChord, options);
+        const bool overflow = split.success && split.events.size() == 2
+            && split.events[0].chord.size() == limits::kMaxChordPitches
+            && split.events[1].pitch == QuarterTonePitch {60 + int (limits::kMaxChordPitches) + 1};
+
+        StationModel opened;
+        std::optional<ProjectionOptions> reopened;
+        std::string error;
+        const auto stationText = saveStationModel (model, &options);
+        const bool stationFile = loadStationModel (stationText, opened, error, &reopened)
+            && reopened && reopened->joinCoincidentPitches
+            && projectBack (opened, *reopened).outputHash == joined.outputHash;
+        Composition imported;
+        std::size_t added = 0;
+        const bool fileImport = importStationScore (stationText, "joined.station3d", imported, added, error)
+            && added == 6 && imported.events.front().chord == std::vector<QuarterTonePitch> {{64}}
+            && imported.stationImports.front().eventSources.front().second == 1;
+        options.joinCoincidentPitches = false;
+        const bool legacy = loadStationModel (saveStationModel (model, &options), opened, error, &reopened)
+            && reopened && ! reopened->joinCoincidentPitches && reopened->onsetGridTicks == 1
+            && projectBack (opened, *reopened).outputHash == plain.outputHash;
+
+        StationModel offGrid {{
+            {{1.13, 60, 0.4}, 1, 7, {1, 20}, 1},
+            {{1.29, 64, 0.4}, 1, 7, {1, 20}, 2},
+            {{1.60, 67, 0.4}, 1, 7, {1, 20}, 3}
+        }};
+        options.minBeat = 1.12;
+        options.maxBeat = 1.62;
+        options.onsetGridTicks = 240;
+        options.joinCoincidentPitches = true;
+        const auto snapped = projectBack (offGrid, options);
+        const bool snappedToGrid = snapped.success && snapped.events.size() == 2
+            && snapped.events[0].startTime == RationalBeatTime (5, 4)
+            && snapped.events[0].duration == RationalBeatTime (1, 20)
+            && snapped.events[0].chord == std::vector<QuarterTonePitch> {{64}}
+            && snapped.events[1].startTime == RationalBeatTime (3, 2);
+        const bool reloadedGrid = loadStationModel (saveStationModel (offGrid, &options), opened, error, &reopened)
+            && reopened && reopened->onsetGridTicks == 240
+            && projectBack (opened, *reopened).outputHash == snapped.outputHash;
+        options.maxBeat = 1.20;
+        const auto emptyGrid = projectBack (offGrid, options);
+        const bool refusesEmptyGrid = ! emptyGrid.success && emptyGrid.error.find ("no onset grid line") != std::string::npos;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints ({{1.01, 60, 0.4}, {1.08, 64, 0.4}}, "Joined projection fixture");
+        const bool staged = station.setToggleForTest ("compress", false)
+            && station.setToggleForTest ("joinCoincidentPitches", true)
+            && station.setNumberForTest ("onsetGridTicks", 240)
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 5);
+        const auto& score = document.composition();
+        const bool pasted = staged && score.events.size() == 1
+            && score.events[0].voiceId == 2 && score.events[0].startTime == RationalBeatTime (1)
+            && score.events[0].pitch == QuarterTonePitch {60} && score.events[0].chord == std::vector<QuarterTonePitch> {{64}};
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (score);
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.joinCoincidentPitches
+            && restored.composition.stationWorkspace->projection.onsetGridTicks == 240;
+        MusicalEvent chord;
+        chord.id = 1;
+        chord.voiceId = 1;
+        chord.materialId = 7;
+        chord.startTime = {1, 1};
+        chord.duration = {1, 4};
+        chord.pitch = QuarterTonePitch {60};
+        chord.chord = {{64}, {67}};
+        chord.dynamics = 0.4;
+        auto overlay = chord;
+        overlay.voiceId = 2;
+        overlay.startTime = {2, 1};
+        overlay.pitch = QuarterTonePitch {70};
+        overlay.chord = {{74}};
+        auto unrelated = chord;
+        unrelated.id = 2;
+        unrelated.startTime = {3, 1};
+        Composition passage;
+        passage.events = {chord, unrelated};
+        passage.secondLayer = {overlay};
+        document.setComposition (passage);
+        lab->refreshFromDocument();
+        const auto beforeSelection = document.identity();
+        auto* fromSelection = findLabButton (station, "From score selection");
+        const bool selected = fromSelection != nullptr && lab->selectEventInScoreForTest (false, 0)
+            && lab->selectEventInScoreForTest (true, 0, true);
+        if (selected)
+            fromSelection->onClick();
+        const bool captured = selected && station.basePointCountForTest() == 5 && document.identity() == beforeSelection
+            && station.setToggleForTest ("compress", false)
+            && station.setToggleForTest ("joinCoincidentPitches", true)
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (4, 17)
+            && score.events.size() == 4 && score.secondLayer.size() == 1
+            && score.events[2].voiceId == 4 && score.events[2].startTime == RationalBeatTime (4)
+            && score.events[2].chord == chord.chord && score.events[2].duration == chord.duration
+            && score.events[3].voiceId == 5 && score.events[3].startTime == RationalBeatTime (5)
+            && score.events[3].chord == overlay.chord && score.events[3].dynamics == overlay.dynamics;
+        const bool ok = compatible && overflow && stationFile && fileImport && legacy && pasted && workspace
+            && snappedToGrid && reloadedGrid && refusesEmptyGrid && captured;
+        if (ok)
+            std::cout << "Station chords: tick collisions, distinct attributes, overflow, paste and settings reload\n";
+        if (! ok)
+            std::cout << "FAIL Station chord projection: grouping=" << compatible << " capacity=" << overflow
+                      << " file=" << stationFile << " import=" << fileImport << " legacy=" << legacy << " paste=" << pasted
+                      << " workspace=" << workspace << " grid=" << snappedToGrid
+                      << " grid reload=" << reloadedGrid << " empty grid=" << refusesEmptyGrid
+                      << " selection capture=" << captured << '\n';
+        return ok;
+    }
+
+    static bool checkStationPerspectiveTransfer()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{1, 60, 0.2}, {3, 72, 0.8}};
+        const auto model = modelFromPoints (points);
+        const auto matches = [] (const auto& events, RationalBeatTime firstOnset)
+        {
+            return events.size() == 2 && events[0].startTime == firstOnset
+                && events[1].startTime == firstOnset + RationalBeatTime (3, 2)
+                && events[0].pitch == QuarterTonePitch {60} && events[1].pitch == QuarterTonePitch {69};
+        };
+        ProjectionOptions options;
+        options.compressOutOfRange = false;
+        const auto plain = projectBack (model, options);
+        options.perspective = 1.0;
+        const auto adjusted = projectBack (model, options);
+        const auto file = saveStationModel (model, &options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const bool roundTrip = plain.success && adjusted.success && matches (adjusted.events, {1, 1})
+            && plain.outputHash != adjusted.outputHash
+            && loadStationModel (file, reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->perspective == 1.0
+            && reopenedModel.points.size() == 2 && reopenedModel.points[1].position.x == 3.0
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == adjusted.outputHash;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "Perspective transfer fixture");
+        const auto identity = document.identity();
+        const bool configured = station.setToggleForTest ("compress", false)
+            && station.setNumberForTest ("perspective", 1.0)
+            && station.setToggleForTest ("perspectiveTransfer", true);
+        const auto* preview = station.previewEvents();
+        const bool previewed = configured && preview != nullptr
+            && matches (*preview, {1, 1}) && document.identity() == identity;
+        const bool pasted = previewed && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {2, 1});
+        station.sendToDocumentForTest();
+        const auto& score = document.composition();
+        const bool sent = score.events.size() == 4 && score.events.back().startTime == RationalBeatTime (5, 2)
+            && score.events.back().pitch == QuarterTonePitch {69};
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (score);
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.perspective == 1.0
+            && restored.composition.stationWorkspace->source.points[1].position.x == 3.0;
+        const bool ok = roundTrip && previewed && pasted && sent && workspace;
+        std::cout << (ok ? "Station perspective transfer: preview, paste, send, file and workspace reload"
+                         : "FAIL Station perspective transfer") << '\n';
+        return ok;
+    }
+
+    static bool checkStationOneTickTransfer()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{1.13, 60, 0.2}, {3.10, 72, 0.8}};
+        const auto model = modelFromPoints (points);
+        const RationalBeatTime oneTick (1, 960);
+        const auto matches = [&oneTick] (const auto& events, RationalBeatTime firstOnset)
+        {
+            return events.size() == 2 && events[0].startTime == firstOnset
+                && events[1].startTime == firstOnset + RationalBeatTime (7, 4)
+                && events[0].duration == oneTick && events[1].duration == oneTick;
+        };
+        ProjectionOptions options;
+        options.compressOutOfRange = false;
+        options.onsetGridTicks = 240;
+        const auto original = projectBack (model, options);
+        options.oneTickDurations = true;
+        const auto reduced = projectBack (model, options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const auto file = saveStationModel (model, &options);
+        const bool roundTrip = original.success && original.events.front().duration != oneTick
+            && reduced.success && matches (reduced.events, {5, 4})
+            && loadStationModel (file, reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->oneTickDurations && reopenedOptions->onsetGridTicks == 240
+            && reopenedModel.points.size() == 2 && reopenedModel.points.front().duration != oneTick
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == reduced.outputHash;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "One-tick transfer fixture");
+        const bool configured = station.setToggleForTest ("compress", false)
+            && station.setNumberForTest ("onsetGridTicks", 240)
+            && station.setToggleForTest ("oneTickDurations", true);
+        const auto* preview = station.previewEvents();
+        const bool pasted = configured && preview != nullptr && matches (*preview, {5, 4})
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {2, 1});
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.oneTickDurations;
+        const bool ok = roundTrip && pasted && workspace;
+        std::cout << (ok ? "Station one-tick transfer: onset gaps, preview, paste, file and workspace reload"
+                         : "FAIL Station one-tick transfer") << '\n';
+        return ok;
+    }
+
+    static bool checkStationPitchSequence()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{10, 60, 1}, {2, 67, 3}, {6, 62, 2}};
+        const auto model = modelFromPoints (points);
+        const auto matches = [] (const auto& events, std::array<int, 3> pitches, RationalBeatTime firstOnset)
+        {
+            if (events.size() != pitches.size())
+                return false;
+            for (size_t i = 0; i < events.size(); ++i)
+                if (events[i].startTime != firstOnset + RationalBeatTime (static_cast<int>(i), 4)
+                    || events[i].pitch != QuarterTonePitch {pitches[i]}
+                    || events[i].duration != RationalBeatTime (1, 960) || events[i].dynamics != 0.75)
+                    return false;
+            return true;
+        };
+        ProjectionOptions options;
+        options.minPitch = 40;
+        options.maxPitch = 80;
+        options.onsetGridTicks = 240;
+        options.pitchReading = PitchReading::X;
+        const auto x = projectBack (model, options);
+        options.pitchReading = PitchReading::Y;
+        const auto y = projectBack (model, options);
+        options.pitchReading = PitchReading::Z;
+        const auto z = projectBack (model, options);
+        const auto file = saveStationModel (model, &options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const bool axes = x.success && y.success && z.success && matches (x.events, {80, 40, 60}, {0, 1})
+            && matches (y.events, {40, 80, 51}, {0, 1}) && matches (z.events, {40, 80, 60}, {0, 1})
+            && loadStationModel (file, reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->pitchReading == PitchReading::Z
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == z.outputHash;
+        options.maxBeat = 0.5;
+        const auto shortRegion = projectBack (model, options);
+        const bool clipped = shortRegion.success && shortRegion.events.size() == 2
+            && shortRegion.droppedPointIndices == std::vector<size_t> {2};
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "One-axis transfer fixture");
+        const bool configured = station.setNumberForTest ("pitchMin", 40)
+            && station.setNumberForTest ("pitchMax", 80) && station.setNumberForTest ("onsetGridTicks", 240)
+            && station.setViewChoiceForTest ("pitchReading", "Pitch from Z");
+        station.flushPreviewForTest();
+        const auto* preview = station.previewEvents();
+        const bool pasted = configured && preview != nullptr && matches (*preview, {40, 80, 60}, {0, 1})
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {40, 80, 60}, {2, 1});
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.pitchReading == PitchReading::Z;
+        const bool ok = axes && clipped && pasted && workspace;
+        std::cout << (ok ? "Station pitch sequence: X/Y/Z, point order, region limits, paste, file and workspace reload"
+                         : "FAIL Station pitch sequence") << '\n';
+        return ok;
+    }
+
+    static bool checkStationPreservedTiming()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        const std::vector<geometry::Point3> points {{-1, 30, -2}, {1, 50, 0}, {3, 70, 2}, {7, 90, 4}};
+        const auto model = modelFromPoints (points);
+        const auto matches = [&model] (const auto& events, RationalBeatTime firstOnset)
+        {
+            return events.size() == 2 && events[0].startTime == firstOnset
+                && events[1].startTime == firstOnset + RationalBeatTime (2, 1)
+                && events[0].pitch == QuarterTonePitch {60} && events[1].pitch == QuarterTonePitch {80}
+                && events[0].dynamics == 1.0 / 3.0 && events[1].dynamics == 2.0 / 3.0
+                && events[0].duration == model.points[1].duration && events[1].duration == model.points[2].duration;
+        };
+        ProjectionOptions options;
+        options.maxBeat = 6;
+        options.minPitch = 40;
+        options.maxPitch = 100;
+        options.scaleDurations = true;
+        const auto fullyFitted = projectBack (model, options);
+        options.preserveTime = true;
+        const auto preserved = projectBack (model, options);
+        StationModel reopenedModel;
+        std::optional<ProjectionOptions> reopenedOptions;
+        std::string error;
+        const bool roundTrip = fullyFitted.success && fullyFitted.events.size() == 4 && preserved.success
+            && matches (preserved.events, {1, 1}) && preserved.droppedPointIndices == std::vector<size_t> {0, 3}
+            && loadStationModel (saveStationModel (model, &options), reopenedModel, error, &reopenedOptions)
+            && reopenedOptions && reopenedOptions->preserveTime
+            && projectBack (reopenedModel, *reopenedOptions).outputHash == preserved.outputHash;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints (points, "Preserved timing fixture");
+        const bool configured = station.setNumberForTest ("beatMax", 6)
+            && station.setNumberForTest ("pitchMin", 40) && station.setNumberForTest ("pitchMax", 100)
+            && station.setToggleForTest ("preserveTime", true);
+        const auto* preview = station.previewEvents();
+        const bool pasted = configured && preview != nullptr && matches (*preview, {1, 1})
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 9)
+            && matches (document.composition().events, {2, 1});
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.preserveTime;
+        const bool ok = roundTrip && pasted && workspace;
+        std::cout << (ok ? "Station preserved timing: independent pitch and dynamics fit, out-of-range points, paste and reload"
+                         : "FAIL Station preserved timing") << '\n';
         return ok;
     }
 
@@ -10673,6 +13465,156 @@ private:
         return ok;
     }
 
+    static bool checkSpectrumDynamics()
+    {
+        guerrero::Composition score;
+        auto panel = std::make_unique<GeneratorLabPanel>();
+        panel->setComposition (&score);
+        panel->selectGenerator ("spectra-to-pitch");
+        double heard = -1;
+        panel->onAuditionRequested = [&] (const guerrero::Composition& clip, auto, bool)
+        {
+            if (clip.events.size() == 1)
+                heard = clip.events.front().dynamics;
+            return juce::String();
+        };
+        auto* open = findLabButton (*panel, "Spectrum...");
+        if (! open || ! panel->setParameterBoolean ("spectrumDynamics", true))
+            return false;
+        open->onClick();
+        auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        if (! dialog)
+            return false;
+        auto& chart = *dialog->getContentComponent();
+        auto* soft = findLabButton (chart, "ppp");
+        auto* listen = findLabButton (chart, "Listen to line");
+        auto* send = findLabButton (chart, "Horizontal reading");
+        if (soft && listen && send)
+        {
+            soft->setToggleState (true, juce::sendNotificationSync);
+            listen->onClick();
+            send->onClick();
+        }
+        dialog->exitModalState (0);
+        const auto saved = guerrero::saveComposition (score);
+        auto loaded = guerrero::loadComposition (saved.text);
+        panel->setComposition (&loaded.composition);
+        const bool ok = heard == 0.15 && saved.success && loaded.success
+            && loaded.composition.events.size() == 1 && loaded.composition.events.front().dynamics == heard
+            && panel->replayPassageForTest (0) && panel->previewEvents()
+            && panel->previewEvents()->size() == 1 && panel->previewEvents()->front().dynamics == heard;
+        if (! ok)
+            std::cout << "FAIL filtered spectral dynamics in audition, transfer or replay " << heard
+                      << " " << panel->statusTextForTest() << '\n';
+        return ok;
+    }
+
+    static bool checkBezierSequence()
+    {
+        auto source = std::make_unique<upic::GuerreroDocument>();
+        guerrero::Composition score;
+        guerrero::MusicalEvent note;
+        note.id = 1;
+        note.voiceId = 1;
+        note.pitch = guerrero::QuarterTonePitch {42};
+        note.chord = {{64}};
+        note.duration = {1, 1};
+        score.events.push_back (note);
+        note.id = 2;
+        note.startTime = {1, 1};
+        note.chord.clear();
+        note.pitch = guerrero::QuarterTonePitch {89};
+        score.secondLayer.push_back (note);
+        source->setComposition (score);
+        const auto before = source->identity();
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (source.get());
+        lab->selectGenerator ("bezier-contour");
+        auto& panel = lab->generatorPanelForTest();
+        auto* capture = findLabButton (panel, "From score");
+        auto* copy = findLabButton (panel, "Copy for paste");
+        bool ok = capture && copy && panel.setParameterNumber ("steps", 2)
+            && lab->selectEventInScoreForTest (true, 0)
+            && lab->selectEventInScoreForTest (false, 0, true);
+        if (ok)
+            capture->onClick();
+        const auto* notes = panel.previewEvents();
+        ok = ok && notes && notes->size() == 5 && source->identity() == before
+            && notes->front().pitch == guerrero::QuarterTonePitch {42}
+            && notes->at (2).pitch == guerrero::QuarterTonePitch {64}
+            && notes->back().pitch == guerrero::QuarterTonePitch {89};
+        const auto hash = panel.previewHashForTest();
+        juce::TemporaryFile settings (".json");
+        ok = ok && panel.saveGeneratorSettingsForTest (settings.getFile());
+        if (ok)
+        {
+            copy->onClick();
+            ok = lab->pasteScoreAtSlotForTest (5, 33) && source->composition().events.size() == 6;
+            lab->undoDocument();
+            ok = ok && source->identity() == before
+                && panel.loadGeneratorSettingsForTest (settings.getFile()) && panel.previewHashForTest() == hash;
+        }
+        if (ok)
+        {
+            panel.sendToDocumentForTest();
+            const auto saved = guerrero::saveComposition (source->composition());
+            auto loaded = guerrero::loadComposition (saved.text);
+            auto replay = std::make_unique<GeneratorLabPanel>();
+            replay->setComposition (&loaded.composition);
+            ok = saved.success && loaded.success && loaded.composition.events.size() == 6
+                && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash;
+        }
+        if (! ok)
+            std::cout << "FAIL Bezier capture, interpolation, paste or recipe replay " << panel.statusTextForTest() << '\n';
+        return ok;
+    }
+
+    static bool checkPolygonScore (CompositionLabComponent& lab)
+    {
+        auto document = std::make_unique<upic::GuerreroDocument>();
+        document->setComposition (guerrero::Composition {});
+        lab.setDocument (document.get());
+        lab.selectGenerator ("chaos-game");
+        auto& panel = lab.generatorPanelForTest();
+        const auto before = document->identity();
+        const bool prepared = panel.setParameterChoice ("mode", "polygon-score")
+            && panel.setParameterNumber ("iterations", 128)
+            && panel.setParameterNumber ("startBeat", 2)
+            && panel.setParameterNumber ("durationBeats", 4)
+            && panel.setParameterNumber ("voice", 6)
+            && panel.setParameterNumber ("material", 14)
+            && panel.setParameterNumber ("chaosCloudScale", 1)
+            && panel.setParameterNumber ("chaosDivX", 1)
+            && panel.setParameterChoice ("chaosDeltaMode", "global")
+            && panel.setParameterNumber ("chaosDelta", 0)
+            && panel.setParameterBoolean ("chaosIterationX", true)
+            && panel.setParameterBoolean ("chaosCloudVertexVoices", true)
+            && panel.setParameterBoolean ("chaosCloudVertexColours", true);
+        const auto hash = panel.previewHashForTest();
+        if (prepared)
+            panel.sendToDocumentForTest();
+        const auto saved = guerrero::saveComposition (document->composition());
+        auto loaded = guerrero::loadComposition (saved.text);
+        auto replay = std::make_unique<GeneratorLabPanel>();
+        replay->setComposition (&loaded.composition);
+        const auto& events = loaded.composition.events;
+        bool ok = prepared && saved.success && loaded.success && events.size() == 128
+            && loaded.composition.generatorPassages.size() == 1
+            && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash;
+        for (int i = 0; ok && i < 128; ++i)
+        {
+            const auto& event = events[(size_t) i];
+            ok = event.startTime == guerrero::RationalBeatTime (64 + i, 32)
+                && event.voiceId >= 6 && event.voiceId <= 8 && event.materialId == event.voiceId + 8;
+        }
+        lab.undoDocument();
+        ok = ok && document->identity() == before && document->composition().events.empty();
+        if (! ok)
+            std::cout << "FAIL Polygon score send, routing, replay or undo " << panel.statusTextForTest() << '\n';
+        lab.setDocument (nullptr);
+        return ok;
+    }
+
     static bool checkIfsScore (CompositionLabComponent& lab)
     {
         auto& panel = lab.generatorPanelForTest();
@@ -10729,6 +13671,27 @@ private:
         const auto selectionHash = panel.previewHashForTest();
         juce::TemporaryFile ifsRecipe (".json");
         scoreOk = scoreOk && panel.saveGeneratorSettingsForTest (ifsRecipe.getFile())
+            && panel.setParameterList ("ifsMaps", {"1,0,1,0,1,5,0,0.01,0,0,0,0"});
+        const auto* spatial = panel.previewEvents();
+        bool spatialOk = scoreOk && spatial && spatial->size() == 3
+            && spatial->front().startTime == RationalBeatTime (2, 5)
+            && spatial->front().pitch == QuarterTonePitch {62} && spatial->front().chord.empty()
+            && std::abs (spatial->front().dynamics - 0.60) < 1e-10
+            && spatial->at (1).pitch == QuarterTonePitch {66}
+            && std::abs (spatial->at (1).dynamics - 0.64) < 1e-10
+            && spatial->back().isGraceNote() && spatial->back().pitch == QuarterTonePitch {70};
+        const auto spatialHash = panel.previewHashForTest();
+        juce::TemporaryFile spatialRecipe (".json");
+        spatialOk = spatialOk && panel.saveGeneratorSettingsForTest (spatialRecipe.getFile())
+            && panel.setParameterNumber ("ifsScoreDepth", 2)
+            && panel.previewEvents() && panel.previewEvents()->size() == 3
+            && panel.previewEvents()->front().startTime == RationalBeatTime (1, 1)
+            && panel.previewEvents()->front().pitch == QuarterTonePitch {65}
+            && panel.loadGeneratorSettingsForTest (spatialRecipe.getFile())
+            && panel.previewHashForTest() == spatialHash;
+        if (! spatialOk)
+            std::cout << "FAIL 3D IFS score timing, pitch, dynamics or replay " << panel.statusTextForTest() << '\n';
+        scoreOk = spatialOk && panel.loadGeneratorSettingsForTest (ifsRecipe.getFile())
             && panel.setParameterNumber ("ifsScoreDepth", 2)
             && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 11
             && panel.setParameterNumber ("ifsScoreDepth", 8)

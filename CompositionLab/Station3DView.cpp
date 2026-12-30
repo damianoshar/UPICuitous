@@ -8,6 +8,22 @@
 
 namespace {
 
+// Two rows of ten signed Z swatches sampled from Campos frame 162603.
+constexpr juce::uint32 zColours[] {
+    0xff14139cu, 0xff2222a5u, 0xff3233adu, 0xff4443b2u, 0xff5556b9u,
+    0xff6b69c2u, 0xff7f7ccau, 0xff9191d1u, 0xffa5a4d7u, 0xffbabadfu,
+    0xffd6b8ffu, 0xffdaa1edu, 0xffde89d5u, 0xffe171bfu, 0xffe45aa9u,
+    0xffe54196u, 0xffe72980u, 0xffe7006bu, 0xffec0159u, 0xfff00043u
+};
+constexpr int zLabel (int index) { return -127 + 13 * index; }
+
+int zBandIndex (double z, Station3DView::ColourMode mode)
+{
+    const double value = mode == Station3DView::ColourMode::UnitZ ? z * 127.0 : z;
+    const auto bounded = juce::jlimit (-127.0, 120.0, std::isnan (value) ? 0.0 : value);
+    return (int) std::round ((bounded + 127.0) / 13.0);
+}
+
 juce::Colour voiceColour (int voice)
 {
     static const juce::Colour palette[6] = {
@@ -16,17 +32,6 @@ juce::Colour voiceColour (int voice)
         juce::Colour (0xffb0d080), juce::Colour (0xffc090d0)
     };
     return palette[((voice % 6) + 6) % 6];
-}
-
-juce::Colour materialColour (int material)
-{
-    static const juce::Colour palette[8] = {
-        juce::Colour (0xff7fb0d0), juce::Colour (0xff8fd0a0),
-        juce::Colour (0xffd0b080), juce::Colour (0xffd080b0),
-        juce::Colour (0xffb0d080), juce::Colour (0xffc090d0),
-        juce::Colour (0xffe0d070), juce::Colour (0xff70d0d0)
-    };
-    return palette[((material % 8) + 8) % 8];
 }
 
 juce::Colour dynamicsColour (float depth)
@@ -43,6 +48,7 @@ void Station3DView::setModel (
 {
     model = newModel;
     drawSegments = false;
+    clearPointHover();
     repaint();
 }
 
@@ -50,12 +56,13 @@ void Station3DView::setSegmentModel (const guerrero::station::StationModel* newM
 {
     model = newModel;
     drawSegments = true;
+    clearPointHover();
     repaint();
 }
 
 std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<float> screen) const
 {
-    if (! drawSegments || model == nullptr || ! getLocalBounds().toFloat().reduced (6).contains (screen))
+    if (! drawSegments || model == nullptr || ! drawingArea().contains (screen))
         return std::nullopt;
     const auto frame = projectionFrame();
     float bestDistanceSquared = 8.0f * 8.0f;
@@ -88,6 +95,7 @@ std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<f
 void Station3DView::setAxisView (AxisView view)
 {
     axisView = view;
+    clearPointHover();
     repaint();
 }
 
@@ -95,12 +103,23 @@ void Station3DView::setViewAngles (double yawDegrees, double pitchDegrees)
 {
     viewYaw = yawDegrees;
     viewPitch = juce::jlimit (-90.0, 90.0, pitchDegrees);
+    clearPointHover();
     repaint();
 }
 
 void Station3DView::setColourMode (ColourMode mode)
 {
     colourMode = mode;
+    clearPointHover();
+    if (onSegmentHover)
+        onSegmentHover (std::nullopt);
+    repaint();
+}
+
+void Station3DView::setPerspective (double amount)
+{
+    perspective = juce::jlimit (0.0, 1.0, amount);
+    clearPointHover();
     repaint();
 }
 
@@ -113,12 +132,14 @@ void Station3DView::setTracerMode (TracerMode mode)
 void Station3DView::setZoom (double newZoom)
 {
     viewZoom = juce::jlimit (0.25, 8.0, newZoom);
+    clearPointHover();
     repaint();
 }
 
 void Station3DView::setPan (juce::Point<float> newPan)
 {
     viewPan = newPan;
+    clearPointHover();
     repaint();
 }
 
@@ -126,12 +147,52 @@ void Station3DView::resetView()
 {
     viewZoom = 1.0;
     viewPan = { 0.0f, 0.0f };
+    clearPointHover();
     repaint();
+}
+
+int Station3DView::zBandLevel (double z) const
+{
+    return zLabel (zBandIndex (z, colourMode));
+}
+
+juce::Colour Station3DView::zBandColour (double z) const
+{
+    return juce::Colour (zColours[zBandIndex (z, colourMode)]);
+}
+
+juce::Rectangle<float> Station3DView::drawingArea() const
+{
+    auto area = getLocalBounds().toFloat().reduced (6.0f);
+    if (showsZBands() && area.getHeight() >= 96 && area.getWidth() >= 200)
+        area.removeFromBottom (40.0f);
+    return area;
 }
 
 juce::Rectangle<float> Station3DView::plotArea() const
 {
-    return getLocalBounds().toFloat().reduced (6.0f).reduced (18.0f);
+    return drawingArea().reduced (18.0f);
+}
+
+guerrero::geometry::Point3 Station3DView::viewCoordinates (const guerrero::geometry::Point3& point) const
+{
+    switch (axisView)
+    {
+        case AxisView::XZ: return {point.x, point.z, -point.y};
+        case AxisView::YZ: return {point.y, point.z, point.x};
+        case AxisView::Arbitrary:
+        {
+            constexpr double kDegrees = 3.14159265358979323846 / 180.0;
+            const double yaw = viewYaw * kDegrees;
+            const double pitch = viewPitch * kDegrees;
+            const double h = point.x * std::cos (yaw) - point.z * std::sin (yaw);
+            const double z = point.x * std::sin (yaw) + point.z * std::cos (yaw);
+            return {h, point.y * std::cos (pitch) - z * std::sin (pitch),
+                       point.y * std::sin (pitch) + z * std::cos (pitch)};
+        }
+        case AxisView::XY: return point;
+    }
+    return point;
 }
 
 Station3DView::ProjectionFrame Station3DView::projectionFrame() const
@@ -141,45 +202,19 @@ Station3DView::ProjectionFrame Station3DView::projectionFrame() const
     if (model == nullptr || model->points.empty())
         return frame;
 
-    constexpr double kDegrees = 3.14159265358979323846 / 180.0;
-    const double yaw = viewYaw * kDegrees;
-    const double pitch = viewPitch * kDegrees;
-    auto axes = [this, yaw, pitch] (const guerrero::geometry::Point3& p)
-    {
-        switch (axisView)
-        {
-            case AxisView::XZ: return std::pair<double, double> (p.x, p.z);
-            case AxisView::YZ: return std::pair<double, double> (p.y, p.z);
-            case AxisView::Arbitrary:
-            {
-                const double x1 = p.x * std::cos (yaw) - p.z * std::sin (yaw);
-                const double z1 = p.x * std::sin (yaw) + p.z * std::cos (yaw);
-                const double v = p.y * std::cos (pitch)
-                                 - z1 * std::sin (pitch);
-                return std::pair<double, double> (x1, v);
-            }
-            case AxisView::XY:
-            default: return std::pair<double, double> (p.x, p.y);
-        }
-    };
-
-    bool first = true;
+    const auto first = viewCoordinates (model->points.front().position);
+    frame.minH = frame.maxH = first.x;
+    frame.minV = frame.maxV = first.y;
+    frame.minDepth = frame.maxDepth = first.z;
     for (const auto& point : model->points)
     {
-        const auto hv = axes (point.position);
-        if (first)
-        {
-            frame.minH = frame.maxH = hv.first;
-            frame.minV = frame.maxV = hv.second;
-            first = false;
-        }
-        else
-        {
-            frame.minH = std::min (frame.minH, hv.first);
-            frame.maxH = std::max (frame.maxH, hv.first);
-            frame.minV = std::min (frame.minV, hv.second);
-            frame.maxV = std::max (frame.maxV, hv.second);
-        }
+        const auto position = viewCoordinates (point.position);
+        frame.minH = std::min (frame.minH, position.x);
+        frame.maxH = std::max (frame.maxH, position.x);
+        frame.minV = std::min (frame.minV, position.y);
+        frame.maxV = std::max (frame.maxV, position.y);
+        frame.minDepth = std::min (frame.minDepth, position.z);
+        frame.maxDepth = std::max (frame.maxDepth, position.z);
     }
     if (drawSegments && frame.plot.getWidth() > 0.0f && frame.plot.getHeight() > 0.0f)
     {
@@ -201,46 +236,19 @@ juce::Point<float> Station3DView::projectedPoint (
     const ProjectionFrame& frame,
     const guerrero::geometry::Point3& point) const
 {
-    constexpr double kDegrees = 3.14159265358979323846 / 180.0;
-    const double yaw = viewYaw * kDegrees;
-    const double pitch = viewPitch * kDegrees;
-    double h = point.x;
-    double v = point.y;
-    switch (axisView)
-    {
-        case AxisView::XZ:
-            h = point.x;
-            v = point.z;
-            break;
-        case AxisView::YZ:
-            h = point.y;
-            v = point.z;
-            break;
-        case AxisView::Arbitrary:
-        {
-            const double x1 = point.x * std::cos (yaw)
-                              - point.z * std::sin (yaw);
-            const double z1 = point.x * std::sin (yaw)
-                              + point.z * std::cos (yaw);
-            h = x1;
-            v = point.y * std::cos (pitch) - z1 * std::sin (pitch);
-            break;
-        }
-        case AxisView::XY:
-        default:
-            h = point.x;
-            v = point.y;
-            break;
-    }
+    const auto position = viewCoordinates (point);
     const double spanH = std::max (1.0e-9, frame.maxH - frame.minH);
     const double spanV = std::max (1.0e-9, frame.maxV - frame.minV);
-    const float u = (float) ((h - frame.minH) / spanH);
-    const float w = (float) ((v - frame.minV) / spanV);
+    const float u = (float) ((position.x - frame.minH) / spanH);
+    const float w = (float) ((position.y - frame.minV) / spanV);
     const juce::Point<float> base (
         frame.plot.getX() + u * frame.plot.getWidth(),
         frame.plot.getBottom() - w * frame.plot.getHeight());
     const auto centre = frame.plot.getCentre();
-    return centre + (base - centre) * (float) viewZoom + viewPan;
+    const double depthSpan = frame.maxDepth - frame.minDepth;
+    const double depth = perspective > 0.0 && depthSpan > 0.0
+        ? juce::jlimit (0.0, 1.0, (position.z - frame.minDepth) / depthSpan) : 0.0;
+    return centre + (base - centre) * (float) (viewZoom / (1.0 + perspective * depth)) + viewPan;
 }
 
 juce::Point<float> Station3DView::projectPointForTest (
@@ -287,6 +295,23 @@ void Station3DView::paint (juce::Graphics& g)
         return;
     }
 
+    const auto drawing = drawingArea();
+    if (drawing.getBottom() < area.getBottom())
+    {
+        const auto width = std::min (42.0f, area.getWidth() / 10.0f);
+        g.setFont (juce::FontOptions (11.0f));
+        for (int i = 0; i < (int) std::size (zColours); ++i)
+        {
+            const auto colour = juce::Colour (zColours[i]);
+            const juce::Rectangle<float> cell (area.getCentreX() + (i % 10 - 5) * width,
+                                               drawing.getBottom() + 2 + (i / 10) * 18.0f, width, 18);
+            g.setColour (colour);
+            g.fillRect (cell.reduced (0.5f));
+            g.setColour (colour.contrasting());
+            g.drawText (juce::String (zLabel (i)), cell, juce::Justification::centred, false);
+        }
+        g.reduceClipRegion (drawing.toNearestInt());
+    }
     const auto frame = projectionFrame();
     const auto plot = frame.plot;
     if (drawSegments)
@@ -353,6 +378,33 @@ void Station3DView::paint (juce::Graphics& g)
                     54, 12, juce::Justification::centredLeft, false);
     }
 
+    if (rotationGuide)
+    {
+        const auto& [pivot, axis] = *rotationGuide;
+        const double along = (ranges.minX * 0.5 + ranges.maxX * 0.5 - pivot.x) * axis.x
+                           + (ranges.minY * 0.5 + ranges.maxY * 0.5 - pivot.y) * axis.y
+                           + (ranges.minZ * 0.5 + ranges.maxZ * 0.5 - pivot.z) * axis.z;
+        const double halfLength = std::max (1.0, std::hypot (ranges.maxX - ranges.minX,
+                                                           ranges.maxY - ranges.minY, ranges.maxZ - ranges.minZ));
+        const auto at = [&] (double distance)
+        {
+            return projectedPoint (frame, {pivot.x + axis.x * distance, pivot.y + axis.y * distance,
+                                           pivot.z + axis.z * distance});
+        };
+        const auto start = at (along - halfLength);
+        const auto end = at (along + halfLength);
+        if (std::isfinite (start.x) && std::isfinite (start.y) && std::isfinite (end.x) && std::isfinite (end.y))
+        {
+            juce::Graphics::ScopedSaveState clip (g);
+            g.reduceClipRegion (area.toNearestInt());
+            g.setColour (juce::Colour (0xffe6bc62));
+            if (start.getDistanceSquaredFrom (end) < 1.0f)
+                g.drawEllipse (start.x - 4.0f, start.y - 4.0f, 8.0f, 8.0f, 1.5f);
+            else
+                g.drawLine ({start, end}, 1.5f);
+        }
+    }
+
     // Voice or material tracers: sorted by time inside each group.
     if (tracerMode != TracerMode::None)
     {
@@ -380,7 +432,7 @@ void Station3DView::paint (juce::Graphics& g)
                        });
             const auto colour = tracerMode == TracerMode::Voice
                                     ? voiceColour (entry.first)
-                                    : materialColour (entry.first);
+                                    : compositionlab::materialColour (entry.first);
             juce::Path path;
             const auto first = projectedPoint (
                 frame, model->points[(size_t) entry.second.front()].position);
@@ -402,13 +454,15 @@ void Station3DView::paint (juce::Graphics& g)
             (float) ((point.position.z - ranges.minZ) / spanZ);
         const float radius = 2.0f + 3.5f * depth;
         juce::Colour colour;
-        if (colourMode == ColourMode::Material)
-            colour = materialColour ((int) point.materialId);
+        if (showsZBands())
+            colour = zBandColour (point.position.z);
+        else if (colourMode == ColourMode::Material)
+            colour = compositionlab::materialColour ((int) point.materialId);
         else if (colourMode == ColourMode::Dynamics)
             colour = dynamicsColour (depth);
         else
             colour = voiceColour ((int) point.voiceId);
-        g.setColour (colour.withAlpha (0.45f + 0.55f * depth));
+        g.setColour (showsZBands() ? colour : colour.withAlpha (0.45f + 0.55f * depth));
         g.fillEllipse (screen.x - radius, screen.y - radius,
                        radius * 2.0f, radius * 2.0f);
     }
@@ -424,14 +478,44 @@ void Station3DView::paint (juce::Graphics& g)
                 juce::Justification::centredRight, false);
 }
 
+void Station3DView::inspectPointAt (juce::Point<float> screen)
+{
+    if (! onPointHover)
+        return;
+    const guerrero::station::StationPoint* closest = nullptr;
+    if (! drawSegments && model != nullptr && drawingArea().contains (screen))
+    {
+        const auto frame = projectionFrame();
+        float distanceSquared = 8.0f * 8.0f;
+        for (const auto& point : model->points)
+        {
+            const auto distance = projectedPoint (frame, point.position).getDistanceSquaredFrom (screen);
+            if (distance <= distanceSquared)
+            {
+                distanceSquared = distance;
+                closest = &point;
+            }
+        }
+    }
+    onPointHover (closest);
+}
+
+void Station3DView::clearPointHover()
+{
+    if (onPointHover)
+        onPointHover (nullptr);
+}
+
 void Station3DView::mouseMove (const juce::MouseEvent& e)
 {
+    inspectPointAt (e.position);
     if (onSegmentHover)
         onSegmentHover (segmentAt (e.position));
 }
 
 void Station3DView::mouseExit (const juce::MouseEvent&)
 {
+    clearPointHover();
     if (onSegmentHover)
         onSegmentHover (std::nullopt);
 }
@@ -444,6 +528,7 @@ void Station3DView::mouseDown (const juce::MouseEvent& e)
 
 void Station3DView::mouseDrag (const juce::MouseEvent& e)
 {
+    clearPointHover();
     if (onSegmentHover)
         onSegmentHover (std::nullopt);
     pointerMove (e.source.getIndex(), e.getPosition().toFloat());

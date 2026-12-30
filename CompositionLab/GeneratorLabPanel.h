@@ -8,6 +8,7 @@
 #include <JuceHeader.h>
 
 #include "LabControls.h"
+#include "Station3DView.h"
 #include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Types.h"
 #include "guerrero/generator/Generator.h"
@@ -23,10 +24,12 @@ class GeneratorLabPanel : public juce::Component
 {
 public:
     GeneratorLabPanel();
+    Station3DView& chaosObjectViewForTest() { return chaosObjectView; }
 
     void setComposition (guerrero::Composition* composition);
     void selectGenerator (const juce::String& id, bool flush = true);
     void discardPreview();
+    void refreshReplayTiming();
     bool setParameterNumber (const std::string& key, double value,
                              bool flush = true);
     bool setParameterChoice (const std::string& key,
@@ -101,7 +104,9 @@ public:
     std::function<void()> onPreviewChanged;
     std::function<std::vector<guerrero::MusicalEvent>()> getSelectedScoreEvents;
     std::function<void (const juce::String&)> onDocumentChanged;
-    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
+    std::function<juce::String (std::vector<guerrero::MusicalEvent>&)> prepareScoreTiming;
+    std::function<juce::String (std::vector<guerrero::MusicalEvent>&)> prepareReplayTiming;
+    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre, bool)> onAuditionRequested;
     std::function<void()> onAuditionStopped;
     std::function<void (const guerrero::generator::GeneratedMaterial&,
                         const juce::String&)> onObjectOpened;
@@ -166,19 +171,25 @@ private:
     void showLSystemWork();
     void showLSystemMaterialPicker();
     void showLSystemGrammarGuide();
-    void showGeneratorSettingsMenu();
-    void chooseGeneratorSettingsFile (bool save);
+    void showGeneratorSettingsMenu (juce::Component* target, std::function<void (bool, bool)> completed = {});
+    void chooseGeneratorSettingsFile (bool save, std::function<void (bool, bool)> completed = {});
     bool saveGeneratorSettings (const juce::File& file);
     bool loadGeneratorSettings (const juce::File& file);
     void showGraftSlots (bool capture);
     bool captureGraft (size_t slot);
-    std::string readScoreGraftSelection();
-    bool storeCapturedGraft (size_t slot, const std::string& text);
+    struct GraftSelection
+    {
+        std::string text;
+        juce::String summary;
+    };
+    GraftSelection readScoreGraftSelection();
+    bool storeCapturedGraft (size_t slot, const GraftSelection& selection);
     void captureScoreSeeds();
     void captureBrownianScoreModel();
     void captureCantorCurve (const std::string& key);
-    void captureFractalScoreModel();
+    juce::String captureFractalScoreModel();
     void captureIfsScoreModel();
+    void captureBezierPitches();
     void showIfsMapEditor();
     void showCantorCurve (bool dynamics);
     void showBrownianPathEditor();
@@ -188,6 +199,7 @@ private:
     bool addGrammarModel();
     bool loadGrammarModel (size_t index);
     bool removeGrammarModel (size_t index);
+    void updateGrammarModelNavigation();
     void chooseExpandedGrammarFile();
     bool collectExpandedGrammar (std::string& text);
     bool writeExpandedGrammar (const juce::File& file, const std::string& text);
@@ -225,6 +237,10 @@ private:
     void showMosaicMenu();
     void chooseMosaicColour();
     bool addToMosaic (std::optional<guerrero::MaterialId> colour);
+    juce::String appendMosaicTile (const std::vector<guerrero::MusicalEvent>& events,
+                                  const guerrero::generator::GeneratorProvenance& recipe,
+                                  std::optional<guerrero::MaterialId> colour,
+                                  std::optional<guerrero::MaterialId> sourceOverride = {});
     bool seeMosaic();
     void clearMosaic();
     void leaveMosaic();
@@ -234,11 +250,13 @@ private:
     guerrero::generator::GeneratorRegistry registry;
     guerrero::Composition* composition = nullptr;
     guerrero::generator::GeneratorResult previewResult;
+    std::vector<guerrero::MusicalEvent> storedReplayEvents;
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
     guerrero::generator::GeneratorParams linkedFractalViewport;
     guerrero::generator::GeneratorParams suspendedFractalViewport;
     std::string fractalControlMode;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
+    std::optional<size_t> grammarModelIndex;
     struct TerritoryEdit
     {
         TerritoryEdits before, after;
@@ -274,6 +292,8 @@ private:
     juce::TextButton reserveRulesButton {"Reserve rules"};
     juce::TextButton restoreRulesButton {"Return to reserved"};
     juce::TextButton grammarModelsButton {"Models..."};
+    juce::TextButton previousGrammarModelButton {"<"};
+    juce::TextButton nextGrammarModelButton {">"};
     juce::TextButton lSystemWorkButton {"Work L-system..."};
     juce::TextButton lSystemCopyButton {"Copy for paste"};
     juce::TextButton captureGraftButton {"From Campos..."};
@@ -300,6 +320,9 @@ private:
     juce::TextButton matrixButton {"Work matrix..."};
     juce::Viewport viewport;
     juce::Component content;
+    guerrero::station::StationModel chaosObjectModel;
+    Station3DView chaosObjectView;
+    juce::ComboBox chaosObjectPlane;
     std::vector<ParamRow> rows;
     compositionlab::ui::LabChoiceField matrixPresetField {"Matrix preset"};
     juce::TextButton runButton {"Refresh preview"};

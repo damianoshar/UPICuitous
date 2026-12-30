@@ -1,13 +1,28 @@
 #include "Station3DPanel.h"
+#include "PointPathEditor.h"
 
 #include "guerrero/geometry/PointCloudIO.h"
 
 #include <algorithm>
 #include <cmath>
+#include <locale>
+#include <set>
+#include <sstream>
 
 namespace {
 
 constexpr int kTicksPerBeat = 960;
+
+bool readCoordinates (const juce::String& text, double* values, size_t count)
+{
+    std::istringstream input (text.toStdString());
+    input.imbue (std::locale::classic());
+    for (size_t i = 0; i < count; ++i)
+        if (! (input >> values[i]) || ! std::isfinite (values[i]))
+            return false;
+    input >> std::ws;
+    return input.eof();
+}
 
 guerrero::RationalBeatTime beatFromDouble (double value)
 {
@@ -55,6 +70,9 @@ Station3DPanel::Station3DPanel()
     title.setColour (juce::Label::textColourId,
                      compositionlab::ui::labTextColour());
     addAndMakeVisible (title);
+    modelInformationButton.setEnabled (false);
+    modelInformationButton.onClick = [this] { showModelInformation(); };
+    addAndMakeVisible (modelInformationButton);
 
     addAndMakeVisible (view);
     view.onRotate = [this] (double deltaYaw, double deltaPitch)
@@ -72,6 +90,27 @@ Station3DPanel::Station3DPanel()
     info.setJustificationType (juce::Justification::topLeft);
     info.setText ("No station model.", juce::dontSendNotification);
     addAndMakeVisible (info);
+    pointReadout.setFont (juce::Font (juce::FontOptions (11.0f)));
+    pointReadout.setColour (juce::Label::textColourId, compositionlab::ui::labTextColour());
+    pointReadout.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (pointReadout);
+    view.onPointHover = [this] (const guerrero::station::StationPoint* point)
+    {
+        juce::String text;
+        if (point != nullptr)
+        {
+            const auto& p = point->position;
+            text << "X " << juce::String (p.x, 3) << "   Y " << juce::String (p.y, 3)
+                 << "   Z " << juce::String (p.z, 3);
+            if (view.showsZBands())
+                text << "   Band " << view.zBandLevel (p.z);
+            text << "\nVoice " << juce::String (point->voiceId)
+                 << "   Material " << juce::String (point->materialId);
+            if (point->sourceId != 0)
+                text << "   Source " << juce::String (static_cast<juce::uint64> (point->sourceId));
+        }
+        pointReadout.setText (text, juce::dontSendNotification);
+    };
 
     selectionTitle.setText ("Import selection", juce::dontSendNotification);
     selectionTitle.setFont (juce::Font (juce::FontOptions (13.0f)));
@@ -200,8 +239,8 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (viewPitchField);
 
     colourModeChoice.setCaptionWidth (70);
-    colourModeChoice.setOptions ({ "Voice", "Material", "Dynamics" }, 1);
-    colourModeChoice.setTooltip ("Colour station points by voice, material or dynamics.");
+    colourModeChoice.setOptions ({ "Voice", "Material", "Dynamics", "Signed Z", "Z x 127" }, 1);
+    colourModeChoice.setTooltip ("Signed Z uses raw coordinates. Z x 127 scales normalized score levels before matching the signed palette.");
     colourModeChoice.onChange = [this] { applyColourModeChoice(); };
     addAndMakeVisible (colourModeChoice);
 
@@ -220,6 +259,25 @@ Station3DPanel::Station3DPanel()
     transformTitle.setColour (juce::Label::textColourId,
                               compositionlab::ui::labTextColour());
     addAndMakeVisible (transformTitle);
+
+    rotationStepField.setCaptionWidth (150);
+    rotationStepField.setValue (5.0);
+    rotationStepField.setTooltip ("Set the angle added or subtracted by each rotation button");
+    rotationStepField.onValueChanged = [this]
+    {
+        for (auto* field : {&rotXField, &rotYField, &rotZField})
+            field->setStep (rotationStepField.getValue());
+    };
+    addAndMakeVisible (rotationStepField);
+    moveStepField.setCaptionWidth (150);
+    moveStepField.setValue (1.0);
+    moveStepField.setTooltip ("Set the distance added or subtracted by each movement button");
+    moveStepField.onValueChanged = [this]
+    {
+        for (auto* field : {&moveXField, &moveYField, &moveZField})
+            field->setStep (moveStepField.getValue());
+    };
+    addAndMakeVisible (moveStepField);
 
     for (auto* field : { &rotXField, &rotYField, &rotZField, &scaleField,
                          &moveXField, &moveYField, &moveZField })
@@ -247,10 +305,12 @@ Station3DPanel::Station3DPanel()
 
     perspectiveField.setCaptionWidth (150);
     perspectiveField.setValue (0.5);
-    perspectiveField.setTooltip ("Perspective strength 0..1; Z is depth");
+    perspectiveField.setTooltip ("Strength of the perspective view or the applied geometry transform (0–1)");
     perspectiveField.onValueChanged = [this]
     {
-        if (! suppressCallbacks && hasModel)
+        if (perspectiveViewToggle.getToggleState())
+            view.setPerspective (perspectiveField.getValue());
+        if (! suppressCallbacks && hasModel && projectPerspectiveToggle.getToggleState())
             requestPreview();
     };
     perspectiveField.onValidationError = [this] (const juce::String& message)
@@ -259,17 +319,29 @@ Station3DPanel::Station3DPanel()
                         juce::dontSendNotification);
     };
     addAndMakeVisible (perspectiveField);
+    perspectiveViewToggle.setTooltip ("Show depth in the Station viewport");
+    perspectiveViewToggle.onClick = [this]
+    {
+        view.setPerspective (perspectiveViewToggle.getToggleState() ? perspectiveField.getValue() : 0.0);
+    };
+    addAndMakeVisible (perspectiveViewToggle);
 
     goldenButton.setTooltip ("Scale by the golden ratio and rotate XY by the golden angle");
     plasticButton.setTooltip ("Scale by the plastic number and apply a cyclic shear");
     toroidalButton.setTooltip ("Fold the model into the projection region (torus wrap)");
-    perspectiveButton.setTooltip ("Perspective divide in XY using Z as depth");
+    perspectiveButton.setTooltip ("Transform the working model in XY using Z as depth");
     goldenButton.onClick = [this] { applyGolden(); };
     plasticButton.onClick = [this] { applyPlastic(); };
     toroidalButton.onClick = [this] { applyToroidal(); };
     perspectiveButton.onClick = [this] { applyPerspectiveExtra(); };
+    rotationAxisButton.setTooltip ("Rotate around a pivot with optional angle and position increments per point");
+    rotationAxisButton.onClick = [this] { chooseRotationAxis(); };
+    invertDynamicsButton.setTooltip ("Reflect Z around the midpoint of the current model's Z range");
+    invertDynamicsButton.onClick = [this] { invertDynamics(); };
+    scaleAxesButton.setTooltip ("Expand or contract each coordinate around the origin");
+    scaleAxesButton.onClick = [this] { chooseAxisScale(); };
     for (auto* button : { &goldenButton, &plasticButton, &toroidalButton,
-                          &perspectiveButton })
+                          &perspectiveButton, &rotationAxisButton, &invertDynamicsButton, &scaleAxesButton })
         addAndMakeVisible (*button);
 
     projectionTitle.setText ("Projection region", juce::dontSendNotification);
@@ -286,8 +358,11 @@ Station3DPanel::Station3DPanel()
     pitchMinField.setValue (0.0);
     pitchMaxField.setCaptionWidth (150);
     pitchMaxField.setValue (127.0);
+    onsetGridField.setCaptionWidth (150);
+    onsetGridField.setValue (1.0);
+    onsetGridField.setTooltip ("Snap projected onsets to multiples of this step. 960 ticks = one beat, 240 = a sixteenth note.");
     for (auto* field : { &beatMinField, &beatMaxField, &pitchMinField,
-                         &pitchMaxField })
+                         &pitchMaxField, &onsetGridField })
     {
         field->onValueChanged = [this]
         {
@@ -303,29 +378,58 @@ Station3DPanel::Station3DPanel()
     }
 
     addAndMakeVisible (compressToggle);
+    addAndMakeVisible (preserveTimeToggle);
     addAndMakeVisible (scaleDurationsToggle);
+    addAndMakeVisible (joinChordsToggle);
+    addAndMakeVisible (projectPerspectiveToggle);
+    addAndMakeVisible (oneTickDurationsToggle);
     addAndMakeVisible (axesToggle);
     addAndMakeVisible (gridToggle);
     compressToggle.setToggleState (true, juce::dontSendNotification);
     scaleDurationsToggle.setToggleState (true, juce::dontSendNotification);
     axesToggle.setToggleState (true, juce::dontSendNotification);
     gridToggle.setToggleState (true, juce::dontSendNotification);
-    compressToggle.onClick = [this]
+    joinChordsToggle.setTooltip ("Form chords from distinct pitches with matching onset, duration, voice, material and dynamics");
+    projectPerspectiveToggle.setTooltip ("Apply the perspective strength to score transfers while keeping the Station model intact");
+    scaleDurationsToggle.onClick = joinChordsToggle.onClick = projectPerspectiveToggle.onClick = [this]
     {
         if (! suppressCallbacks && hasModel)
             requestPreview();
     };
-    scaleDurationsToggle.onClick = [this]
+    oneTickDurationsToggle.setTooltip ("Give each projected note a duration of 1/960 beat and keep the projected onsets");
+    oneTickDurationsToggle.onClick = [this]
     {
+        updateProjectionControls();
         if (! suppressCallbacks && hasModel)
             requestPreview();
     };
+    preserveTimeToggle.setTooltip ("Fit pitch and dynamics without resizing the time axis. Points outside the beat range are dropped.");
+    compressToggle.onClick = preserveTimeToggle.onClick = oneTickDurationsToggle.onClick;
+    pitchReadingChoice.setCaptionWidth (150);
+    pitchReadingChoice.setOptions ({"Time / pitch / dynamics", "Pitch from X", "Pitch from Y", "Pitch from Z"}, 1);
+    pitchReadingChoice.setTooltip ("Read one coordinate as a pitch sequence in model point order");
+    pitchReadingChoice.onChange = oneTickDurationsToggle.onClick;
+    addAndMakeVisible (pitchReadingChoice);
     axesToggle.onClick = [this]
     { view.setShowAxes (axesToggle.getToggleState()); };
     gridToggle.onClick = [this]
     { view.setShowGrid (gridToggle.getToggleState()); };
 
     importButton.onClick = [this] { importPassage(); };
+    drawModelButton.setTooltip ("Draw a model by clicking time and pitch positions and setting a Z value for each point");
+    drawModelButton.onClick = [this] { drawModel(); };
+    importSelectionButton.setTooltip ("Import selected pitched events from either score layer, including all chord tones");
+    importSelectionButton.onClick = [this]
+    {
+        const auto selection = selectedScoreEventsForImport ? selectedScoreEventsForImport()
+                                                           : std::vector<guerrero::MusicalEvent> {};
+        if (selection.empty())
+        {
+            status.setText ("Select notes in the score first.", juce::dontSendNotification);
+            return;
+        }
+        importScoreEvents (selection, {});
+    };
     loadButton.onClick = [this] { loadFile(); };
     saveButton.onClick = [this] { saveFile(); };
     geometryButton.setTooltip ("Import or export OBJ, ASCII PLY, Max coll or OpenMusic station points");
@@ -361,6 +465,15 @@ Station3DPanel::Station3DPanel()
     };
     addAndMakeVisible (geometryButton);
     centreButton.onClick = [this] { centre(); };
+    retrievePrimalButton.setEnabled (false);
+    retrievePrimalButton.setTooltip ("Restore the imported geometry and clear its transforms and filters");
+    retrievePrimalButton.onClick = [this] { retrievePrimalModel(); };
+    pointColourButton.setEnabled (false);
+    pointColourButton.setTooltip ("Change or remove the material colour of points matching the current filters");
+    pointColourButton.onClick = [this] { choosePointColour(); };
+    removePointsButton.setEnabled (false);
+    removePointsButton.setTooltip ("Remove the matching points from the working model. Retrieve primal recovers the import.");
+    removePointsButton.onClick = [this] { removeFilteredPoints(); };
     resetButton.onClick = [this]
     {
         if (! hasModel)
@@ -385,10 +498,13 @@ Station3DPanel::Station3DPanel()
     keepWorkspaceButton.setTooltip ("Save the source model, transform, filters and projection with the score");
     keepWorkspaceButton.setEnabled (false);
     undoButton.onClick = [this] { undo(); };
+    undoModelButton.setEnabled (false);
+    undoModelButton.setTooltip ("Restore the model, transform and filters from before the last model edit");
+    undoModelButton.onClick = [this] { undoModelEdit(); };
     cancelButton.onClick = [this] { cancelPreview(); };
-    for (auto* button : { &importButton, &loadButton, &saveButton,
-                          &centreButton, &resetButton, &previewButton,
-                          &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &cancelButton })
+    for (auto* button : { &importButton, &importSelectionButton, &loadButton, &saveButton,
+                          &centreButton, &resetButton, &retrievePrimalButton, &pointColourButton, &removePointsButton, &drawModelButton, &previewButton,
+                          &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &undoModelButton, &cancelButton })
         addAndMakeVisible (*button);
 
     status.setFont (juce::Font (juce::FontOptions (10.5f)));
@@ -503,6 +619,45 @@ bool Station3DPanel::buildSelection (
     return true;
 }
 
+void Station3DPanel::drawModel()
+{
+    std::string error;
+    if (! commitProjectionFields (error))
+    {
+        status.setText ("Draw model refused: " + juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    const auto projection = projectionOptions();
+    if (projection.minBeat >= projection.maxBeat || projection.minPitch >= projection.maxPitch
+        || projection.maxPitch > 127)
+    {
+        status.setText ("Set ascending beat and pitch ranges inside the score limits.", juce::dontSendNotification);
+        return;
+    }
+    using Editor = compositionlab::PointPathEditor;
+    const Editor::Bounds bounds {projection.minBeat, projection.maxBeat,
+                                 static_cast<double> (projection.minPitch), static_cast<double> (projection.maxPitch)};
+    auto editor = std::make_unique<Editor> ("Station model plot",
+        "Click to place points. X is beat, Y is quarter-tone pitch, and Z is dynamics.", bounds,
+        [safe = juce::Component::SafePointer<Station3DPanel> (this)]
+        (const Editor::Points& points, bool) -> juce::String
+        {
+            if (safe == nullptr)
+                return "The Station is closed.";
+            safe->loadGeometryPoints (points, "drawing");
+            return {};
+        });
+    editor->setSize (540, 360);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (editor.release());
+    options.dialogTitle = "Draw Station model";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
+}
+
 void Station3DPanel::importPassage()
 {
     if (composition == nullptr)
@@ -520,9 +675,16 @@ void Station3DPanel::importPassage()
         return;
     }
 
+    const auto& source = scoreEventsForImport ? scoreEventsForImport() : composition->events;
+    importScoreEvents (source, selection);
+}
+
+void Station3DPanel::importScoreEvents (const std::vector<guerrero::MusicalEvent>& source,
+                                       const guerrero::station::StationSelection& selection)
+{
     guerrero::station::StationModel imported;
-    if (! guerrero::station::exportPassage (composition->events, selection,
-                                            imported, error))
+    std::string error;
+    if (! guerrero::station::exportPassage (source, selection, imported, error))
     {
         status.setText ("Import refused: " + juce::String (error),
                         juce::dontSendNotification);
@@ -532,6 +694,7 @@ void Station3DPanel::importPassage()
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
     baseModel = std::move (imported);
+    rememberPrimalModel();
     model = baseModel;
     hasModel = true;
     previewActive = false;
@@ -561,6 +724,31 @@ void Station3DPanel::resetFilters()
     zoneMinZField.clearValue();
     zoneMaxZField.clearValue();
     suppressCallbacks = false;
+}
+
+void Station3DPanel::rememberPrimalModel()
+{
+    primalModel = baseModel;
+    priorModel.reset();
+    undoModelButton.setEnabled (false);
+    retrievePrimalButton.setEnabled (! primalModel.points.empty());
+    pointColourButton.setEnabled (! primalModel.points.empty());
+    removePointsButton.setEnabled (! primalModel.points.empty());
+    lastRotationAxis.reset();
+    lastRotationAngle = 90.0;
+    view.setRotationGuide (std::nullopt);
+}
+
+void Station3DPanel::retrievePrimalModel()
+{
+    if (primalModel.points.empty())
+        return;
+    if (commitGeometry (primalModel, "Retrieved primal model", true))
+    {
+        lastRotationAxis.reset();
+        lastRotationAngle = 90.0;
+        view.setRotationGuide (std::nullopt);
+    }
 }
 
 bool Station3DPanel::buildFilter (guerrero::station::StationFilter& filter,
@@ -625,16 +813,35 @@ bool Station3DPanel::refreshModelFromTransform (std::string& error)
         error = "Import or load a station model first.";
         return false;
     }
-    const auto transform = guerrero::station::workspaceTransform (scaleField.getValue(),
+    return showFilteredModel (transformedModel(), error);
+}
+
+guerrero::station::StationModel Station3DPanel::transformedModel() const
+{
+    auto candidate = baseModel;
+    guerrero::station::transformModel (candidate, modelTransform());
+    return candidate;
+}
+
+guerrero::geometry::Transform3D Station3DPanel::modelTransform() const
+{
+    return guerrero::station::workspaceTransform (scaleField.getValue(),
         {rotXField.getValue(), rotYField.getValue(), rotZField.getValue()},
         {moveXField.getValue(), moveYField.getValue(), moveZField.getValue()});
+}
 
-    guerrero::station::StationModel candidate = baseModel;
-    guerrero::station::transformModel (candidate, transform);
+bool Station3DPanel::showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error)
+{
 
     guerrero::station::StationFilter filter;
     if (! buildFilter (filter, error))
         return false;
+    return showFilteredModel (candidate, filter, error);
+}
+
+bool Station3DPanel::showFilteredModel (const guerrero::station::StationModel& candidate,
+                                       const guerrero::station::StationFilter& filter, std::string& error)
+{
     guerrero::station::StationModel filtered;
     if (! guerrero::station::filterModel (candidate, filter, filtered, error))
         return false;
@@ -645,6 +852,129 @@ bool Station3DPanel::refreshModelFromTransform (std::string& error)
     view.setModel (&model);
     updateInfo();
     return true;
+}
+
+void Station3DPanel::choosePointColour()
+{
+    if (! hasModel)
+        return;
+    auto* window = new juce::AlertWindow ("Point colour",
+        "Set a material ID from 1 to 255 for the points matching the current filters.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("material", "1", "Material ID");
+    window->addButton ("Change colour", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Remove colour", 2);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<Station3DPanel> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window)] (int choice)
+        {
+            if (choice == 0 || safe == nullptr || dialog == nullptr)
+                return;
+            double id = 0;
+            if (choice == 1 && (! readCoordinates (dialog->getTextEditorContents ("material"), &id, 1)
+                || id < 1 || id > 255 || std::floor (id) != id))
+            {
+                safe->status.setText ("Enter a whole material ID from 1 to 255.", juce::dontSendNotification);
+                return;
+            }
+            safe->changePointColour (static_cast<guerrero::MaterialId> (id));
+        }), true);
+}
+
+bool Station3DPanel::changePointColour (guerrero::MaterialId material)
+{
+    if (! hasModel || material > 255)
+        return false;
+    auto candidate = transformedModel();
+    guerrero::station::StationFilter filter;
+    std::vector<std::size_t> indices;
+    std::string error;
+    if (! findFilteredPoints (candidate, filter, indices, error))
+    {
+        status.setText ("Colour edit refused: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+
+    for (const auto index : indices)
+        candidate.points[index].materialId = material;
+    auto updatedFilter = filter;
+    updatedFilter.materials.clear();
+    updatedFilter.colour.reset();
+    if (! showFilteredModel (candidate, updatedFilter, error))
+    {
+        status.setText ("Colour edit refused: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+    rememberModelEdit (filter);
+    for (const auto index : indices)
+        baseModel.points[index].materialId = material;
+    filterMaterialsField.setItems ({});
+    colourField.clearValue();
+    colourModeChoice.setSelectedId (2, false);
+    applyColourModeChoice();
+    requestPreview();
+    return true;
+}
+
+bool Station3DPanel::findFilteredPoints (const guerrero::station::StationModel& candidate,
+                                        guerrero::station::StationFilter& filter,
+                                        std::vector<std::size_t>& indices, std::string& error)
+{
+    guerrero::station::StationModel selected;
+    return buildFilter (filter, error) && guerrero::station::filterModel (candidate, filter, selected, error, &indices);
+}
+
+void Station3DPanel::removeFilteredPoints()
+{
+    if (! hasModel)
+        return;
+    auto candidate = transformedModel();
+    guerrero::station::StationFilter filter;
+    std::vector<std::size_t> indices;
+    std::string error;
+    if (! findFilteredPoints (candidate, filter, indices, error))
+    {
+        status.setText ("Point removal refused: " + juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    if (indices.size() == candidate.points.size())
+    {
+        status.setText ("The filter matches every point. Narrow it to leave part of the model.",
+                        juce::dontSendNotification);
+        return;
+    }
+
+    // filterModel returns source indices in order. Compact each geometry in that order.
+    const auto remove = [&indices] (auto& points)
+    {
+        auto marked = indices.begin();
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < points.size(); ++i)
+        {
+            if (marked != indices.end() && *marked == i)
+            {
+                ++marked;
+                continue;
+            }
+            if (kept != i)
+                points[kept] = std::move (points[i]);
+            ++kept;
+        }
+        points.resize (kept);
+    };
+
+    remove (candidate.points);
+    if (! showFilteredModel (candidate, {}, error))
+    {
+        status.setText ("Point removal refused: " + juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    rememberModelEdit (filter);
+    remove (baseModel.points);
+    resetFilters();
+    updateInfo();
+    requestPreview();
 }
 
 void Station3DPanel::onFilterChanged()
@@ -684,6 +1014,8 @@ void Station3DPanel::applyColourModeChoice()
     {
         case 2: mode = Station3DView::ColourMode::Material; break;
         case 3: mode = Station3DView::ColourMode::Dynamics; break;
+        case 4: mode = Station3DView::ColourMode::SignedZ; break;
+        case 5: mode = Station3DView::ColourMode::UnitZ; break;
         default: break;
     }
     view.setColourMode (mode);
@@ -733,18 +1065,9 @@ void Station3DPanel::centre()
 {
     if (! hasModel)
         return;
-    guerrero::station::centreModel (baseModel);
-    resetTransform();
-    std::string error;
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::centreModel (candidate);
+    commitGeometry (std::move (candidate), "Centre model");
 }
 
 namespace {
@@ -761,44 +1084,224 @@ juce::String extraStatus (const juce::String& what,
 
 } // anonymous namespace
 
+void Station3DPanel::chooseRotationAxis()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import or load a station model first.", juce::dontSendNotification);
+        return;
+    }
+
+    const auto ranges = guerrero::station::rangesOf (model);
+    const Station3DView::RotationAxis defaultAxis {
+        {ranges.minX * 0.5 + ranges.maxX * 0.5, ranges.minY * 0.5 + ranges.maxY * 0.5,
+         ranges.minZ * 0.5 + ranges.maxZ * 0.5}, {0, 0, 1}};
+    const auto [pivot, direction] = lastRotationAxis.value_or (defaultAxis);
+    const auto format = [] (const auto& point)
+    {
+        return juce::String (point.x, 12) + " " + juce::String (point.y, 12) + " " + juce::String (point.z, 12);
+    };
+    auto* window = new juce::AlertWindow ("Rotate about axis",
+        "The first point uses the initial angle. Each following point adds one more angle and XYZ step in model order. Translation follows rotation.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("pivot", format (pivot), "Pivot X Y Z");
+    window->addTextEditor ("direction", format (direction), "Direction X Y Z");
+    window->addTextEditor ("angle", juce::String (lastRotationAngle, 8), "Initial angle (deg)");
+    window->addTextEditor ("angleStep", "0", "Degrees per point");
+    window->addTextEditor ("shiftStep", "0 0 0", "X Y Z per point");
+    window->addButton ("Rotate", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Show guide", 2);
+    window->addButton ("Hide guide", 3);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<Station3DPanel> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window)] (int choice)
+        {
+            if (choice == 0 || safe == nullptr || dialog == nullptr || ! safe->hasModel)
+                return;
+            if (choice == 3)
+            {
+                safe->view.setRotationGuide (std::nullopt);
+                return;
+            }
+            double anchor[3], vector[3], angle = 0.0, step = 0.0, shift[3] {};
+            if (! readCoordinates (dialog->getTextEditorContents ("pivot"), anchor, 3)
+                || ! readCoordinates (dialog->getTextEditorContents ("direction"), vector, 3)
+                || (choice == 1 && (! readCoordinates (dialog->getTextEditorContents ("angle"), &angle, 1)
+                    || ! readCoordinates (dialog->getTextEditorContents ("angleStep"), &step, 1)
+                    || ! readCoordinates (dialog->getTextEditorContents ("shiftStep"), shift, 3))))
+            {
+                safe->status.setText ("Enter finite coordinates, angles and per-point steps.", juce::dontSendNotification);
+                return;
+            }
+            const auto length = std::hypot (vector[0], vector[1], vector[2]);
+            if (! std::isfinite (length) || length == 0.0)
+            {
+                safe->status.setText ("The axis needs a nonzero direction.", juce::dontSendNotification);
+                return;
+            }
+            const guerrero::geometry::Point3 point {anchor[0], anchor[1], anchor[2]};
+            const guerrero::geometry::Point3 unit {vector[0] / length, vector[1] / length, vector[2] / length};
+            if (choice == 1)
+                safe->rotateAboutAxis (point, unit, angle, step, {shift[0], shift[1], shift[2]});
+            else if (choice == 2)
+            {
+                safe->lastRotationAxis = Station3DView::RotationAxis {point, unit};
+                safe->view.setRotationGuide (safe->lastRotationAxis);
+            }
+        }), true);
+}
+
+bool Station3DPanel::rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 axis,
+                                     double degrees, double step, guerrero::geometry::Point3 shift)
+{
+    if (! hasModel)
+        return false;
+    auto candidate = transformedModel();
+    const auto initial = std::remainder (degrees, 360.0);
+    const auto increment = std::remainder (step, 360.0);
+    auto cosine = std::cos (juce::degreesToRadians (initial));
+    auto sine = std::sin (juce::degreesToRadians (initial));
+    for (size_t i = 0; i < candidate.points.size(); ++i)
+    {
+        auto& point = candidate.points[i];
+        const auto index = static_cast<double> (i);
+        if (increment != 0.0 && i != 0)
+        {
+            const auto radians = juce::degreesToRadians (std::remainder (initial + index * increment, 360.0));
+            cosine = std::cos (radians);
+            sine = std::sin (radians);
+        }
+        const auto x = point.position.x - pivot.x;
+        const auto y = point.position.y - pivot.y;
+        const auto z = point.position.z - pivot.z;
+        const auto along = (axis.x * x + axis.y * y + axis.z * z) * (1.0 - cosine);
+        // Rodrigues' formula adds the parallel component and the cross product.
+        point.position = {
+            pivot.x + x * cosine + (axis.y * z - axis.z * y) * sine + axis.x * along + index * shift.x,
+            pivot.y + y * cosine + (axis.z * x - axis.x * z) * sine + axis.y * along + index * shift.y,
+            pivot.z + z * cosine + (axis.x * y - axis.y * x) * sine + axis.z * along + index * shift.z};
+    }
+    if (! commitGeometry (std::move (candidate), "Axis rotation"))
+        return false;
+    lastRotationAngle = initial;
+    lastRotationAxis = Station3DView::RotationAxis {pivot, axis};
+    view.setRotationGuide (lastRotationAxis);
+    return true;
+}
+
+void Station3DPanel::invertDynamics()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import or load a station model first.", juce::dontSendNotification);
+        return;
+    }
+
+    auto candidate = transformedModel();
+    const auto ranges = guerrero::station::rangesOf (candidate);
+    const auto middle = ranges.minZ * 0.5 + ranges.maxZ * 0.5;
+    for (auto& point : candidate.points)
+        point.position.z = middle + (middle - point.position.z);
+    commitGeometry (std::move (candidate), "Invert dynamics");
+}
+
+void Station3DPanel::chooseAxisScale()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import or load a station model first.", juce::dontSendNotification);
+        return;
+    }
+
+    auto* window = new juce::AlertWindow ("Scale X/Y/Z",
+        "Enter three positive factors. Values below 1 contract an axis. Values above 1 expand it.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("factors", "1 1 1", "Factors X Y Z");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<Station3DPanel> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window)] (int choice)
+        {
+            if (choice != 1 || safe == nullptr || dialog == nullptr || ! safe->hasModel)
+                return;
+            double values[3];
+            if (! readCoordinates (dialog->getTextEditorContents ("factors"), values, 3))
+            {
+                safe->status.setText ("Enter three positive scale factors.", juce::dontSendNotification);
+                return;
+            }
+            safe->scaleAxes ({values[0], values[1], values[2]});
+        }), true);
+}
+
+bool Station3DPanel::scaleAxes (guerrero::geometry::Point3 factors)
+{
+    if (! hasModel)
+        return false;
+    if (! (factors.x > 0.0 && factors.y > 0.0 && factors.z > 0.0)
+        || ! (std::isfinite (factors.x) && std::isfinite (factors.y) && std::isfinite (factors.z)))
+    {
+        status.setText ("Enter three positive scale factors.", juce::dontSendNotification);
+        return false;
+    }
+    auto candidate = transformedModel();
+    for (auto& point : candidate.points)
+    {
+        point.position.x *= factors.x;
+        point.position.y *= factors.y;
+        point.position.z *= factors.z;
+    }
+    return commitGeometry (std::move (candidate), "Scale X/Y/Z");
+}
+
+bool Station3DPanel::commitGeometry (guerrero::station::StationModel candidate, const juce::String& label, bool clearFilters)
+{
+    if (std::any_of (candidate.points.begin(), candidate.points.end(), [] (const auto& point)
+        {
+            const auto& p = point.position;
+            return ! std::isfinite (p.x) || ! std::isfinite (p.y) || ! std::isfinite (p.z);
+        }))
+    {
+        status.setText (label + " would produce an unrepresentable coordinate.", juce::dontSendNotification);
+        return false;
+    }
+    std::string error;
+    guerrero::station::StationFilter filter;
+    const bool validFilter = buildFilter (filter, error);
+    if ((! validFilter && ! clearFilters) || ! showFilteredModel (candidate,
+            clearFilters ? guerrero::station::StationFilter {} : filter, error))
+    {
+        status.setText (label + " refused: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+    rememberModelEdit (validFilter ? filter : guerrero::station::StationFilter {});
+    baseModel = std::move (candidate);
+    resetTransform();
+    if (clearFilters)
+        resetFilters();
+    status.setText (extraStatus (label, model), juce::dontSendNotification);
+    requestPreview();
+    return true;
+}
+
 void Station3DPanel::applyGolden()
 {
     if (! hasModel)
         return;
-    guerrero::station::applyGoldenNumber (baseModel);
-    resetTransform();
-    std::string error;
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    status.setText (extraStatus ("Golden number", model),
-                    juce::dontSendNotification);
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::applyGoldenNumber (candidate);
+    commitGeometry (std::move (candidate), "Golden number");
 }
 
 void Station3DPanel::applyPlastic()
 {
     if (! hasModel)
         return;
-    guerrero::station::applyPlasticNumber (baseModel);
-    resetTransform();
-    std::string error;
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    status.setText (extraStatus ("Plastic number", model),
-                    juce::dontSendNotification);
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::applyPlasticNumber (candidate);
+    commitGeometry (std::move (candidate), "Plastic number");
 }
 
 void Station3DPanel::applyToroidal()
@@ -827,19 +1330,9 @@ void Station3DPanel::applyToroidal()
     frame.empty = false;
     frame.min = { minBeat, minPitch, 0.0 };
     frame.max = { maxBeat, maxPitch, 1.0 };
-    guerrero::station::toroidalCompress (baseModel, frame);
-    resetTransform();
-    if (! refreshModelFromTransform (error))
-    {
-        previewScheduler.cancel();
-        if (! error.empty())
-            status.setText ("Preview refused: " + juce::String (error),
-                            juce::dontSendNotification);
-        return;
-    }
-    status.setText (extraStatus ("Toroidal compress", model),
-                    juce::dontSendNotification);
-    requestPreview();
+    auto candidate = baseModel;
+    guerrero::station::toroidalCompress (candidate, frame);
+    commitGeometry (std::move (candidate), "Toroidal compress");
 }
 
 void Station3DPanel::applyPerspectiveExtra()
@@ -853,12 +1346,23 @@ void Station3DPanel::applyPerspectiveExtra()
         return;
     }
     const double amount = juce::jlimit (0.0, 1.0, perspectiveField.getValue());
-    guerrero::station::applyPerspective (baseModel, amount);
-    if (! applyTransform())
+    auto candidate = baseModel;
+    guerrero::station::applyPerspective (candidate, amount);
+    auto transformed = candidate;
+    guerrero::station::transformModel (transformed, modelTransform());
+    guerrero::station::StationFilter filter;
+    std::string error;
+    if (! buildFilter (filter, error) || ! showFilteredModel (transformed, filter, error))
+    {
+        status.setText ("Perspective refused: " + juce::String (error), juce::dontSendNotification);
         return;
+    }
+    rememberModelEdit (filter);
+    baseModel = std::move (candidate);
     status.setText (extraStatus ("Perspective " + juce::String (amount, 2),
                                  model),
                     juce::dontSendNotification);
+    requestPreview();
 }
 
 void Station3DPanel::resetTransform()
@@ -872,12 +1376,12 @@ void Station3DPanel::resetTransform()
     moveYField.setValue (0.0);
     moveZField.setValue (0.0);
     suppressCallbacks = false;
-    model = baseModel;
 }
 
 void Station3DPanel::updateInfo()
 {
     keepWorkspaceButton.setEnabled (hasModel && composition != nullptr && onWorkspaceChange != nullptr);
+    modelInformationButton.setEnabled (hasModel);
     if (! hasModel)
     {
         info.setText ("No station model.", juce::dontSendNotification);
@@ -900,10 +1404,65 @@ void Station3DPanel::updateInfo()
                   juce::dontSendNotification);
 }
 
+void Station3DPanel::showModelInformation()
+{
+    if (! hasModel)
+        return;
+
+    const auto ranges = guerrero::station::rangesOf (model);
+    std::set<guerrero::MaterialId> materials;
+    for (const auto& point : model.points)
+        materials.insert (point.materialId);
+
+    juce::String report;
+    report << "Points: " << (int) model.points.size() << " of " << (int) baseModel.points.size()
+           << "\nVoices: " << (int) ranges.voices << "\nMaterials: " << (int) materials.size();
+    const auto appendRange = [&report] (const char* axis, double minimum, double maximum)
+    {
+        report << "\n" << axis << ": " << juce::String (minimum, 3) << " to " << juce::String (maximum, 3)
+               << "  (span " << juce::String (maximum - minimum, 3) << ")";
+    };
+    if (! ranges.empty)
+    {
+        report << "\n";
+        appendRange ("X", ranges.minX, ranges.maxX);
+        appendRange ("Y", ranges.minY, ranges.maxY);
+        appendRange ("Z", ranges.minZ, ranges.maxZ);
+    }
+
+    const auto projection = guerrero::station::projectBack (model, projectionOptions());
+    report << "\n\nScore projection";
+    if (projection.success)
+    {
+        const auto polyphony = guerrero::station::polyphonyOf (projection.events, guerrero::station::PolyphonyUnit::Pitches);
+        report << "\nEvents: " << (int) projection.events.size()
+               << "\nDropped points: " << (int) projection.dropped
+               << "\nPeak simultaneous pitches: " << (int) polyphony.peakPolyphony;
+    }
+    else
+    {
+        report << "\n" << juce::String (projection.error);
+    }
+
+    auto content = std::make_unique<juce::TextEditor>();
+    content->setMultiLine (true);
+    content->setReadOnly (true);
+    content->setText (report, false);
+    content->setSize (400, 246);
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (content.release());
+    options.dialogTitle = "Station information";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.launchAsync();
+}
+
 bool Station3DPanel::commitProjectionFields (std::string& error)
 {
     compositionlab::ui::LabNumberField* fields[] = {
-        &beatMinField, &beatMaxField, &pitchMinField, &pitchMaxField};
+        &beatMinField, &beatMaxField, &pitchMinField, &pitchMaxField, &onsetGridField};
     for (auto* field : fields)
     {
         if (! field->commit())
@@ -911,6 +1470,11 @@ bool Station3DPanel::commitProjectionFields (std::string& error)
             error = field->getValidationError().toStdString();
             return false;
         }
+    }
+    if (projectPerspectiveToggle.getToggleState() && ! perspectiveField.commit())
+    {
+        error = perspectiveField.getValidationError().toStdString();
+        return false;
     }
     return true;
 }
@@ -925,6 +1489,12 @@ Station3DPanel::projectionOptions() const
     options.maxPitch = (int) std::llround (pitchMaxField.getValue());
     options.compressOutOfRange = compressToggle.getToggleState();
     options.scaleDurations = scaleDurationsToggle.getToggleState();
+    options.joinCoincidentPitches = joinChordsToggle.getToggleState();
+    options.onsetGridTicks = static_cast<std::uint32_t> (std::llround (onsetGridField.getValue()));
+    options.perspective = projectPerspectiveToggle.getToggleState() ? perspectiveField.getValue() : 0.0;
+    options.oneTickDurations = oneTickDurationsToggle.getToggleState();
+    options.pitchReading = static_cast<guerrero::station::PitchReading> (pitchReadingChoice.getSelectedId() - 1);
+    options.preserveTime = preserveTimeToggle.getToggleState();
     return options;
 }
 
@@ -1061,14 +1631,40 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     beatMaxField.setValue (p.maxBeat);
     pitchMinField.setValue (p.minPitch);
     pitchMaxField.setValue (p.maxPitch);
+    onsetGridField.setValue (p.onsetGridTicks);
     compressToggle.setToggleState (p.compressOutOfRange, juce::dontSendNotification);
+    preserveTimeToggle.setToggleState (p.preserveTime, juce::dontSendNotification);
     scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
+    joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
+    projectPerspectiveToggle.setToggleState (p.perspective > 0.0, juce::dontSendNotification);
+    oneTickDurationsToggle.setToggleState (p.oneTickDurations, juce::dontSendNotification);
+    pitchReadingChoice.setSelectedId (static_cast<int> (p.pitchReading) + 1, false);
+    updateProjectionControls();
+    if (p.perspective > 0.0)
+    {
+        perspectiveField.setValue (p.perspective);
+        if (perspectiveViewToggle.getToggleState())
+            view.setPerspective (perspectiveField.getValue());
+    }
+}
+
+void Station3DPanel::updateProjectionControls()
+{
+    const bool spatial = pitchReadingChoice.getSelectedId() == 1;
+    const bool compress = compressToggle.getToggleState();
+    preserveTimeToggle.setEnabled (spatial && compress);
+    oneTickDurationsToggle.setEnabled (spatial);
+    scaleDurationsToggle.setEnabled (spatial && ! oneTickDurationsToggle.getToggleState()
+                                    && (! compress || ! preserveTimeToggle.getToggleState()));
+    joinChordsToggle.setEnabled (spatial);
 }
 
 void Station3DPanel::restoreWorkspace()
 {
     hasModel = savedWorkspace != nullptr;
     baseModel = hasModel ? savedWorkspace->source : guerrero::station::StationModel {};
+    model = baseModel;
+    rememberPrimalModel();
     resetFilters();
     resetTransform();
     setProjection (hasModel ? savedWorkspace->projection : guerrero::station::ProjectionOptions {});
@@ -1079,7 +1675,21 @@ void Station3DPanel::restoreWorkspace()
         return;
     }
 
-    const auto& workspace = *savedWorkspace;
+    restoreModelControls (*savedWorkspace);
+    std::string error;
+    if (refreshModelFromTransform (error))
+        status.setText ("Restored the Station model from the score.", juce::dontSendNotification);
+    else
+    {
+        view.setModel (&model);
+        updateInfo();
+        status.setText ("Station view could not restore the filter: " + juce::String (error), juce::dontSendNotification);
+    }
+}
+
+void Station3DPanel::restoreModelControls (const guerrero::station::Workspace& workspace)
+{
+    resetFilters();
     rotXField.setValue (workspace.rotationDegrees.x);
     rotYField.setValue (workspace.rotationDegrees.y);
     rotZField.setValue (workspace.rotationDegrees.z);
@@ -1105,15 +1715,6 @@ void Station3DPanel::restoreWorkspace()
         if (bound.second)
             bound.first->setValue (*bound.second);
 
-    std::string error;
-    if (refreshModelFromTransform (error))
-        status.setText ("Restored the Station model from the score.", juce::dontSendNotification);
-    else
-    {
-        view.setModel (&model);
-        updateInfo();
-        status.setText ("Station view could not restore the filter: " + juce::String (error), juce::dontSendNotification);
-    }
 }
 
 void Station3DPanel::sendToDocument()
@@ -1170,11 +1771,19 @@ void Station3DPanel::sendToDocument()
         nextId = std::max (nextId, event.id + 1);
 
     const int sent = (int) result.events.size();
-    for (auto event : result.events)
-    {
+    for (auto& event : result.events)
         event.id = nextId++;
-        composition->events.push_back (std::move (event));
+    if (prepareScoreTiming)
+    {
+        const auto timingError = prepareScoreTiming (result.events);
+        if (timingError.isNotEmpty())
+        {
+            status.setText ("Send refused: " + timingError, juce::dontSendNotification);
+            return;
+        }
     }
+    for (auto& event : result.events)
+        composition->events.push_back (std::move (event));
 
     previewResult = {};
     previewActive = false;
@@ -1199,6 +1808,45 @@ void Station3DPanel::cancelPreview()
     polyphonyReport = {};
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
+}
+
+void Station3DPanel::rememberModelEdit (const guerrero::station::StationFilter& filter)
+{
+    priorModel.emplace();
+    priorModel->source = baseModel;
+    priorModel->filter = filter;
+    priorModel->rotationDegrees = {rotXField.getValue(), rotYField.getValue(), rotZField.getValue()};
+    priorModel->translation = {moveXField.getValue(), moveYField.getValue(), moveZField.getValue()};
+    priorModel->scale = scaleField.getValue();
+    undoModelButton.setEnabled (true);
+}
+
+void Station3DPanel::undoModelEdit()
+{
+    if (! priorModel)
+        return;
+    auto candidate = priorModel->source;
+    const auto& previous = *priorModel;
+    guerrero::station::transformModel (candidate, guerrero::station::workspaceTransform (
+        previous.scale, previous.rotationDegrees, previous.translation));
+    std::string error;
+    // A prior filter may have matched nothing before the edit that repaired the view.
+    if (! showFilteredModel (candidate, previous.filter, error))
+    {
+        if (! showFilteredModel (candidate, {}, error))
+        {
+            status.setText ("Model undo refused: " + juce::String (error), juce::dontSendNotification);
+            return;
+        }
+        priorModel->filter = {};
+    }
+    restoreModelControls (previous);
+    baseModel = std::move (priorModel->source);
+    priorModel.reset();
+    undoModelButton.setEnabled (false);
+    view.setRotationGuide (std::nullopt);
+    updateInfo();
+    requestPreview();
 }
 
 void Station3DPanel::undo()
@@ -1239,6 +1887,7 @@ void Station3DPanel::loadFile (bool collOnly)
             const bool hadPreview = previewActive;
             previewScheduler.cancel();
             baseModel = std::move (loaded);
+            rememberPrimalModel();
             model = baseModel;
             hasModel = true;
             previewActive = false;
@@ -1370,6 +2019,7 @@ void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::P
     if (pointMaterials.size() == baseModel.points.size())
         for (size_t i = 0; i < pointMaterials.size(); ++i)
             baseModel.points[i].materialId = pointMaterials[i];
+    rememberPrimalModel();
     model = baseModel;
     hasModel = true;
     previewActive = false;
@@ -1445,9 +2095,11 @@ bool Station3DPanel::setNumberForTest (const juce::String& key, double value,
 {
     compositionlab::ui::LabNumberField* field = nullptr;
     if (key == "rotX") field = &rotXField;
+    else if (key == "rotationStep") field = &rotationStepField;
     else if (key == "rotY") field = &rotYField;
     else if (key == "rotZ") field = &rotZField;
     else if (key == "scale") field = &scaleField;
+    else if (key == "moveStep") field = &moveStepField;
     else if (key == "moveX") field = &moveXField;
     else if (key == "moveY") field = &moveYField;
     else if (key == "moveZ") field = &moveZField;
@@ -1455,6 +2107,7 @@ bool Station3DPanel::setNumberForTest (const juce::String& key, double value,
     else if (key == "beatMax") field = &beatMaxField;
     else if (key == "pitchMin") field = &pitchMinField;
     else if (key == "pitchMax") field = &pitchMaxField;
+    else if (key == "onsetGridTicks") field = &onsetGridField;
     else if (key == "perspective") field = &perspectiveField;
     else if (key == "fromBeat") field = &fromField;
     else if (key == "toBeat") field = &toField;
@@ -1471,9 +2124,14 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
 {
     juce::ToggleButton* toggle = nullptr;
     if (key == "compress") toggle = &compressToggle;
+    else if (key == "preserveTime") toggle = &preserveTimeToggle;
     else if (key == "scaleDurations") toggle = &scaleDurationsToggle;
+    else if (key == "joinCoincidentPitches") toggle = &joinChordsToggle;
     else if (key == "axes") toggle = &axesToggle;
     else if (key == "grid") toggle = &gridToggle;
+    else if (key == "perspectiveView") toggle = &perspectiveViewToggle;
+    else if (key == "perspectiveTransfer") toggle = &projectPerspectiveToggle;
+    else if (key == "oneTickDurations") toggle = &oneTickDurationsToggle;
     if (toggle == nullptr)
         return false;
     toggle->setToggleState (value, juce::dontSendNotification);
@@ -1550,6 +2208,7 @@ bool Station3DPanel::setViewChoiceForTest (const juce::String& key,
     if (key == "axis" || key == "axisView") field = &axisViewChoice;
     else if (key == "colourMode" || key == "colour") field = &colourModeChoice;
     else if (key == "tracer") field = &tracerChoice;
+    else if (key == "pitchReading") field = &pitchReadingChoice;
     if (field == nullptr)
         return false;
     const auto& combo = field->getComboBox();
@@ -1567,8 +2226,10 @@ bool Station3DPanel::setViewChoiceForTest (const juce::String& key,
         applyAxisViewChoice();
     else if (field == &colourModeChoice)
         applyColourModeChoice();
-    else
+    else if (field == &tracerChoice)
         applyTracerChoice();
+    else
+        pitchReadingChoice.onChange();
     return true;
 }
 
@@ -1625,13 +2286,19 @@ double Station3DPanel::getNumberForTest (const juce::String& key) const
 void Station3DPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
-    title.setBounds (area.removeFromTop (20));
+    auto heading = area.removeFromTop (24);
+    modelInformationButton.setBounds (heading.removeFromRight (110).reduced (0, 1));
+    title.setBounds (heading);
     view.setBounds (area.removeFromTop (200));
     area.removeFromTop (2);
     info.setBounds (area.removeFromTop (30));
+    pointReadout.setBounds (area.removeFromTop (28));
     area.removeFromTop (4);
 
-    selectionTitle.setBounds (area.removeFromTop (16));
+    auto selectionHeading = area.removeFromTop (24);
+    importSelectionButton.setBounds (selectionHeading.removeFromRight (152).reduced (0, 1));
+    selectionTitle.setBounds (selectionHeading);
+    drawModelButton.setBounds (area.removeFromTop (24).removeFromLeft (122).reduced (0, 1));
     voicesField.setBounds (area.removeFromTop (84));
     area.removeFromTop (2);
     materialsField.setBounds (area.removeFromTop (84));
@@ -1653,7 +2320,9 @@ void Station3DPanel::resized()
     };
 
     area.removeFromTop (4);
-    filterTitle.setBounds (area.removeFromTop (16));
+    auto filterHeading = area.removeFromTop (24);
+    removePointsButton.setBounds (filterHeading.removeFromRight (150).reduced (0, 1));
+    filterTitle.setBounds (filterHeading);
     pairRow (filterVoicesField, filterMaterialsField, 76);
     colourField.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);
@@ -1670,16 +2339,20 @@ void Station3DPanel::resized()
     resetViewButton.setBounds (area.removeFromTop (24).removeFromLeft (130));
 
     area.removeFromTop (4);
-    transformTitle.setBounds (area.removeFromTop (16));
+    auto transformHeading = area.removeFromTop (24);
+    undoModelButton.setBounds (transformHeading.removeFromRight (122).reduced (0, 1));
+    transformTitle.setBounds (transformHeading);
     auto fieldRow = [&area] (compositionlab::ui::LabNumberField& field)
     {
         field.setBounds (area.removeFromTop (24));
         area.removeFromTop (2);
     };
+    fieldRow (rotationStepField);
     fieldRow (rotXField);
     fieldRow (rotYField);
     fieldRow (rotZField);
     fieldRow (scaleField);
+    fieldRow (moveStepField);
     fieldRow (moveXField);
     fieldRow (moveYField);
     moveZField.setBounds (area.removeFromTop (24));
@@ -1693,28 +2366,48 @@ void Station3DPanel::resized()
     extras.removeFromLeft (4);
     toroidalButton.setBounds (extras.removeFromLeft (72).reduced (0, 1));
     extras.removeFromLeft (4);
-    perspectiveButton.setBounds (extras.removeFromLeft (92).reduced (0, 1));
+    perspectiveButton.setBounds (extras.removeFromLeft (120).reduced (0, 1));
     area.removeFromTop (2);
-    perspectiveField.setBounds (area.removeFromTop (24));
+    auto axisRow = area.removeFromTop (24);
+    rotationAxisButton.setBounds (axisRow.removeFromRight (142).reduced (2, 1));
+    perspectiveField.setBounds (axisRow);
+    area.removeFromTop (2);
+    auto extraActions = area.removeFromTop (24);
+    invertDynamicsButton.setBounds (extraActions.removeFromLeft (122).reduced (0, 1));
+    extraActions.removeFromLeft (4);
+    scaleAxesButton.setBounds (extraActions.removeFromLeft (122).reduced (0, 1));
+    perspectiveViewToggle.setBounds (extraActions.reduced (4, 0));
 
     area.removeFromTop (4);
     projectionTitle.setBounds (area.removeFromTop (16));
     fieldRow (beatMinField);
     fieldRow (beatMaxField);
     fieldRow (pitchMinField);
-    pitchMaxField.setBounds (area.removeFromTop (24));
+    fieldRow (pitchMaxField);
+    onsetGridField.setBounds (area.removeFromTop (24));
+    area.removeFromTop (2);
+    pitchReadingChoice.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);
 
     auto toggles = area.removeFromTop (22);
     compressToggle.setBounds (toggles.removeFromLeft (150));
-    scaleDurationsToggle.setBounds (toggles.removeFromLeft (130));
+    preserveTimeToggle.setBounds (toggles.removeFromLeft (130));
     toggles = area.removeFromTop (22);
+    scaleDurationsToggle.setBounds (toggles.removeFromLeft (130));
+    oneTickDurationsToggle.setBounds (toggles.removeFromLeft (128));
+    toggles = area.removeFromTop (22);
+    joinChordsToggle.setBounds (toggles.removeFromLeft (164));
     axesToggle.setBounds (toggles.removeFromLeft (70));
     gridToggle.setBounds (toggles.removeFromLeft (70));
+    projectPerspectiveToggle.setBounds (area.removeFromTop (22).removeFromLeft (172));
 
     area.removeFromTop (4);
     status.setBounds (area.removeFromBottom (34));
     auto buttons = area.removeFromBottom (26);
+    retrievePrimalButton.setBounds (buttons.removeFromLeft (122).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    pointColourButton.setBounds (buttons.removeFromLeft (110).reduced (0, 1));
+    buttons = area.removeFromBottom (26);
     importButton.setBounds (buttons.removeFromLeft (85).reduced (0, 1));
     buttons.removeFromLeft (4);
     loadButton.setBounds (buttons.removeFromLeft (70).reduced (0, 1));
