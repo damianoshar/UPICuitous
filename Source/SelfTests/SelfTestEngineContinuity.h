@@ -11,6 +11,7 @@
 
 #include "SelfTestEngineShared.h"
 #include <JuceHeader.h>
+#include <algorithm>
 #include "../MainComponent.h"
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -313,6 +314,98 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                        "U13 noteOffArc gives back the voice of every pool it names",
                        juce::String (held) + " held, " + juce::String (stuck)
                            + " pool(s) kept their voice");
+            }
+        }
+
+        // U14: WP10 fills the pools to the piece format's page cap, which is 96 slots short of
+        // the pool's own capacity, so no row had ever driven the engine past the guard. What
+        // happens there is only documented ("an arc whose slot cannot be had renders as
+        // nothing"), and the transport stays inside the pool by resetting at its boundaries
+        // rather than by anything the engine enforces. One PM page, more distinct ids than the
+        // pool holds, no reset between them: the pool takes the first free slot, so the ids that
+        // lose are the last ones, and that order is what makes the comparison below exact.
+        {
+            auto waves = upic::defaultWaveforms();
+            auto envs = upic::defaultEnvelopes();
+            const std::vector<upic::SampleSlot> noSlots;
+            const int cap = SelfTestAccess::poolCapacity();
+            const int over = 104;                       // ids past what the pool can hold
+            const int blk = 512;
+            auto pmArc = [] (int id) {
+                upic::Arc a;
+                a.id = id; a.mode = 3; a.waveformId = 0; a.envelopeId = 0;
+                a.pmRatio = 1.5; a.pmIndex = 0.4; a.pmFeedback = 0.1; a.intensity = 0.2f;
+                a.points = { { 0.0, 220.0 }, { 10.0, 220.0 } };
+                return a;
+            };
+            auto widePage = [&pmArc] (int count, int firstId) {
+                upic::Page pg; pg.durationSec = 10.0;
+                for (int i = 0; i < count; ++i) pg.arcs.push_back (pmArc (firstId + i));
+                return pg;
+            };
+            // The guard is about loud pages, not full pools; leaving it on would drop arcs for a
+            // reason that has nothing to do with what these rows measure.
+            auto rawEngine = [] (UpicEngine& e) {
+                e.prepare (48000.0, 8192);
+                e.setOverloadGuardEnabled (false);
+            };
+
+            std::vector<float> past (blk, 0.0f), at (blk, 0.0f);
+            int occupancy = 0, allocations = -1;
+            {
+                UpicEngine e; rawEngine (e);
+                const upic::Page pg = widePage (cap + over, 1);
+                upic::allocCount = 0;
+                upic::allocCounting = true;
+                e.render (pg, 0.0, waves, envs, noSlots, past.data(), nullptr, blk, 0.8f);
+                upic::allocCounting = false;
+                allocations = upic::allocCount;
+                occupancy = SelfTestAccess::activeVoiceCount (e);
+            }
+            {
+                UpicEngine e; rawEngine (e);
+                const upic::Page pg = widePage (cap, 1);
+                e.render (pg, 0.0, waves, envs, noSlots, at.data(), nullptr, blk, 0.8f);
+            }
+            double diff = 0.0, peak = 0.0;
+            for (int i = 0; i < blk; ++i)
+            {
+                diff = juce::jmax (diff, (double) std::abs (past[(size_t) i] - at[(size_t) i]));
+                peak = juce::jmax (peak, (double) std::abs (past[(size_t) i]));
+            }
+
+            check (occupancy == cap,
+                   "U14 the pool stops at its capacity and the overflow arcs go unvoiced",
+                   juce::String (occupancy) + " voices for " + juce::String (cap + over)
+                       + " ids, capacity " + juce::String (cap));
+            // Equal to the page that only held the arcs the pool could voice - and audible, or
+            // the equality would be two silences agreeing with each other.
+            check (diff == 0.0 && peak > 0.001,
+                   "U14 an arc that cannot get a voice adds nothing to the page",
+                   "max diff " + juce::String (diff, 8) + ", peak " + juce::String (peak, 4));
+            check (allocations == 0,
+                   "U14 filling the pool past its prebuilt slots costs the thread no allocation",
+                   juce::String (allocations) + " allocation(s)");
+
+            // The boundary that protects the transport has to actually give the pool back: the
+            // ids that lost the first time must be able to sound after a reset, or capacity is a
+            // permanent verdict on the tail of every page rather than a per-run limit.
+            {
+                UpicEngine e; rawEngine (e);
+                std::vector<float> heard (blk, 0.0f);
+                const upic::Page wide = widePage (cap + over, 1);
+                e.render (wide, 0.0, waves, envs, noSlots, heard.data(), nullptr, blk, 0.8f);
+                e.reset();
+                const upic::Page starved = widePage (over, cap + 1);
+                std::fill (heard.begin(), heard.end(), 0.0f);
+                e.render (starved, 0.0, waves, envs, noSlots, heard.data(), nullptr, blk, 0.8f);
+                double p = 0.0;
+                for (int i = 0; i < blk; ++i)
+                    p = juce::jmax (p, (double) std::abs (heard[(size_t) i]));
+                check (p > 0.001 && SelfTestAccess::activeVoiceCount (e) == over,
+                       "U14 a page join hands the starved arcs their turn",
+                       "peak " + juce::String (p, 4) + ", "
+                           + juce::String (SelfTestAccess::activeVoiceCount (e)) + " voiced");
             }
         }
     }

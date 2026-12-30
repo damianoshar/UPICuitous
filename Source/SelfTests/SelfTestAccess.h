@@ -1212,13 +1212,15 @@ struct SelfTestAccess
         return engine.guardGainOf (id);
     }
 
+    static int poolCapacity() { return UpicEngine::kPoolCapacity; }
+
     static int activeVoiceCount (const UpicEngine& engine)
     {
         // The oscillator phase slots are not counted: the phase is
         // free-running state that survives a reset on purpose (v1.15), so a
-        // stopped piece still has one. The sounding pools - sample, PM and
-        // live - are the ones a stuck voice would live in, and reset() empties
-        // them.
+        // stopped piece still has one. The sounding pools - sample, phase
+        // modulation, the additive bank and live - are the ones a stuck voice
+        // would live in, and reset() empties them.
         int count = 0;
         for (const auto& s : engine.sampleVoices) if (s.id >= 0) ++count;
         for (const auto& s : engine.pmVoices)     if (s.id >= 0) ++count;
