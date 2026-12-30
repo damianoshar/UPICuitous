@@ -111,6 +111,7 @@ public:
         return rotateAboutAxis (pivot, unit, degrees);
     }
     bool scaleAxesForTest (guerrero::geometry::Point3 factors) { return scaleAxes (factors); }
+    bool changePointColourForTest (guerrero::MaterialId material) { return changePointColour (material); }
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
@@ -136,6 +137,10 @@ private:
     bool refreshModelFromTransform (std::string& error);
     guerrero::station::StationModel transformedModel() const;
     bool showFilteredModel (const guerrero::station::StationModel& candidate, std::string& error);
+    bool showFilteredModel (const guerrero::station::StationModel& candidate,
+                            const guerrero::station::StationFilter& filter, std::string& error);
+    void choosePointColour();
+    bool changePointColour (guerrero::MaterialId material);
     void chooseRotationAxis();
     bool rotateAboutAxis (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 direction, double degrees);
     void invertDynamics();
@@ -265,6 +270,7 @@ private:
     juce::TextButton centreButton {"Centre"};
     juce::TextButton resetButton {"Reset transform"};
     juce::TextButton retrievePrimalButton {"Retrieve primal"};
+    juce::TextButton pointColourButton {"Point colour..."};
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton copyForPasteButton {"Copy for paste"};

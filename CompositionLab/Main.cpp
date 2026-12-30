@@ -11729,6 +11729,41 @@ private:
                    && primal->source.points[1].voiceId == 2 && primal->source.points[1].materialId == 8,
                "the retrieved snapshot restores the last imported coordinates and point tags");
 
+        auto* pointColour = findLabButton (station, "Point colour...");
+        const bool colourControl = pointColour != nullptr && ! pointColour->getBounds().isEmpty()
+            && pointColour->isEnabled();
+        if (colourControl)
+            pointColour->onClick();
+        auto* colourDialog = dynamic_cast<juce::AlertWindow*> (juce::Component::getCurrentlyModalComponent());
+        check (colourControl && colourDialog != nullptr && colourDialog->getName() == "Point colour"
+                   && findLabButton (*colourDialog, "Remove colour") != nullptr,
+               "Station exposes material reassignment and removal");
+        if (colourDialog != nullptr)
+            colourDialog->exitModalState (0);
+
+        const auto beforeColour = document.identity();
+        check (station.setNumberForTest ("moveX", 1, false)
+                   && station.setOptionalNumberForTest ("colour", 7, false)
+                   && station.setOptionalNumberForTest ("zoneMinX", 1.5, false)
+                   && station.displayedPointCountForTest() == 1
+                   && ! station.changePointColourForTest (256)
+                   && station.changePointColourForTest (42)
+                   && station.displayedPointCountForTest() == 2 && document.identity() == beforeColour
+                   && station.keepWorkspaceForTest(),
+               "Station recolours filtered points and retains the transform");
+        const auto recoloured = document.composition().stationWorkspace;
+        check (recoloured && recoloured->source.points.size() == 2
+                   && recoloured->source.points[0].materialId == 42 && recoloured->source.points[1].materialId == 8
+                   && recoloured->source.points[0].position.x == 1 && recoloured->translation.x == 1
+                   && ! recoloured->filter.colour && recoloured->filter.zone.minX == 1.5,
+               "recolouring saves only matched materials and clears the previous colour filter");
+        check (station.setOptionalNumberForTest ("colour", 8, false)
+                   && station.changePointColourForTest (0) && station.keepWorkspaceForTest()
+                   && document.composition().stationWorkspace
+                   && document.composition().stationWorkspace->source.points[0].materialId == 42
+                   && document.composition().stationWorkspace->source.points[1].materialId == 0,
+               "removing colour assigns material zero to the matching point");
+
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
         return ok;

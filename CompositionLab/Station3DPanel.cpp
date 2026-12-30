@@ -400,6 +400,9 @@ Station3DPanel::Station3DPanel()
     retrievePrimalButton.setEnabled (false);
     retrievePrimalButton.setTooltip ("Restore the imported geometry and clear its transforms and filters");
     retrievePrimalButton.onClick = [this] { retrievePrimalModel(); };
+    pointColourButton.setEnabled (false);
+    pointColourButton.setTooltip ("Change or remove the material colour of points matching the current filters");
+    pointColourButton.onClick = [this] { choosePointColour(); };
     resetButton.onClick = [this]
     {
         if (! hasModel)
@@ -426,7 +429,7 @@ Station3DPanel::Station3DPanel()
     undoButton.onClick = [this] { undo(); };
     cancelButton.onClick = [this] { cancelPreview(); };
     for (auto* button : { &importButton, &importSelectionButton, &loadButton, &saveButton,
-                          &centreButton, &resetButton, &retrievePrimalButton, &previewButton,
+                          &centreButton, &resetButton, &retrievePrimalButton, &pointColourButton, &previewButton,
                           &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &cancelButton })
         addAndMakeVisible (*button);
 
@@ -614,6 +617,7 @@ void Station3DPanel::rememberPrimalModel()
 {
     primalModel = baseModel;
     retrievePrimalButton.setEnabled (! primalModel.points.empty());
+    pointColourButton.setEnabled (! primalModel.points.empty());
     lastRotationAxis.reset();
     lastRotationAngle = 90.0;
     view.setRotationGuide (std::nullopt);
@@ -714,6 +718,12 @@ bool Station3DPanel::showFilteredModel (const guerrero::station::StationModel& c
     guerrero::station::StationFilter filter;
     if (! buildFilter (filter, error))
         return false;
+    return showFilteredModel (candidate, filter, error);
+}
+
+bool Station3DPanel::showFilteredModel (const guerrero::station::StationModel& candidate,
+                                       const guerrero::station::StationFilter& filter, std::string& error)
+{
     guerrero::station::StationModel filtered;
     if (! guerrero::station::filterModel (candidate, filter, filtered, error))
         return false;
@@ -723,6 +733,69 @@ bool Station3DPanel::showFilteredModel (const guerrero::station::StationModel& c
     polyphonyReport = {};
     view.setModel (&model);
     updateInfo();
+    return true;
+}
+
+void Station3DPanel::choosePointColour()
+{
+    if (! hasModel)
+        return;
+    auto* window = new juce::AlertWindow ("Point colour",
+        "Set a material ID from 1 to 255 for the points matching the current filters.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("material", "1", "Material ID");
+    window->addButton ("Change colour", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Remove colour", 2);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<Station3DPanel> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window)] (int choice)
+        {
+            if (choice == 0 || safe == nullptr || dialog == nullptr)
+                return;
+            double id = 0;
+            if (choice == 1 && (! readCoordinates (dialog->getTextEditorContents ("material"), &id, 1)
+                || id < 1 || id > 255 || std::floor (id) != id))
+            {
+                safe->status.setText ("Enter a whole material ID from 1 to 255.", juce::dontSendNotification);
+                return;
+            }
+            safe->changePointColour (static_cast<guerrero::MaterialId> (id));
+        }), true);
+}
+
+bool Station3DPanel::changePointColour (guerrero::MaterialId material)
+{
+    if (! hasModel || material > 255)
+        return false;
+    auto candidate = transformedModel();
+    guerrero::station::StationFilter filter;
+    guerrero::station::StationModel selected;
+    std::vector<std::size_t> indices;
+    std::string error;
+    if (! buildFilter (filter, error)
+        || ! guerrero::station::filterModel (candidate, filter, selected, error, &indices))
+    {
+        status.setText ("Colour edit refused: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+
+    for (const auto index : indices)
+        candidate.points[index].materialId = material;
+    filter.materials.clear();
+    filter.colour.reset();
+    if (! showFilteredModel (candidate, filter, error))
+    {
+        status.setText ("Colour edit refused: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+    for (const auto index : indices)
+        baseModel.points[index].materialId = material;
+    filterMaterialsField.setItems ({});
+    colourField.clearValue();
+    colourModeChoice.setSelectedId (2, false);
+    applyColourModeChoice();
+    requestPreview();
     return true;
 }
 
@@ -2005,6 +2078,8 @@ void Station3DPanel::resized()
     status.setBounds (area.removeFromBottom (34));
     auto buttons = area.removeFromBottom (26);
     retrievePrimalButton.setBounds (buttons.removeFromLeft (122).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    pointColourButton.setBounds (buttons.removeFromLeft (110).reduced (0, 1));
     buttons = area.removeFromBottom (26);
     importButton.setBounds (buttons.removeFromLeft (85).reduced (0, 1));
     buttons.removeFromLeft (4);
