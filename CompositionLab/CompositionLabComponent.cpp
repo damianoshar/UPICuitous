@@ -1582,8 +1582,6 @@ void CompositionLabComponent::redrawScore (bool pitches)
 {
     staffBtn.setToggleState (false, juce::sendNotificationSync);
     pitchBtn.setToggleState (pitches, juce::sendNotificationSync);
-    if (! pitches)
-        setScoreColourMode ((int) compositionlab::ScoreColourMode::Instrument + 1);
 }
 
 void CompositionLabComponent::applyStationExtra (const juce::String& name)

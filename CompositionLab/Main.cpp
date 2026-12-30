@@ -7880,15 +7880,22 @@ public:
             const auto undoCount = document.undoCount();
             const auto ctrl = juce::ModifierKeys::ctrlModifier;
             lab->setScoreColourMode ((int) ScoreColourMode::Material + 1);
+            const auto pitchMaterial = coloured.eventColourForTest (events.front());
             const bool durationShortcut = coloured.keyPressed (juce::KeyPress ('R', ctrl, 0));
             const auto durationBounds = coloured.eventBounds (0);
             const auto redrawColour = coloured.eventColourForTest (events.front());
             const bool pitchShortcut = coloured.keyPressed (juce::KeyPress ('A', ctrl, 0));
-            const bool redrawOk = selected && durationShortcut && pitchShortcut
+            const bool materialRestored = coloured.eventColourForTest (events.front()) == pitchMaterial;
+            lab->setScoreColourMode ((int) ScoreColourMode::Instrument + 1);
+            const bool instrumentPreserved = coloured.keyPressed (juce::KeyPress ('R', ctrl, 0))
+                && coloured.eventColourForTest (events.front()) == instrumentColour (12)
+                && coloured.keyPressed (juce::KeyPress ('A', ctrl, 0))
+                && coloured.eventColourForTest (events.front()) == instrumentColour (12);
+            const bool redrawOk = selected && durationShortcut && pitchShortcut && materialRestored && instrumentPreserved
                 && durationBounds.getX() == pitchBounds.getX()
                 && durationBounds.getWidth() == pitchBounds.getWidth()
                 && durationBounds.getHeight() > pitchBounds.getHeight()
-                && redrawColour == instrumentColour (12)
+                && redrawColour == pitchMaterial && redrawColour != instrumentColour (12)
                 && coloured.eventBounds (0) == pitchBounds
                 && coloured.selectedEvents().size() == 1
                 && coloured.selectedEvents().front().id == events.front().id
