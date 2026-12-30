@@ -101,7 +101,10 @@ Station3DPanel::Station3DPanel()
         {
             const auto& p = point->position;
             text << "X " << juce::String (p.x, 3) << "   Y " << juce::String (p.y, 3)
-                 << "   Z " << juce::String (p.z, 3) << "\nVoice " << juce::String (point->voiceId)
+                 << "   Z " << juce::String (p.z, 3);
+            if (view.showsZBands())
+                text << "   Band " << view.zBandLevel (p.z);
+            text << "\nVoice " << juce::String (point->voiceId)
                  << "   Material " << juce::String (point->materialId);
             if (point->sourceId != 0)
                 text << "   Source " << juce::String (static_cast<juce::uint64> (point->sourceId));
@@ -236,8 +239,8 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (viewPitchField);
 
     colourModeChoice.setCaptionWidth (70);
-    colourModeChoice.setOptions ({ "Voice", "Material", "Dynamics" }, 1);
-    colourModeChoice.setTooltip ("Colour station points by voice, material or dynamics.");
+    colourModeChoice.setOptions ({ "Voice", "Material", "Dynamics", "Signed Z", "Z x 127" }, 1);
+    colourModeChoice.setTooltip ("Signed Z uses raw coordinates. Z x 127 scales normalized score levels before matching the signed palette.");
     colourModeChoice.onChange = [this] { applyColourModeChoice(); };
     addAndMakeVisible (colourModeChoice);
 
@@ -1011,6 +1014,8 @@ void Station3DPanel::applyColourModeChoice()
     {
         case 2: mode = Station3DView::ColourMode::Material; break;
         case 3: mode = Station3DView::ColourMode::Dynamics; break;
+        case 4: mode = Station3DView::ColourMode::SignedZ; break;
+        case 5: mode = Station3DView::ColourMode::UnitZ; break;
         default: break;
     }
     view.setColourMode (mode);

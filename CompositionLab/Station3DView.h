@@ -20,7 +20,7 @@ class Station3DView : public juce::Component
 {
 public:
     enum class AxisView { XY = 0, XZ, YZ, Arbitrary };
-    enum class ColourMode { Voice = 0, Material, Dynamics };
+    enum class ColourMode { Voice = 0, Material, Dynamics, SignedZ, UnitZ };
     enum class TracerMode { None = 0, Voice, Material };
 
     Station3DView() = default;
@@ -47,6 +47,9 @@ public:
     double getViewYawDegrees() const noexcept { return viewYaw; }
     double getViewPitchDegrees() const noexcept { return viewPitch; }
     void setColourMode (ColourMode mode);
+    bool showsZBands() const noexcept { return colourMode == ColourMode::SignedZ || colourMode == ColourMode::UnitZ; }
+    int zBandLevel (double z) const;
+    juce::Colour zBandColour (double z) const;
     ColourMode getColourMode() const noexcept { return colourMode; }
     void setTracerMode (TracerMode mode);
     TracerMode getTracerMode() const noexcept { return tracerMode; }
@@ -103,6 +106,7 @@ private:
         double minDepth = 0.0, maxDepth = 0.0;
     };
 
+    juce::Rectangle<float> drawingArea() const;
     juce::Rectangle<float> plotArea() const;
     guerrero::geometry::Point3 viewCoordinates (const guerrero::geometry::Point3& point) const;
     juce::Point<float> projectedPoint (const ProjectionFrame& frame,

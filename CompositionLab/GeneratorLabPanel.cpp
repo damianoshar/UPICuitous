@@ -2263,6 +2263,8 @@ public:
         shape.segmentColour = [this] (size_t index)
         {
             const auto material = static_cast<int> (model.points[2 * index].materialId);
+            if (shape.showsZBands())
+                return shape.zBandColour (segmentMidZ (index));
             if (drawingColour.getSelectedId() == 2)
                 return compositionlab::dynamicsColour (dynamics[index]);
             if (drawingColour.getSelectedId() == 3)
@@ -2287,12 +2289,15 @@ public:
             return compositionlab::materialColour (material);
         };
         drawingColour.setTitle ("L-system drawing colours");
-        drawingColour.setTooltip ("Colour the drawing by material, dynamics, branch, source or score voice");
+        drawingColour.setTooltip ("Signed Z matches segment midpoint height. Z x 127 scales unit heights before matching.");
         drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours", "Origin colours",
-                                    "Voice colours"}, 1);
+                                    "Voice colours", "Signed Z", "Z x 127"}, 1);
         drawingColour.setSelectedId (1, juce::dontSendNotification);
         drawingColour.onChange = [this]
         {
+            using Mode = Station3DView::ColourMode;
+            shape.setColourMode (drawingColour.getSelectedId() == 6 ? Mode::SignedZ
+                               : drawingColour.getSelectedId() == 7 ? Mode::UnitZ : Mode::Material);
             updateBranch();
             resized();
         };
@@ -2325,7 +2330,9 @@ public:
             const auto origin = graft < 0 ? juce::String ("Grammar")
                                           : "Graft " + juce::String::charToString ('A' + graft);
             juce::String prefix;
-            if (drawingColour.getSelectedId() == 4)
+            if (shape.showsZBands())
+                prefix = "Band " + juce::String (shape.zBandLevel (segmentMidZ (hit->index))) + "   ";
+            else if (drawingColour.getSelectedId() == 4)
                 prefix = origin + "   ·   ";
             else if (drawingColour.getSelectedId() == 5 && ! assignedVoices[hit->index].empty())
             {
@@ -2490,6 +2497,11 @@ public:
     }
 
 private:
+    double segmentMidZ (size_t index) const
+    {
+        return model.points[2 * index].position.z * 0.5 + model.points[2 * index + 1].position.z * 0.5;
+    }
+
     static juce::Colour branchColour (std::int64_t number)
     {
         return compositionlab::instrumentColour (static_cast<std::uint32_t> (number) + 1u);
@@ -2528,7 +2540,7 @@ private:
         if (row < 0 || row >= getNumRows())
             return;
         branch.setValue (static_cast<double> (paletteRows[static_cast<std::size_t> (row)].first), true);
-        drawingColour.setSelectedId (3, juce::dontSendNotification);
+        drawingColour.setSelectedId (3, juce::sendNotificationSync);
         preferredView = 1;
         viewChoice.setSelectedId (1, juce::sendNotificationSync);
         viewChoice.grabKeyboardFocus();

@@ -3609,8 +3609,17 @@ public:
                         && first.contains ("Branch 0") && first.contains ("Material 0")
                         && first.contains ("Level 0.167")
                         && hover (0.15).isEmpty();
+                    drawingColour->setSelectedId (6, juce::sendNotificationSync);
+                    drawingOk = drawingOk && shape->showsZBands()
+                        && shape->segmentColour (0) == juce::Colour (0xffd6b8ff)
+                        && shape->segmentColour (0) == shape->segmentColour (1)
+                        && hover (0.25).contains ("Band 3 ");
+                    drawingColour->setSelectedId (7, juce::sendNotificationSync);
+                    drawingOk = drawingOk && shape->segmentColour (1) == juce::Colour (0xffde89d5)
+                        && hover (0.21).contains ("Band 29 ") && hover (0.29).contains ("Band 29 ")
+                        && hover (0.05).contains ("Level 0.167") && panel.previewHashForTest() == previewHash;
                     drawingColour->setSelectedId (4, juce::sendNotificationSync);
-                    drawingOk = drawingOk
+                    drawingOk = drawingOk && ! shape->showsZBands()
                         && shape->segmentColour (0) == compositionlab::materialColour (0)
                         && shape->segmentColour (1) == compositionlab::materialColour (1)
                         && hover (0.05).contains ("Grammar") && hover (0.25).contains ("Graft A")
@@ -12507,6 +12516,25 @@ private:
             retrieve->onClick();
         check (station.basePointCountForTest() == 2 && station.displayedPointCountForTest() == 2,
                "retrieving the primal geometry recovers deleted points");
+
+        station.loadGeometryPoints ({{1, 60, -127}, {2, 65, 120}}, "Signed depth", {1, 2}, {7, 8});
+        station.resetViewForTest();
+        const auto beforeBands = document.identity();
+        bool signedOk = station.setViewChoiceForTest ("colour", "Signed Z")
+            && viewport.zBandLevel (-150) == -127 && viewport.zBandLevel (160) == 120
+            && viewport.zBandLevel (-8) == -10 && viewport.zBandLevel (0) == 3;
+        const auto signedImage = viewport.createComponentSnapshot (viewport.getLocalBounds());
+        const auto lowPoint = viewport.projectPointForTest ({1, 60, -127});
+        const auto highPoint = viewport.projectPointForTest ({2, 65, 120});
+        viewport.inspectPointAt (lowPoint);
+        signedOk = signedOk && station.pointReadoutForTest().contains ("Band -127")
+            && signedImage.getPixelAt ((int) lowPoint.x, (int) lowPoint.y) == juce::Colour (0xff14139c)
+            && signedImage.getPixelAt ((int) highPoint.x, (int) highPoint.y) == juce::Colour (0xfff00043)
+            && station.setViewChoiceForTest ("colour", "Z x 127")
+            && viewport.zBandLevel (0.8) == 107 && viewport.zBandLevel (-1) == -127
+            && station.setViewChoiceForTest ("colour", "Material") && ! viewport.showsZBands()
+            && document.identity() == beforeBands;
+        check (signedOk, "signed Z colours, clipped end bands and normalized scale preserve the score");
 
         station.loadGeometryPoints ({{1, 60, 0.5}, {2, 65, 0.8}}, "Inspection fixture", {1, 2}, {7, 8});
         station.resetViewForTest();

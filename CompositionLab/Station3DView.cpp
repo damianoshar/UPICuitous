@@ -8,6 +8,22 @@
 
 namespace {
 
+// Two rows of ten signed Z swatches sampled from Campos frame 162603.
+constexpr juce::uint32 zColours[] {
+    0xff14139cu, 0xff2222a5u, 0xff3233adu, 0xff4443b2u, 0xff5556b9u,
+    0xff6b69c2u, 0xff7f7ccau, 0xff9191d1u, 0xffa5a4d7u, 0xffbabadfu,
+    0xffd6b8ffu, 0xffdaa1edu, 0xffde89d5u, 0xffe171bfu, 0xffe45aa9u,
+    0xffe54196u, 0xffe72980u, 0xffe7006bu, 0xffec0159u, 0xfff00043u
+};
+constexpr int zLabel (int index) { return -127 + 13 * index; }
+
+int zBandIndex (double z, Station3DView::ColourMode mode)
+{
+    const double value = mode == Station3DView::ColourMode::UnitZ ? z * 127.0 : z;
+    const auto bounded = juce::jlimit (-127.0, 120.0, std::isnan (value) ? 0.0 : value);
+    return (int) std::round ((bounded + 127.0) / 13.0);
+}
+
 juce::Colour voiceColour (int voice)
 {
     static const juce::Colour palette[6] = {
@@ -46,7 +62,7 @@ void Station3DView::setSegmentModel (const guerrero::station::StationModel* newM
 
 std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<float> screen) const
 {
-    if (! drawSegments || model == nullptr || ! getLocalBounds().toFloat().reduced (6).contains (screen))
+    if (! drawSegments || model == nullptr || ! drawingArea().contains (screen))
         return std::nullopt;
     const auto frame = projectionFrame();
     float bestDistanceSquared = 8.0f * 8.0f;
@@ -94,6 +110,9 @@ void Station3DView::setViewAngles (double yawDegrees, double pitchDegrees)
 void Station3DView::setColourMode (ColourMode mode)
 {
     colourMode = mode;
+    clearPointHover();
+    if (onSegmentHover)
+        onSegmentHover (std::nullopt);
     repaint();
 }
 
@@ -132,9 +151,27 @@ void Station3DView::resetView()
     repaint();
 }
 
+int Station3DView::zBandLevel (double z) const
+{
+    return zLabel (zBandIndex (z, colourMode));
+}
+
+juce::Colour Station3DView::zBandColour (double z) const
+{
+    return juce::Colour (zColours[zBandIndex (z, colourMode)]);
+}
+
+juce::Rectangle<float> Station3DView::drawingArea() const
+{
+    auto area = getLocalBounds().toFloat().reduced (6.0f);
+    if (showsZBands() && area.getHeight() >= 96 && area.getWidth() >= 200)
+        area.removeFromBottom (40.0f);
+    return area;
+}
+
 juce::Rectangle<float> Station3DView::plotArea() const
 {
-    return getLocalBounds().toFloat().reduced (6.0f).reduced (18.0f);
+    return drawingArea().reduced (18.0f);
 }
 
 guerrero::geometry::Point3 Station3DView::viewCoordinates (const guerrero::geometry::Point3& point) const
@@ -258,6 +295,23 @@ void Station3DView::paint (juce::Graphics& g)
         return;
     }
 
+    const auto drawing = drawingArea();
+    if (drawing.getBottom() < area.getBottom())
+    {
+        const auto width = std::min (42.0f, area.getWidth() / 10.0f);
+        g.setFont (juce::FontOptions (11.0f));
+        for (int i = 0; i < (int) std::size (zColours); ++i)
+        {
+            const auto colour = juce::Colour (zColours[i]);
+            const juce::Rectangle<float> cell (area.getCentreX() + (i % 10 - 5) * width,
+                                               drawing.getBottom() + 2 + (i / 10) * 18.0f, width, 18);
+            g.setColour (colour);
+            g.fillRect (cell.reduced (0.5f));
+            g.setColour (colour.contrasting());
+            g.drawText (juce::String (zLabel (i)), cell, juce::Justification::centred, false);
+        }
+        g.reduceClipRegion (drawing.toNearestInt());
+    }
     const auto frame = projectionFrame();
     const auto plot = frame.plot;
     if (drawSegments)
@@ -400,13 +454,15 @@ void Station3DView::paint (juce::Graphics& g)
             (float) ((point.position.z - ranges.minZ) / spanZ);
         const float radius = 2.0f + 3.5f * depth;
         juce::Colour colour;
-        if (colourMode == ColourMode::Material)
+        if (showsZBands())
+            colour = zBandColour (point.position.z);
+        else if (colourMode == ColourMode::Material)
             colour = compositionlab::materialColour ((int) point.materialId);
         else if (colourMode == ColourMode::Dynamics)
             colour = dynamicsColour (depth);
         else
             colour = voiceColour ((int) point.voiceId);
-        g.setColour (colour.withAlpha (0.45f + 0.55f * depth));
+        g.setColour (showsZBands() ? colour : colour.withAlpha (0.45f + 0.55f * depth));
         g.fillEllipse (screen.x - radius, screen.y - radius,
                        radius * 2.0f, radius * 2.0f);
     }
@@ -427,7 +483,7 @@ void Station3DView::inspectPointAt (juce::Point<float> screen)
     if (! onPointHover)
         return;
     const guerrero::station::StationPoint* closest = nullptr;
-    if (! drawSegments && model != nullptr && getLocalBounds().toFloat().reduced (6).contains (screen))
+    if (! drawSegments && model != nullptr && drawingArea().contains (screen))
     {
         const auto frame = projectionFrame();
         float distanceSquared = 8.0f * 8.0f;
