@@ -672,6 +672,17 @@ public:
             options.launchAsync();
         };
         addAndMakeVisible (iterationFilter);
+        addAndMakeVisible (toggleIterationFilter);
+        toggleIterationFilter.setTooltip ("Enable or disable the active grid's saved iteration range");
+        toggleIterationFilter.onClick = [this]
+        {
+            if (! isPairedFractalMode (view.mode))
+                return;
+            const size_t index = view.mode == "julia" ? 1 : 0;
+            auto range = iterationRanges[index];
+            range.enabled = ! range.enabled;
+            applyIterationEdit (index, {range, sampling});
+        };
         addAndMakeVisible (fileSettings);
         fileSettings.onClick = [this, openSettings = std::move (openSettings)] { openSettings (&fileSettings, this); };
         fileSettings.setTooltip ("Save or load the active matrix and generator settings");
@@ -725,12 +736,7 @@ public:
             auto picker = std::make_unique<FractalIterationPicker> (FractalIterationEdit {iterationRanges[index], sampling},
                 [safe, mode, index] (FractalIterationEdit edit)
                 {
-                    if (safe == nullptr || safe->view.mode != mode || ! safe->update (safe->view, std::nullopt, edit))
-                        return false;
-                    safe->iterationRanges[index] = edit.range;
-                    safe->sampling = edit.sampling;
-                    safe->updateControls();
-                    return true;
+                    return safe != nullptr && safe->view.mode == mode && safe->applyIterationEdit (index, edit);
                 });
             juce::DialogWindow::LaunchOptions options;
             options.content.setOwned (picker.release());
@@ -1137,9 +1143,10 @@ public:
         inverseJulia.setBounds (filamentActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
-            button->setBounds (navigation.removeFromLeft (54).reduced (2, 0));
-        zoomOut.setBounds (navigation.removeFromLeft (76).reduced (2, 0));
-        defaultView.setBounds (navigation.removeFromLeft (96).reduced (2, 0));
+            button->setBounds (navigation.removeFromLeft (42).reduced (2, 0));
+        zoomOut.setBounds (navigation.removeFromLeft (69).reduced (2, 0));
+        defaultView.setBounds (navigation.removeFromLeft (84).reduced (2, 0));
+        toggleIterationFilter.setBounds (navigation.removeFromRight (88).reduced (2, 0));
         iterationFilter.setBounds (navigation.reduced (2, 0));
         grid = area.reduced (2, 6);
         comparisonGrid = {};
@@ -1412,6 +1419,16 @@ private:
         return true;
     }
 
+    bool applyIterationEdit (size_t index, const FractalIterationEdit& edit)
+    {
+        if (! update (view, std::nullopt, edit))
+            return false;
+        iterationRanges[index] = edit.range;
+        sampling = edit.sampling;
+        updateControls();
+        return true;
+    }
+
     void displayReading (const FractalViewport& next, Reading replacement, std::optional<bool> showComparison)
     {
         if (areLinkedFractals (view.mode, next.mode))
@@ -1555,7 +1572,10 @@ private:
         inverseJulia.setButtonText (view.mode == "inverse-julia" ? "Inverse points..." : "Julia inverse...");
         switchMatrix.setButtonText (view.mode == "julia" ? "Work on Mandelbrot" : "Work on Julia");
         iterationFilter.setEnabled (isPairedFractalMode (view.mode));
+        toggleIterationFilter.setEnabled (iterationFilter.isEnabled());
         const auto& range = iterationRanges[view.mode == "julia" ? 1 : 0];
+        toggleIterationFilter.setButtonText (range.enabled && toggleIterationFilter.isEnabled()
+            ? "Disable filter" : "Enable filter");
         iterationFilter.setButtonText (range.enabled && iterationFilter.isEnabled()
             ? "Iterations " + juce::String (range.first) + juce::String::charToString (0x2013) + juce::String (range.last)
             : juce::String ("Iteration filter"));
@@ -1690,6 +1710,7 @@ private:
     std::unique_ptr<juce::FileChooser> cloudChooser;
     juce::TextButton switchMatrix;
     juce::TextButton iterationFilter;
+    juce::TextButton toggleIterationFilter;
     juce::TextButton zoomOut {"Zoom out"};
     juce::TextButton panLeft {"Left"};
     juce::TextButton panRight {"Right"};

@@ -6008,11 +6008,30 @@ public:
                 apply->onClick();
                 return rejected && ! dialog->isCurrentlyModal() && editRange->getButtonText() == rangeLabel;
             };
+            const auto bypassWorkRange = [&] (const char* mode, const auto& original)
+            {
+                auto matrixView = settingsPanel.makeFractalMatrixForTest();
+                if (matrixView == nullptr)
+                    return false;
+                auto* toggle = findLabButton (*matrixView, "Disable filter");
+                if (toggle == nullptr || ! toggle->isEnabled() || toggle->getBounds().isEmpty())
+                    return false;
+                const auto unfiltered = engine.generate ({{"mode", GeneratorParam::makeText (mode)}}, 0);
+                toggle->onClick();
+                const bool disabled = toggle->getButtonText() == "Enable filter" && unfiltered.success
+                    && unfiltered.provenance.outputHash != original.provenance.outputHash
+                    && settingsPanel.previewHashForTest() == unfiltered.provenance.outputHash;
+                toggle->onClick();
+                return disabled && toggle->getButtonText() == "Disable filter"
+                    && settingsPanel.previewHashForTest() == original.provenance.outputHash;
+            };
             rangesOk = rangesOk && editWorkRange (2, 2, true)
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash
+                 && bypassWorkRange ("mandelbrot", mandelbrot)
                  && settingsPanel.setParameterChoice ("mode", "julia")
                  && editWorkRange (1, 3, false)
                  && settingsPanel.previewHashForTest() == julia.provenance.outputHash
+                 && bypassWorkRange ("julia", julia)
                  && settingsPanel.setParameterChoice ("mode", "mandelbrot")
                  && settingsPanel.previewHashForTest() == mandelbrot.provenance.outputHash;
             juce::TemporaryFile rangeRecipe (".json");
