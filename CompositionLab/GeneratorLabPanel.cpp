@@ -983,6 +983,8 @@ public:
             next.exclusionLines.clear();
             update (next);
         };
+        details.setBorderSize ({0, 4, 0, 4});
+        details.setFont (juce::FontOptions (13.0f));
         addAndMakeVisible (details);
         back.onClick = [this]
         {
@@ -1666,13 +1668,19 @@ private:
             message << separator << juce::String (x, 5) << ", " << juce::String (y, 5)
                     << separator << (sample.sourceClass < 0 ? juce::String ("Background")
                                                           : "Class " + juce::String (sample.sourceClass));
-            if (sample.sourceClass >= 0)
-                message << separator << "RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
-                                                 .paddedLeft ('0', 6).toUpperCase();
             if (usesPalette)
                 message << separator << "Palette ID " << sample.paletteIndex;
             if (sample.originMaterial >= 0)
                 message << separator << "Source material " << sample.originMaterial;
+            if (sample.sourceClass >= 0)
+            {
+                const juce::Colour rgb (sample.sourceRgb);
+                message << "\nSource RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
+                                                .paddedLeft ('0', 6).toUpperCase()
+                        << separator << "(" << juce::String (rgb.getRed() / 255.0, 5)
+                        << ", " << juce::String (rgb.getGreen() / 255.0, 5)
+                        << ", " << juce::String (rgb.getBlue() / 255.0, 5) << ")";
+            }
         }
         else if (view.mode == "julia" && ! comparisonGrid.isEmpty())
             message << separator << "c = (" << juce::String (view.juliaReal, 5) << ", "

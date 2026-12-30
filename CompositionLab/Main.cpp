@@ -5352,6 +5352,19 @@ public:
                     std::cout << "FAIL Fractal Scape direct matrix bounds and history\n";
                 ok = ok && boundsOk;
                 pick();
+                const auto source = matrix.cells[(size_t) (matrix.columns / 2)].sourceRgb;
+                const auto channel = [source] (int shift)
+                {
+                    return juce::String (((source >> shift) & 255u) / 255.0, 5);
+                };
+                const auto triple = "(" + channel (16) + ", " + channel (8) + ", " + channel (0) + ")";
+                bool rgbReadout = false;
+                for (auto* child : view->getChildren())
+                    if (auto* label = dynamic_cast<juce::Label*> (child))
+                        rgbReadout |= label->getText().contains ("Source RGB #") && label->getText().contains (triple);
+                if (! rgbReadout)
+                    std::cout << "FAIL Fractal Scape normalized RGB readout\n";
+                ok = ok && rgbReadout;
                 ok = ok && press ("Keep this class");
                 const auto selectedClass = (int) panel.getParameterNumberForTest ("matrixClass");
                 const auto selectedCount = std::count_if (matrix.cells.begin(), matrix.cells.end(),
