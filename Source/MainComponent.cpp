@@ -1573,27 +1573,42 @@ void MainComponent::buildToolbarControls()
     durSlider.setNumDecimalPlacesToDisplay (3);
     durSlider.setTextValueSuffix (" s");
     durSlider.onValueChange = [this]{
+        // U7n (2026-12-30) answered the question U7b deliberately left open: a
+        // page's length is one undo step, signed like every other edit. The
+        // guard is the tempo's shape (MainComponentControls.cpp:2870) - a tick
+        // that lands on the length the page holds writes nothing, so nothing
+        // is signed and the dispatcher's own comparison is not even reached.
+        runEdit ("Page length", [this]
         {
-            const juce::ScopedLock l(dataLock);
-            curPage().durationSec = durSlider.getValue();
-        }
-        // v1.18: the audio thread owns the playhead while playing, so clamp
-        // the value the UI shows and ask the audio thread to move with it
-        if (displayPlayhead() > curPage().durationSec)
-            seekPlayhead(curPage().durationSec);
+            const double secs = durSlider.getValue();
+            {
+                const juce::ScopedLock l(dataLock);
+                if (std::abs (curPage().durationSec - secs) < 1e-6) return;
+                curPage().durationSec = secs;
+            }
+            // v1.18: the audio thread owns the playhead while playing, so clamp
+            // the value the UI shows and ask the audio thread to move with it
+            if (displayPlayhead() > secs)
+                seekPlayhead(curPage().durationSec);
+            markModelChanged();
+        });
         // U7b: the page's length goes out as a continuous handover. Nothing
         // published before, so the sounding snapshot kept the old end until the
         // publisher's 2 s safety net, and the page boundary the ear was
         // approaching was the one from before the edit. Continuous because the
         // machine did not reload for this either (McCormack p.131) - the engine
         // re-reads the page's bounds per render block, so the new length is
-        // heard in the next block with the voices where they are. The epoch is
-        // deliberately not moved here: that is the undo and dirty-flag question,
-        // which this control did not raise before and this unit does not settle.
+        // heard in the next block with the voices where they are. Since U7n the
+        // edit also moves the epoch: the handover below carries the step's own
+        // stamp, the way the ambitus and the warp handovers do.
         publishModelSnapshot (true);
         // same page pointer: just repaint (a full rebind would drop the selection)
         score.repaint();
     };
+    // A drag is one edit: the ticks between the edges join the command the
+    // gesture opened, the shape U7g landed for the tempo.
+    durSlider.onDragStart = [this] { beginEdit ("Page length"); };
+    durSlider.onDragEnd   = [this] { endEdit(); };
     masterSlider.setRange(0.0, 1.5, 0.01); masterSlider.setValue(0.8, juce::dontSendNotification);
     masterSlider.onValueChange = [this]{ masterGain.store((float) masterSlider.getValue()); };
     intenSlider.setRange(0.05, 1.0, 0.01); intenSlider.setValue(0.8, juce::dontSendNotification);

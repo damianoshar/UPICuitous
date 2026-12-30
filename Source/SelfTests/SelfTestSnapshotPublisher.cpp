@@ -719,11 +719,14 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        + (snap != nullptr && pageIdx < snap->pages.size()
                             ? juce::String (snap->pages[pageIdx].durationSec, 3)
                             : juce::String ("none")));
-            // The epoch is reported, not required to move: this control does not
-            // mark the model, and whether a page's length should be an undo step
-            // is a question this unit leaves where it found it.
-            check (snap != nullptr && snap->epoch == epochBefore,
-                   "U7b a duration edit leaves the document epoch where it was",
+            // This row is the decision itself, read from the other side. U7b
+            // refused to answer whether a page's length is an undo step and
+            // pinned the silence; U7n answered yes on 2026-12-30, so the epoch
+            // now moves with the edit and the snapshot that sounds carries the
+            // step's own stamp - the row checks both halves of that sentence.
+            check (snap != nullptr && snap->epoch != epochBefore
+                       && snap->epoch == SelfTestAccess::document (*mc).epoch(),
+                   "U7n a duration edit moves the document epoch and hands it over",
                    juce::String ((long long) epochBefore) + " -> "
                        + juce::String ((long long) SelfTestAccess::document (*mc).epoch()));
 
@@ -731,6 +734,75 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             check (after.crossings > 0,
                    "U7b a duration edit is heard without a reload",
                    after.text() + " against " + before.text());
+        }
+
+        // U7n: the question U7b declined, answered. A page's length is now one
+        // signed edit: it asks for a save, books one step, drags as one step,
+        // and undoes as one - the four claims U7g proved for the tempo, read at
+        // the duration's own door. Every value is held-or-relative, never a
+        // literal, because the rig's page length belongs to the rig.
+        {
+            auto mc = makeRig ();
+            SelfTestAccess::document (*mc).markSaved ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double held = mc->pageForTest ().durationSec;
+            const double want = held + 3.0;
+
+            SelfTestAccess::editPageDuration (*mc, want);
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1
+                       && mc->pageForTest ().durationSec == want,
+                   "U7n a duration turn is one step on the history",
+                   juce::String (depth) + " -> "
+                       + juce::String (SelfTestAccess::undoDepth (*mc)) + ", page at "
+                       + juce::String (mc->pageForTest ().durationSec, 3) + " (wanted "
+                       + juce::String (want, 3) + ")");
+            check (SelfTestAccess::pieceDirty (*mc),
+                   "U7n a duration turn asks for a save",
+                   SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                    : juce::String ("clean"));
+        }
+        {
+            auto mc = makeRig ();
+            SelfTestAccess::document (*mc).markSaved ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double held = mc->pageForTest ().durationSec;
+            SelfTestAccess::setDurKnobSilently (*mc, held + 2.0);
+            SelfTestAccess::editPageDuration (*mc, held);
+            check (SelfTestAccess::undoDepth (*mc) == depth
+                       && mc->pageForTest ().durationSec == held,
+                   "U7n a duration tick on the length the page holds is not an edit",
+                   juce::String (depth) + " -> "
+                       + juce::String (SelfTestAccess::undoDepth (*mc)));
+            check (! SelfTestAccess::pieceDirty (*mc),
+                   "U7n the same no-op tick leaves the piece as saved",
+                   SelfTestAccess::pieceDirty (*mc) ? juce::String ("dirty")
+                                                    : juce::String ("clean"));
+        }
+        {
+            auto mc = makeRig ();
+            const int depth = SelfTestAccess::undoDepth (*mc);
+            const double held = mc->pageForTest ().durationSec;
+            SelfTestAccess::beginDurDrag (*mc);
+            for (int i = 1; i <= 4; ++i)
+                SelfTestAccess::editPageDuration (*mc, held + 0.5 * (double) i);
+            SelfTestAccess::endDurDrag (*mc);
+            const double dragged = held + 2.0;
+            check (SelfTestAccess::undoDepth (*mc) == depth + 1
+                       && mc->pageForTest ().durationSec == dragged,
+                   "U7n a duration drag is one step, not one per tick",
+                   juce::String (SelfTestAccess::undoDepth (*mc) - depth)
+                       + " step(s) for four ticks, page at "
+                       + juce::String (mc->pageForTest ().durationSec, 3) + " (wanted "
+                       + juce::String (dragged, 3) + ")");
+
+            // The step the drag made is the step that takes the page back -
+            // the pair claim, read in one scope like U7g's.
+            SelfTestAccess::undoPiece (*mc);
+            check (SelfTestAccess::undoDepth (*mc) == depth
+                       && std::abs (mc->pageForTest ().durationSec - held) < 1e-6,
+                   "U7n undoing the duration drag moves the page back",
+                   juce::String (mc->pageForTest ().durationSec, 3) + " (wanted "
+                       + juce::String (held, 3) + ")");
         }
 
         // U7c: the acceleration knob, the third control in the same card and the

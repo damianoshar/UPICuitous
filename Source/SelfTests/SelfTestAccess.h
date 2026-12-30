@@ -1540,6 +1540,21 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.durSlider.setValue (seconds, juce::sendNotificationSync);
     }
+    // U7n: the duration knob's silent set and drag edges, the doors U7g built
+    // for the tempo. The equal-value tick cannot reach the handler any other
+    // way (juce_Slider.cpp:218-238), and the gesture owns the transaction.
+    static void setDurKnobSilently (MainComponent& mc, double seconds)
+    {
+        mc.durSlider.setValue (seconds, juce::dontSendNotification);
+    }
+    static void beginDurDrag (MainComponent& mc)
+    {
+        if (mc.durSlider.onDragStart) mc.durSlider.onDragStart();
+    }
+    static void endDurDrag (MainComponent& mc)
+    {
+        if (mc.durSlider.onDragEnd) mc.durSlider.onDragEnd();
+    }
     // U7c: the acceleration knob, driven the way a drag drives it.
     static void editPageWarp (MainComponent& mc, double warp)
     {
