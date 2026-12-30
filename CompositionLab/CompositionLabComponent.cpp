@@ -850,6 +850,16 @@ CompositionLabComponent::CompositionLabComponent()
                         juce::dontSendNotification);
     };
     generatorPanel.onDocumentChanged = refreshDocument;
+    const auto prepareScoreTiming = [this] (auto& events)
+    {
+        return convertWorkingMeshTimes (events) ? juce::String() : status.getText();
+    };
+    generatorPanel.prepareScoreTiming = prepareScoreTiming;
+    generatorPanel.prepareReplayTiming = [this] (auto& events)
+    {
+        return convertWorkingMeshTimes (events, guerrero::MeshDirection::ToSubdivisions)
+            ? juce::String() : status.getText();
+    };
     modulationPanel.onDocumentChanged = refreshDocument;
     reductionPanel.onPreviewChanged = [this]
     {
@@ -869,10 +879,7 @@ CompositionLabComponent::CompositionLabComponent()
             ? *tupletMeshPreview : document->composition();
         return score.events;
     };
-    stationPanel.prepareScoreTiming = [this] (auto& events)
-    {
-        return storeWorkingMeshTimes (events) ? juce::String() : status.getText();
-    };
+    stationPanel.prepareScoreTiming = prepareScoreTiming;
     stationPanel.onWorkspaceChange = [this] (std::shared_ptr<const guerrero::station::Workspace> workspace,
                                               std::string& error)
     {
@@ -3827,7 +3834,8 @@ bool CompositionLabComponent::applySelectedTupletMesh()
     return true;
 }
 
-bool CompositionLabComponent::storeWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events)
+bool CompositionLabComponent::convertWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events,
+                                                        guerrero::MeshDirection direction)
 {
     if (! workingTupletMesh)
         return true;
@@ -3839,7 +3847,7 @@ bool CompositionLabComponent::storeWorkingMeshTimes (std::vector<guerrero::Music
     std::set<guerrero::EventId> ids;
     for (const auto& event : placement->events)
         ids.insert (event.id);
-    const auto result = guerrero::applyTupletMesh (*placement, ids, {}, guerrero::MeshDirection::ToUniformSlots);
+    const auto result = guerrero::applyTupletMesh (*placement, ids, {}, direction);
     events = std::move (placement->events);
     if (result.error.empty())
         return true;
@@ -4249,7 +4257,7 @@ bool CompositionLabComponent::insertAtSlot (guerrero::VoiceId voice, std::uint32
     event.pitch = guerrero::QuarterTonePitch {pitch};
     event.dynamics = dynamics;
     std::vector<guerrero::MusicalEvent> placed {event};
-    if (! storeWorkingMeshTimes (placed))
+    if (! convertWorkingMeshTimes (placed))
         return false;
     auto& note = placed.front();
     const auto storedEnd = note.startTime + note.duration;
@@ -4548,7 +4556,7 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
         pasted.push_back (std::move (event));
     }
 
-    if (! storeWorkingMeshTimes (pasted))
+    if (! convertWorkingMeshTimes (pasted))
         return false;
     const bool modified = pitch.has_value() || scale != guerrero::RationalBeatTime (1, 1) || retrograde || invert;
     const juce::String label = modified ? "Paste modified score events" : "Paste score events";

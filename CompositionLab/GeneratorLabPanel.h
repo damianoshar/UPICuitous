@@ -101,6 +101,8 @@ public:
     std::function<void()> onPreviewChanged;
     std::function<std::vector<guerrero::MusicalEvent>()> getSelectedScoreEvents;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<juce::String (std::vector<guerrero::MusicalEvent>&)> prepareScoreTiming;
+    std::function<juce::String (std::vector<guerrero::MusicalEvent>&)> prepareReplayTiming;
     std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
     std::function<void()> onAuditionStopped;
     std::function<void (const guerrero::generator::GeneratedMaterial&,

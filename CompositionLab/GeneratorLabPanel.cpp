@@ -6296,6 +6296,15 @@ bool GeneratorLabPanel::replayPassage (std::size_t index)
         status.setText ("Replay refused: " + juce::String (result.error), juce::dontSendNotification);
         return false;
     }
+    if (prepareReplayTiming)
+    {
+        const auto error = prepareReplayTiming (result.material.events);
+        if (error.isNotEmpty())
+        {
+            status.setText ("Replay refused: " + error, juce::dontSendNotification);
+            return false;
+        }
+    }
     previewScheduler.cancel();
     showingMosaic = false;
     previewGraftSlot.reset();
@@ -6429,10 +6438,13 @@ juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrer
     auto added = events;
     for (auto& event : added)
         event.id = ++lastId;
+    if (prepareScoreTiming)
+        if (const auto error = prepareScoreTiming (added); error.isNotEmpty())
+            return "Send refused: " + error;
     if (recipe != nullptr)
     {
         composition->generatorPassages.push_back (
-            guerrero::generator::describePassage (*recipe, added, 0, added.size(), materialOverride));
+            guerrero::generator::describePassage (*recipe, added, 0, added.size(), materialOverride, &events));
     }
     else
     {
@@ -6440,7 +6452,7 @@ juce::String GeneratorLabPanel::appendGeneratedEvents (const std::vector<guerrer
         for (const auto& tile : mosaicTiles)
         {
             composition->generatorPassages.push_back (
-                guerrero::generator::describePassage (tile.recipe, added, offset, tile.count, tile.colour));
+                guerrero::generator::describePassage (tile.recipe, added, offset, tile.count, tile.colour, &events));
             offset += tile.count;
         }
     }

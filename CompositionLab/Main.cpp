@@ -6819,6 +6819,47 @@ public:
             if (! stationMesh)
                 std::cout << "FAIL working tuplet mesh Station import, direct send or undo: "
                           << station.statusTextForTest() << '\n';
+            lab->refreshFromDocument();
+            lab->selectGenerator ("l-system");
+            auto& generator = lab->generatorPanelForTest();
+            bool generatedMesh = lab->toggleWorkingTupletMeshForTest()
+                && generator.setParameterList ("rules", {})
+                && generator.setParameterText ("axiom", "F")
+                && generator.setParameterNumber ("startBeat", 4.5)
+                && generator.setParameterNumber ("durationBeats", 0.5);
+            const auto* meshGeneratorPreview = generator.previewEvents();
+            generatedMesh = generatedMesh && meshGeneratorPreview != nullptr && meshGeneratorPreview->size() == 1
+                && meshGeneratorPreview->front().startTime == mappedStart
+                && meshGeneratorPreview->front().duration == RationalBeatTime (1, 2);
+            if (generatedMesh)
+            {
+                generator.sendToDocumentForTest();
+                const auto& score = document.composition();
+                const auto savedMesh = saveComposition (score);
+                const auto restoredMesh = savedMesh.success ? loadComposition (savedMesh.text) : CompositionLoadResult {};
+                const auto registry = guerrero::generator::GeneratorRegistry::builtins();
+                generatedMesh = score.generatorPassages.size() == 1 && restoredMesh.success
+                    && restoredMesh.composition.generatorPassages.size() == 1
+                    && score.events.back().startTime == uniformStart
+                    && score.generatorPassages.front().timingPlacements.size() == 1;
+                if (generatedMesh)
+                {
+                    const auto replay = guerrero::generator::replayPassage (registry, restoredMesh.composition.generatorPassages.front());
+                    generatedMesh = replay.success && replay.material.events.size() == 1
+                        && replay.material.events.front().startTime == score.events.back().startTime
+                        && replay.material.events.front().duration == score.events.back().duration
+                        && generator.replayPassageForTest (0);
+                    const auto* mappedReplay = generator.previewEvents();
+                    generatedMesh = generatedMesh && mappedReplay != nullptr && mappedReplay->size() == 1
+                        && mappedReplay->front().startTime == mappedStart
+                        && mappedReplay->front().duration == RationalBeatTime (1, 2);
+                }
+            }
+            generatedMesh = generatedMesh && lab->toggleWorkingTupletMeshForTest()
+                && document.undo() && document.identity() == beforeMesh;
+            if (! generatedMesh)
+                std::cout << "FAIL working tuplet mesh generator send, saved recipe or replay: "
+                          << generator.statusTextForTest() << '\n';
             if (! meshApplied)
                 std::cout << "FAIL apply tuplet mesh: two layers, exact durations, or undo\n";
             if (! previewShown || ! auditionedSelection || ! previewHidden || ! previewClosedOnSelection)
@@ -6828,7 +6869,7 @@ public:
             if (! editsRoundTrip)
                 std::cout << "FAIL working tuplet mesh copy, paste, insert or undo timing\n";
             ok = ok && meshApplied && previewShown && auditionedSelection && previewHidden
-                && previewClosedOnSelection && workingMeshRestored && editsRoundTrip && stationMesh;
+                && previewClosedOnSelection && workingMeshRestored && editsRoundTrip && stationMesh && generatedMesh;
             std::cout << (ok ? "Rhythm grid: manual editing, mesh application, 24 permutations, voice isolation, changing meter, validation, reload and history"
                              : "FAIL rhythm grid edit") << ' ' << realised.error << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

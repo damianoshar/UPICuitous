@@ -13,6 +13,7 @@
 #include "StartScreen.h"
 #include "VoiceDashboardPanel.h"
 #include "Station3DPanel.h"
+#include "guerrero/core/RhythmicRealization.h"
 
 // The canonical Guerrero document is shared with the host shell and the
 // workbench: the laboratory holds a non-owning pointer set by the shell (or
@@ -420,7 +421,8 @@ private:
     bool toggleTupletMeshPreview();
     bool toggleWorkingTupletMesh();
     bool showTupletMeshPreview (bool wholeScore);
-    bool storeWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events);
+    bool convertWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events,
+                                  guerrero::MeshDirection direction = guerrero::MeshDirection::ToUniformSlots);
     void clearTupletMeshPreview();
     bool retimeSelectedTuplets (guerrero::Composition& composition, std::size_t& changed);
     void showFirstMeasureEditor();
