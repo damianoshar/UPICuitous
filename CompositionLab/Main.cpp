@@ -2365,6 +2365,38 @@ public:
                                    : "FAIL image matrix paste handoff") << '\n';
             ok = ok && matrixOk;
 
+            const auto priorLow = imagePanel.getParameterNumberForTest ("lowPitch");
+            const auto priorHigh = imagePanel.getParameterNumberForTest ("highPitch");
+            bool joinOk = imagePanel.setParameterChoice ("imageContourReading", "top-down")
+                && imagePanel.setParameterNumber ("lowPitch", 60)
+                && imagePanel.setParameterNumber ("highPitch", 60)
+                && imagePanel.setParameterBoolean ("imageContourJoinRepeats", true);
+            const auto* bothTerritories = imagePanel.previewEvents();
+            joinOk = joinOk && bothTerritories != nullptr && bothTerritories->size() == 16
+                && imagePanel.setParameterNumber ("imageContourTerritory", 1)
+                && imagePanel.setParameterChoice ("contourMode", "filaments")
+                && imagePanel.setParameterNumber ("filamentCount", 2);
+            const auto* joined = imagePanel.previewEvents();
+            joinOk = joinOk && joined != nullptr && joined->size() == 2
+                && joined->front().voiceId == 1 && joined->back().voiceId == 2
+                && std::all_of (joined->begin(), joined->end(), [] (const auto& event)
+                {
+                    return event.pitch == guerrero::QuarterTonePitch {60}
+                        && event.startTime == guerrero::RationalBeatTime (0, 1)
+                        && event.duration == guerrero::RationalBeatTime (4, 1);
+                });
+            joinOk = imagePanel.setParameterBoolean ("imageContourJoinRepeats", false)
+                && imagePanel.setParameterChoice ("imageContourReading", "position")
+                && imagePanel.setParameterChoice ("contourMode", "original")
+                && imagePanel.setParameterNumber ("filamentCount", priorFilaments)
+                && imagePanel.setParameterNumber ("imageContourTerritory", 0)
+                && imagePanel.setParameterNumber ("lowPitch", priorLow)
+                && imagePanel.setParameterNumber ("highPitch", priorHigh)
+                && imagePanel.previewHashForTest() == scoreHash && joinOk;
+            std::cout << (joinOk ? "Image scan joins: contiguous pitches, separate voices and distinct source territories"
+                                 : "FAIL image scan joins or source territory boundaries") << '\n';
+            ok = ok && joinOk;
+
             bool territoryOk = imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"});
             const auto* paletteNotes = imagePanel.previewEvents();
             territoryOk = territoryOk && paletteNotes && paletteNotes->size() == 16
