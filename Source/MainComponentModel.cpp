@@ -382,6 +382,10 @@ void MainComponent::refreshScoreBinding()
     // pages can move (a page is added, duplicated or deleted), so their
     // pointers are made again here.
     if (workspaceOpen) bindWorkspacePages();
+#if GUERRERO_INTEGRATION
+    if (guerreroWorkbench.isVisible())
+        refreshGuerreroWorkbench();
+#endif
 }
 
 bool MainComponent::prepareWaveEdit()
@@ -2440,7 +2444,8 @@ bool MainComponent::applyGeneratorSidebar()
 // so an inserted arc cannot be silently truncated when the piece is reopened.
 // If nothing is inserted, no model change is published and no undo entry is
 // left behind.
-int MainComponent::insertGuerreroArcsInCommand (const std::vector<upic::GuerreroImportArc>& arcs,
+int MainComponent::insertGuerreroArcsInCommand (upic::Page& pg,
+                                                const std::vector<upic::GuerreroImportArc>& arcs,
                                                 std::vector<int>* insertedIds,
                                                 int& skipped,
                                                 juce::String& lastReason)
@@ -2456,8 +2461,6 @@ int MainComponent::insertGuerreroArcsInCommand (const std::vector<upic::Guerrero
 
     {
         juce::ScopedLock l(dataLock);
-        auto& pg = curPage();
-
         for (const auto& in : arcs)
         {
             // Loader-relevant caps first: the page arc count and the per-arc
@@ -2580,7 +2583,7 @@ int MainComponent::insertGuerreroArcsInCommand (const std::vector<upic::Guerrero
             ++added;
         }
 
-        if (added > 0)
+        if (added > 0 && &pg == &curPage())
             score.setSelectedArcs(created);
     }
 
@@ -2607,7 +2610,7 @@ int MainComponent::insertGuerreroArcs(const std::vector<upic::GuerreroImportArc>
     juce::String lastReason;
 
     beginEdit(label.isNotEmpty() ? label : juce::String("Insert Guerrero arcs"));
-    const int added = insertGuerreroArcsInCommand (arcs, insertedIds, skipped, lastReason);
+    const int added = insertGuerreroArcsInCommand (curPage(), arcs, insertedIds, skipped, lastReason);
 
     if (added == 0)
     {
@@ -3283,6 +3286,7 @@ void MainComponent::rebuildArcList()
             r.time = juce::String (a.startTime(), 1) + "-" + juce::String (a.endTime(), 1);
             r.pageText = "p" + juce::String (f.first + 1);
             r.spaceText = "S" + juce::String (a.space + 1);
+            r.channelText = a.channelId > 0 ? juce::String (a.channelId) : "Main";
             rows.push_back (r);
         }
     }

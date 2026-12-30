@@ -13,6 +13,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 
 class Station3DView : public juce::Component
 {
@@ -24,6 +25,14 @@ public:
     Station3DView() = default;
 
     void setModel (const guerrero::station::StationModel* newModel);
+    // Consecutive pairs of points are the endpoints of independent lines.
+    void setSegmentModel (const guerrero::station::StationModel* newModel);
+    struct SegmentHit
+    {
+        size_t index;
+        guerrero::geometry::Point3 position;
+    };
+    std::optional<SegmentHit> segmentAt (juce::Point<float> screen) const;
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
 
@@ -44,8 +53,13 @@ public:
     void resetView();
 
     std::function<void (double deltaYawDegrees, double deltaPitchDegrees)> onRotate;
+    std::function<void (std::optional<SegmentHit>)> onSegmentHover;
+    std::function<juce::Colour (size_t)> segmentColour;
+    std::function<bool (size_t)> segmentVisible;
 
     void paint (juce::Graphics& g) override;
+    void mouseMove (const juce::MouseEvent& e) override;
+    void mouseExit (const juce::MouseEvent& e) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseUp (const juce::MouseEvent& e) override;
@@ -90,6 +104,7 @@ private:
     void updatePinch();
 
     const guerrero::station::StationModel* model = nullptr;
+    bool drawSegments = false;
     bool showAxes = true;
     bool showGrid = true;
 

@@ -249,12 +249,6 @@ MainComponent::MainComponent(bool pluginMode)
                      &normMatBtn, &fadeMatBtn, &resetMatBtn,
                      &liveRevBtn, &revBtn, &waveFromSlotBtn, &sampleExtractBtn })
         if (b->getTooltip().isEmpty()) b->setTooltip (b->getButtonText());
-    // v1.29: listen for the phone/MobMuPlat scrub. Message-loop callbacks
-    // mean the playhead moves on the message thread exactly like a drag.
-    // v1.30 (5.3 refactor): the receiver owns its own listeners; starting it
-    // binds the endpoints (and rebinds them after the settings changed).
-    startOscReceiver();
-
     refreshBoxes();
     refreshScoreBinding();
     updateStatus();
@@ -871,6 +865,15 @@ void MainComponent::buildSettingsOverlay()
     oscMcPortSlider.setTooltip("Multicast port (default 54321).");
     settingsOverlay.addAndMakeVisible(oscMcPortLab);
     settingsOverlay.addAndMakeVisible(oscMcPortSlider);
+
+    if (pluginMode_)
+    {
+        for (juce::Component* control : std::initializer_list<juce::Component*>{
+                 &oscOnBtn, &oscPortSlider, &oscMcBtn, &oscGroupEdit,
+                 &oscMcPortSlider, &oscApplyBtn })
+            control->setEnabled (false);
+    }
+    updateOscStatus();
 }
 
 void MainComponent::buildClearOverlay()
@@ -1578,6 +1581,8 @@ void MainComponent::buildToolbarControls()
         // guard is the tempo's shape (MainComponentControls.cpp:2870) - a tick
         // that lands on the length the page holds writes nothing, so nothing
         // is signed and the dispatcher's own comparison is not even reached.
+        // The playhead clamp stays inside the lock, which is origin/main's shape:
+        // curPage() must not be read after the lock is released.
         runEdit ("Page length", [this]
         {
             const double secs = durSlider.getValue();
@@ -1585,11 +1590,11 @@ void MainComponent::buildToolbarControls()
                 const juce::ScopedLock l(dataLock);
                 if (std::abs (curPage().durationSec - secs) < 1e-6) return;
                 curPage().durationSec = secs;
+                // v1.18: the audio thread owns the playhead while playing, so clamp
+                // the value the UI shows and ask the audio thread to move with it
+                if (displayPlayhead() > secs)
+                    seekPlayhead (secs);
             }
-            // v1.18: the audio thread owns the playhead while playing, so clamp
-            // the value the UI shows and ask the audio thread to move with it
-            if (displayPlayhead() > secs)
-                seekPlayhead(curPage().durationSec);
             markModelChanged();
         });
         // U7b: the page's length goes out as a continuous handover. Nothing
@@ -1602,8 +1607,12 @@ void MainComponent::buildToolbarControls()
         // edit also moves the epoch: the handover below carries the step's own
         // stamp, the way the ambitus and the warp handovers do.
         publishModelSnapshot (true);
-        // same page pointer: just repaint (a full rebind would drop the selection)
+        // The page pointer stays valid, so keep the score selection.
         score.repaint();
+#if GUERRERO_INTEGRATION
+        if (guerreroWorkbench.isVisible())
+            refreshGuerreroWorkbench();
+#endif
     };
     // A drag is one edit: the ticks between the edges join the command the
     // gesture opened, the shape U7g landed for the tempo.

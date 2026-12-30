@@ -159,7 +159,7 @@ GuerreroScheduleResult buildGuerreroSchedule (
 
     std::size_t rests = 0;
 
-    auto addEvent = [&] (const guerrero::MusicalEvent& event) -> bool
+    auto addEvent = [&] (const guerrero::MusicalEvent& event, bool secondLayer) -> bool
     {
         if (event.isGraceNote())
             return true;
@@ -210,49 +210,58 @@ GuerreroScheduleResult buildGuerreroSchedule (
             return true;
         }
 
-        const double frequency = event.pitch->toHz (options.a4Hz);
-        if (! (frequency > 0.0) || ! std::isfinite (frequency))
+        const auto toneCount = 1 + event.chord.size();
+        if (toneCount > (options.maxCommands - commands.size()) / 2)
         {
-            result.error = "an event has an invalid pitch";
-            return false;
-        }
-
-        if (commands.size() + 2 > options.maxCommands)
-        {
-            result.error = "the schedule exceeds the command limit";
+            result.error = "the schedule exceeds the command limit at event "
+                         + std::to_string (event.id);
             return false;
         }
 
         const float velocity = (float) std::clamp (event.dynamics, 0.0, 1.0);
+        auto addTone = [&] (const guerrero::QuarterTonePitch& pitch)
+        {
+            const double frequency = pitch.toHz (options.a4Hz);
+            if (! (frequency > 0.0) || ! std::isfinite (frequency))
+            {
+                result.error = "invalid pitch in event " + std::to_string (event.id);
+                return false;
+            }
 
-        commands.push_back ({ on, off - on, GuerreroCommandKind::NoteOn,
-                              (std::int64_t) event.voiceId,
-                              (std::int64_t) event.id,
-                              frequency, velocity });
-        commands.push_back ({ off, 0, GuerreroCommandKind::NoteOff,
-                              (std::int64_t) event.voiceId,
-                              (std::int64_t) event.id,
-                              frequency, velocity });
+            commands.push_back ({ on, off - on, GuerreroCommandKind::NoteOn,
+                                  (std::int64_t) event.voiceId, (std::int64_t) event.id,
+                                  frequency, velocity, secondLayer });
+            commands.push_back ({ off, 0, GuerreroCommandKind::NoteOff,
+                                  (std::int64_t) event.voiceId, (std::int64_t) event.id,
+                                  frequency, velocity, secondLayer });
+            return true;
+        };
+
+        if (! addTone (*event.pitch))
+            return false;
+        for (const auto& pitch : event.chord)
+            if (! addTone (pitch))
+                return false;
         return true;
     };
 
     // M42: the second layer sounds with the main layer.
     for (const auto& event : composition.events)
-        if (! addEvent (event)) return result;
+        if (! addEvent (event, false)) return result;
     for (const auto& event : composition.secondLayer)
-        if (! addEvent (event)) return result;
+        if (! addEvent (event, true)) return result;
 
-    std::sort (commands.begin(), commands.end(),
-               [] (const GuerreroCommand& a, const GuerreroCommand& b)
-               {
-                   if (a.sample != b.sample)
-                       return a.sample < b.sample;
-                   if (a.kind != b.kind)
-                       return a.kind == GuerreroCommandKind::NoteOff;
-                   if (a.voiceId != b.voiceId)
-                       return a.voiceId < b.voiceId;
-                   return a.eventId < b.eventId;
-               });
+    std::stable_sort (commands.begin(), commands.end(),
+                      [] (const GuerreroCommand& a, const GuerreroCommand& b)
+                      {
+                          if (a.sample != b.sample)
+                              return a.sample < b.sample;
+                          if (a.kind != b.kind)
+                              return a.kind == GuerreroCommandKind::NoteOff;
+                          if (a.voiceId != b.voiceId)
+                              return a.voiceId < b.voiceId;
+                          return a.eventId < b.eventId;
+                      });
 
     result.success = true;
     result.rests = rests;

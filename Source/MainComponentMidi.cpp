@@ -414,27 +414,28 @@ void MainComponent::closeSettings()
     settingsOverlay.setVisible(false);
 }
 
-void MainComponent::startOscReceiver()
+void MainComponent::startStandaloneOscInput()
 {
-    osc.start();
-    oscAnnounced = false;
-    updateOscStatus();
-}
+    if (pluginMode_ || oscInputAvailable)
+        return;
 
-void MainComponent::stopOscReceiver()
-{
-    osc.stop();
+    oscInputAvailable = true;
+    rebindOscReceiver();
 }
 
 void MainComponent::rebindOscReceiver()
 {
-    osc.start();
+    if (oscInputAvailable)
+        osc.start();
     oscAnnounced = false;
     updateOscStatus();
 }
 
 void MainComponent::applyOscSettings()
 {
+    if (pluginMode_)
+        return;
+
     osc.setEnabled (oscOnBtn.getToggleState());
     osc.setPort (juce::jlimit (1024, 65535, (int) oscPortSlider.getValue()));
     osc.setMulticastPort (juce::jlimit (1024, 65535, (int) oscMcPortSlider.getValue()));
@@ -445,18 +446,31 @@ void MainComponent::applyOscSettings()
 
     rebindOscReceiver();
 
-    if (osc.isListening())
+    if (! oscInputAvailable)
+        return;
+
+    if (! osc.isEnabled())
+        flash ("OSC scrub off");
+    else if (osc.isListening())
         flash("OSC scrub on UDP " + juce::String (osc.getPort())
               + (osc.isMulticastListening() ? " + multicast " + osc.getMulticastGroup() + ":"
                                                    + juce::String (osc.getMulticastPort())
                                              : juce::String()));
     else
-        flash("OSC unavailable: UDP port " + juce::String (osc.getPort()) + " busy");
+        flash (osc.statusText());
 }
 
 
 void MainComponent::updateOscStatus()
 {
+    if (! oscInputAvailable)
+    {
+        oscStatusLab.setText (pluginMode_ ? "OSC input is available in the standalone app"
+                                         : "OSC input inactive",
+                              juce::dontSendNotification);
+        return;
+    }
+
     oscStatusLab.setText (osc.statusText(), juce::dontSendNotification);
 
     if (! osc.isEnabled())

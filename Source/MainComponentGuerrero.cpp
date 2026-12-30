@@ -11,7 +11,11 @@
 #include "RecentDocuments.h"
 #endif
 
+#include "guerrero/core/CompositionIO.h"
+#include "guerrero/geometry/Station3D.h"
+
 #include <algorithm>
+#include <set>
 
 //==============================================================================
 // P0.2b: the message-thread half of the audio handoff.
@@ -31,16 +35,23 @@
 //==============================================================================
 namespace
 {
+    std::size_t remainingPageArcs (std::size_t existing)
+    {
+        constexpr std::size_t limit = upic::limits::kMaxArcsPerPage;
+        return limit - std::min (existing, limit);
+    }
+
     upic::GuerreroProjectionResult projectKind (const guerrero::Composition& c,
                                                 double pageSeconds,
-                                                upic::GuerreroProjectionKind kind)
+                                                upic::GuerreroProjectionKind kind,
+                                                std::size_t maxArcs)
     {
         switch (kind)
         {
             case upic::GuerreroProjectionKind::form:
                 return upic::projectCompositionForm (c, pageSeconds);
             case upic::GuerreroProjectionKind::events:
-                return upic::projectCompositionEvents (c, pageSeconds);
+                return upic::projectCompositionEvents (c, pageSeconds, std::nullopt, maxArcs);
             case upic::GuerreroProjectionKind::threads:
                 break;
         }
@@ -116,8 +127,65 @@ upic::GuerreroHostMaterial MainComponent::currentGuerreroMaterial() const
     return material;
 }
 
-void MainComponent::publishGuerreroSchedule()
+juce::String MainComponent::describeGuerreroVoiceMaterial (int voice) const
 {
+    const auto found = guerreroVoiceMaterials.find (voice);
+    const auto heading = "Performance material for voice " + juce::String (voice) + " · ";
+    if (found == guerreroVoiceMaterials.end())
+        return heading + "Draw material";
+
+    const auto& material = found->second;
+    if (material.mode == 1)
+        return heading + "Sample " + juce::String (material.sampleId);
+    if (material.mode == 2)
+        return heading + "Live input";
+    if (material.mode == 3)
+        return heading + "PM · " + juce::String (material.pmOps) + " operators";
+    return heading + "Oscillator · wave " + juce::String (material.waveformId);
+}
+
+juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture)
+{
+    if (voice <= 0 || ! guerreroDocument.hasDocument())
+        return "Select a score voice first.";
+
+    const auto found = guerreroVoiceMaterials.find (voice);
+    upic::GuerreroHostMaterial material;
+    if (capture)
+    {
+        if (found == guerreroVoiceMaterials.end()
+            && guerreroVoiceMaterials.size() == upic::kMaxGuerreroVoiceMaterials)
+            return "This piece has no free voice material slots.";
+
+        material = currentGuerreroMaterial();
+        if (material.mode == 1)
+        {
+            const juce::ScopedLock l (dataLock);
+            const auto loaded = std::any_of (sampleSlots.begin(), sampleSlots.end(), [&] (const auto& slot)
+            {
+                return slot.id == material.sampleId && slot.loaded();
+            });
+            if (! loaded)
+                return "Load the selected sample before assigning it.";
+        }
+    }
+    else if (found == guerreroVoiceMaterials.end())
+        return {};
+
+    beginEdit (capture ? "Set score voice material" : "Clear score voice material");
+    if (capture)
+        guerreroVoiceMaterials[voice] = material;
+    else
+        guerreroVoiceMaterials.erase (found);
+    markModelChanged();
+    publishGuerreroSchedule();
+    endEdit();
+    return {};
+}
+
+bool MainComponent::publishGuerreroSchedule()
+{
+    bool usesLiveInput = false;
     auto* snapshot = new upic::GuerreroScheduleSnapshot();
     snapshot->generation = ++guerreroScheduleGeneration;
 
@@ -150,6 +218,13 @@ void MainComponent::publishGuerreroSchedule()
                 if (command.kind != upic::GuerreroCommandKind::NoteOn)
                     continue;
 
+                if (! usesLiveInput)
+                {
+                    const auto found = guerreroVoiceMaterials.find (command.voiceId);
+                    usesLiveInput = (found != guerreroVoiceMaterials.end() ? found->second.mode
+                                                                         : snapshot->material.mode) == 2;
+                }
+
                 upic::score_render::EventMarker marker;
                 marker.startSec = (double) command.sample / rate;
                 marker.endSec = (double) (command.sample + command.durationSamples) / rate;
@@ -165,6 +240,7 @@ void MainComponent::publishGuerreroSchedule()
 
     score.setGuerreroEventMarkers (std::move (markers));
     guerreroSchedulePublisher.publish (snapshot);
+    return usesLiveInput;
 }
 
 #if UPIC_ALLOW_TEST_HOOKS
@@ -203,7 +279,7 @@ void MainComponent::projectGuerreroComposition()
         return;
     }
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads, curPage());
 
     const int added = insertGuerreroArcs (projected.arcs,
                                           "Project the Guerrero composition");
@@ -226,7 +302,7 @@ int MainComponent::projectGuerreroCompositionForTest()
     if (! projected.success)
         return -1;
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads, curPage());
 
     return insertGuerreroArcs (projected.arcs,
                                "Project the Guerrero composition");
@@ -250,7 +326,7 @@ void MainComponent::projectGuerreroForm()
         return;
     }
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form, curPage());
 
     const int added = insertGuerreroArcs (projected.arcs,
                                           "Project the Guerrero form");
@@ -273,7 +349,7 @@ int MainComponent::projectGuerreroFormForTest()
     if (! projected.success)
         return -1;
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form, curPage());
 
     return insertGuerreroArcs (projected.arcs,
                                "Project the Guerrero form");
@@ -289,7 +365,8 @@ void MainComponent::projectGuerreroEvents()
     }
 
     auto projected = upic::projectCompositionEvents (
-        guerreroDocument.composition(), curPage().durationSec);
+        guerreroDocument.composition(), curPage().durationSec, std::nullopt,
+        remainingPageArcs (curPage().arcs.size()));
 
     if (! projected.success)
     {
@@ -297,7 +374,7 @@ void MainComponent::projectGuerreroEvents()
         return;
     }
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events, curPage());
 
     const int added = insertGuerreroArcs (
         projected.arcs, "Project the Guerrero events (approximate)");
@@ -307,8 +384,12 @@ void MainComponent::projectGuerreroEvents()
         juce::String message = "Projected " + juce::String (added) + " note arcs";
         if (projected.rests > 0)
             message += "; " + juce::String ((int) projected.rests) + " rests omitted";
-        if (projected.skipped > 0)
-            message += "; " + juce::String ((int) projected.skipped) + " did not fit";
+        if (projected.capacitySkipped > 0)
+            message += "; " + juce::String ((int) projected.capacitySkipped)
+                     + " tones did not fit under the page arc limit";
+        if (projected.skipped > projected.capacitySkipped)
+            message += "; " + juce::String ((int) (projected.skipped - projected.capacitySkipped))
+                     + " tones outside the time or pitch range";
         message += " (arcs cannot represent note-off/rest semantics)";
         flash (message);
     }
@@ -321,12 +402,13 @@ int MainComponent::projectGuerreroEventsForTest()
         return -1;
 
     auto projected = upic::projectCompositionEvents (
-        guerreroDocument.composition(), curPage().durationSec);
+        guerreroDocument.composition(), curPage().durationSec, std::nullopt,
+        remainingPageArcs (curPage().arcs.size()));
 
     if (! projected.success)
         return -1;
 
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events);
+    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events, curPage());
 
     return insertGuerreroArcs (
         projected.arcs, "Project the Guerrero events (approximate)");
@@ -347,7 +429,8 @@ int MainComponent::projectGuerreroEventsForTest()
 // be baked then.
 //==============================================================================
 void MainComponent::bindGuerreroProjection (std::vector<upic::GuerreroImportArc>& arcs,
-                                            upic::GuerreroProjectionKind kind) const
+                                            upic::GuerreroProjectionKind kind,
+                                            const upic::Page& page) const
 {
     const auto identity = guerreroDocument.identity();
 
@@ -362,6 +445,8 @@ void MainComponent::bindGuerreroProjection (std::vector<upic::GuerreroImportArc>
         a.documentBinding.documentIdentity = identity;
         a.documentBinding.documentRevision = guerreroDocument.revision();
         a.documentBinding.projection = (int) kind;
+        a.documentBinding.pageId = page.id;
+        a.documentBinding.pageDurationSec = page.durationSec;
     }
 }
 
@@ -373,22 +458,25 @@ int MainComponent::staleGuerreroArcCount()
 
     int n = 0;
     const juce::ScopedLock l (dataLock);
-    for (const auto& a : curPage().arcs)
-        if (isStaleGuerreroBinding (a.documentBinding, identity))
-            ++n;
+    for (const auto& page : pages)
+        for (const auto& a : page.arcs)
+            if (isStaleGuerreroBinding (a.documentBinding, identity, page))
+                ++n;
     return n;
 }
 
-// A binding is stale when it was projected from a DIFFERENT document and the
-// caller has neither frozen it nor adopted it. An adopted arc has no
-// projection to re-run, so it is never stale; a frozen one is kept as it is.
+// A live projection must match the document and its target page.
+// Older bindings without a page stamp become fresh after a re-bake.
 bool MainComponent::isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
-                                            std::uint64_t identity)
+                                            std::uint64_t identity,
+                                            const upic::Page& page)
 {
     return binding.bound
         && ! binding.frozen
         && binding.projection != (int) upic::GuerreroProjectionKind::adopted
-        && binding.documentIdentity != identity;
+        && (binding.documentIdentity != identity
+            || binding.pageId != page.id
+            || binding.pageDurationSec != page.durationSec);
 }
 
 int MainComponent::freezeGuerreroProjection (bool frozen)
@@ -444,14 +532,24 @@ int MainComponent::rebindGuerreroProjection()
     beginEdit ("Rebind the Guerrero projection to the current document");
     {
         const juce::ScopedLock l (dataLock);
-        for (auto& a : curPage().arcs)
+        auto& page = curPage();
+        for (auto& a : page.arcs)
         {
-            if (! a.documentBinding.bound) continue;
-            if (a.documentBinding.documentIdentity == identity
-                && a.documentBinding.documentRevision == guerreroDocument.revision())
+            auto& binding = a.documentBinding;
+            if (! binding.bound) continue;
+            const bool projected = binding.projection != (int) upic::GuerreroProjectionKind::adopted;
+            const bool matchesPage = ! projected
+                || (binding.pageId == page.id && binding.pageDurationSec == page.durationSec);
+            if (binding.documentIdentity == identity
+                && binding.documentRevision == guerreroDocument.revision() && matchesPage)
                 continue;
-            a.documentBinding.documentIdentity = identity;
-            a.documentBinding.documentRevision = guerreroDocument.revision();
+            binding.documentIdentity = identity;
+            binding.documentRevision = guerreroDocument.revision();
+            if (projected)
+            {
+                binding.pageId = page.id;
+                binding.pageDurationSec = page.durationSec;
+            }
             ++changed;
         }
     }
@@ -540,78 +638,91 @@ void MainComponent::rebakeGuerreroDocument()
         return;
     }
 
-    // The stale arcs of this page, and the projections that made them.
-    std::vector<int> staleIds;
-    std::vector<int> kinds;
-    double pageSeconds = 0.0;
+    struct StalePage
+    {
+        std::size_t index;
+        std::set<upic::GuerreroProjectionKind> kinds;
+    };
+    std::vector<StalePage> targets;
     {
         const juce::ScopedLock l (dataLock);
-        pageSeconds = curPage().durationSec;
-        for (const auto& a : curPage().arcs)
+        for (std::size_t index = 0; index < pages.size(); ++index)
         {
-            if (! isStaleGuerreroBinding (a.documentBinding, identity)) continue;
-            staleIds.push_back (a.id);
-            if (std::find (kinds.begin(), kinds.end(), a.documentBinding.projection)
-                == kinds.end())
-                kinds.push_back (a.documentBinding.projection);
+            const auto& page = pages[index];
+            StalePage target {index, {}};
+            for (const auto& arc : page.arcs)
+                if (isStaleGuerreroBinding (arc.documentBinding, identity, page))
+                    target.kinds.insert ((upic::GuerreroProjectionKind) arc.documentBinding.projection);
+            if (! target.kinds.empty())
+                targets.push_back (std::move (target));
         }
     }
 
-    if (staleIds.empty())
+    if (targets.empty())
     {
-        flash ("The Guerrero projection on this page is fresh");
+        flash ("The Guerrero projections in this piece are fresh");
         return;
     }
 
-    // The projections are run in a fixed order, so the same re-bake always
-    // produces the same page.
-    std::sort (kinds.begin(), kinds.end());
-
     beginEdit ("Re-bake the Guerrero projection");
 
-    int removed = 0;
-    {
-        const juce::ScopedLock l (dataLock);
-        auto& arcs = curPage().arcs;
-        arcs.erase (std::remove_if (arcs.begin(), arcs.end(),
-                                    [&staleIds] (const upic::Arc& a)
-                                    {
-                                        return std::find (staleIds.begin(), staleIds.end(), a.id)
-                                               != staleIds.end();
-                                    }),
-                    arcs.end());
-        removed = (int) staleIds.size();
-    }
-
     int added = 0;
-    for (const int kind : kinds)
+    int removed = 0;
+    std::size_t capacitySkipped = 0;
+    std::size_t otherSkipped = 0;
+    juce::String firstFailure;
+    for (const auto& target : targets)
     {
-        auto projected = projectKind (guerreroDocument.composition(), pageSeconds,
-                                      (upic::GuerreroProjectionKind) kind);
-        if (! projected.success)
-            continue;
+        auto& page = pages[target.index];
+        {
+            const juce::ScopedLock l (dataLock);
+            const auto stale = std::remove_if (page.arcs.begin(), page.arcs.end(), [&] (const upic::Arc& arc)
+            {
+                return isStaleGuerreroBinding (arc.documentBinding, identity, page);
+            });
+            removed += (int) (page.arcs.end() - stale);
+            page.arcs.erase (stale, page.arcs.end());
+        }
 
-        bindGuerreroProjection (projected.arcs, (upic::GuerreroProjectionKind) kind);
+        for (const auto kind : target.kinds)
+        {
+            auto projected = projectKind (guerreroDocument.composition(), page.durationSec,
+                                          kind, remainingPageArcs (page.arcs.size()));
+            capacitySkipped += projected.capacitySkipped;
+            otherSkipped += projected.skipped - projected.capacitySkipped;
+            if (! projected.success)
+            {
+                if (firstFailure.isEmpty())
+                    firstFailure = "Page " + juce::String ((int) target.index + 1)
+                                 + " — " + juce::String (projected.error);
+                continue;
+            }
 
-        int skipped = 0;
-        juce::String reason;
-        std::vector<int> ids;
-        added += insertGuerreroArcsInCommand (projected.arcs, &ids, skipped, reason);
+            bindGuerreroProjection (projected.arcs, kind, page);
+            int skipped = 0;
+            juce::String reason;
+            added += insertGuerreroArcsInCommand (page, projected.arcs, nullptr, skipped, reason);
+            otherSkipped += (std::size_t) skipped;
+        }
     }
 
-    if (removed > 0 || added > 0)
-    {
-        refreshBoxes();
-        updateStatus();
-        score.repaint();
-        markModelChanged();
-        publishModelSnapshot();
-    }
-
+    refreshBoxes();
+    updateStatus();
+    score.repaint();
+    markModelChanged();
+    publishModelSnapshot();
     endEdit();
 
-    flash ("Re-baked the Guerrero projection: " + juce::String (removed)
-           + " stale arc(s) replaced by " + juce::String (added));
+    auto message = "Re-baked " + juce::String ((int) targets.size()) + " page(s): " + juce::String (removed)
+                 + " stale arc(s) replaced by " + juce::String (added);
+    if (capacitySkipped > 0)
+        message += "; " + juce::String ((int) capacitySkipped)
+                 + " tones did not fit under the page arc limit";
+    if (otherSkipped > 0)
+        message += "; " + juce::String ((int) otherSkipped) + " other item(s) omitted";
+    if (firstFailure.isNotEmpty())
+        message += "; " + firstFailure;
+    flash (message);
 }
 
 void MainComponent::undoGuerreroDocument()
@@ -721,7 +832,7 @@ bool MainComponent::restoreGuerreroDocumentAutosave()
     guerreroAutosaveError.clear();
     publishGuerreroSchedule();
     refreshGuerreroWorkbench();
-    refreshLabWorkspaceFromDocument();
+    refreshLabWorkspaceFromDocument (true);
     updateStatus();
     return true;
 }
@@ -790,7 +901,7 @@ void MainComponent::loadGuerreroDocumentWithDialog()
             // workspace, when it exists, resyncs to the same document.
             sp->guerreroWorkbench.setDocument (&sp->guerreroDocument);
             sp->refreshGuerreroWorkbench();
-            sp->refreshLabWorkspaceFromDocument();
+            sp->refreshLabWorkspaceFromDocument (true);
             sp->updateStatus();
             sp->flash ("Loaded the Guerrero composition: "
                        + juce::String ((int) c.envelopes.size()) + " envelopes, "
@@ -800,6 +911,66 @@ void MainComponent::loadGuerreroDocumentWithDialog()
                        + juce::String ((int) c.sections.size()) + " sections");
 #endif
         });
+}
+
+void MainComponent::importGuerreroStationWithDialog()
+{
+    upic::file_picker::openFile ("Import 3D Station score",
+                               upic::paths::documentsDirectory(), "*.station3d",
+        [safe = juce::Component::SafePointer<MainComponent> (this)] (const juce::URL& url)
+        {
+            if (safe != nullptr && url.isWellFormed())
+                safe->importGuerreroStation (url);
+        });
+}
+
+bool MainComponent::importGuerreroStation (const juce::URL& url)
+{
+    upic::PickedFile picked;
+    juce::String readError;
+    if (! upic::readPickedFile (url, picked, (juce::int64) guerrero::kMaxCompositionDocumentBytes, readError))
+    {
+        flash ("Station import refused: " + readError);
+        return false;
+    }
+
+    const auto text = picked.file.loadFileAsString().toStdString();
+    const auto filename = picked.name.toStdString();
+    std::size_t count = 0;
+    std::string error;
+    const std::string label = "Import station";
+    const auto import = [&] (guerrero::Composition& score, std::string& reason)
+    {
+        return guerrero::station::importStationScore (text, filename, score, count, reason);
+    };
+    bool success = false;
+    if (guerreroDocument.hasDocument())
+    {
+        success = guerreroDocument.editComposition (import, error, label);
+    }
+    else
+    {
+        guerrero::Composition score;
+        score.name = filename;
+        score.tempoMap = {{guerrero::RationalBeatTime {}, 120.0}};
+        success = import (score, error);
+        if (success)
+            guerreroDocument.setComposition (std::move (score), label);
+    }
+    if (! success)
+    {
+        flash ("Station import refused: " + juce::String (error));
+        return false;
+    }
+
+    publishGuerreroSchedule();
+    saveGuerreroDocumentAutosave();
+    guerreroWorkbench.setDocument (&guerreroDocument);
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument();
+    updateStatus();
+    flash ("Imported " + juce::String ((int) count) + " station events from " + picked.name);
+    return true;
 }
 
 void MainComponent::saveGuerreroDocumentWithDialog()
@@ -848,7 +1019,7 @@ void MainComponent::loadGuerreroDocumentFromFile (const juce::File& file)
     // workspace, when it exists, resyncs to the same document.
     guerreroWorkbench.setDocument (&guerreroDocument);
     refreshGuerreroWorkbench();
-    refreshLabWorkspaceFromDocument();
+    refreshLabWorkspaceFromDocument (true);
     updateStatus();
     rememberRecentGuerreroDocument (file);
     flash ("Loaded the Guerrero composition: "
@@ -964,6 +1135,7 @@ void MainComponent::showGuerreroWorkbench()
         freezeGuerreroProjection (! hasFrozenGuerreroArcs());
         refresh();
     };
+    guerreroWorkbench.onImportStation = [this] { importGuerreroStationWithDialog(); };
     guerreroWorkbench.onAdoptArcs = [this, refresh] { adoptUnboundGuerreroArcs(); refresh(); };
 #if UPIC_LAB_WORKSPACE
     guerreroWorkbench.onOpenInLab = [this] { openLabFromWorkbench(); };
@@ -1034,15 +1206,25 @@ void MainComponent::openLabFromWorkbench()
 #endif
 }
 
-void MainComponent::refreshLabWorkspaceFromDocument()
+#if UPIC_LAB_WORKSPACE
+void MainComponent::refreshLabVoiceMaterial()
+{
+    if (labWorkspace != nullptr)
+        labWorkspace->labComponent().refreshHostVoiceMaterial();
+}
+#endif
+
+void MainComponent::refreshLabWorkspaceFromDocument (bool reopenStation)
 {
 #if UPIC_LAB_WORKSPACE
     if (labWorkspace != nullptr)
     {
         // A host-side edit, undo/redo or load ends any lab audition.
         labWorkspace->stopLabPlayback();
-        labWorkspace->labComponent().refreshFromDocument();
+        labWorkspace->labComponent().refreshFromDocument (reopenStation);
     }
+#else
+    juce::ignoreUnused (reopenStation);
 #endif
 }
 
@@ -1139,7 +1321,44 @@ void MainComponent::showLabWorkspace()
         // Phase 4: lab Play/Stop is served by the host's own audio callback;
         // the lab never constructs a second audio device here.
         auto& labUi = labWorkspace->labComponent();
+        labUi.setHostVoiceMaterials ([this] (int voice) { return describeGuerreroVoiceMaterial (voice); },
+                                     [this] (int voice, bool capture) { return editGuerreroVoiceMaterial (voice, capture); });
+        labUi.setUpicProjectionLossPreview ([this] (const guerrero::Composition& composition)
+        {
+            const auto& page = curPage();
+            auto projected = upic::projectCompositionEvents (
+                composition, page.durationSec, std::nullopt, remainingPageArcs (page.arcs.size()));
+            return compositionlab::UpicProjectionLossPreview {currentPage + 1, std::move (projected.lossItems)};
+        });
+        labUi.onCompositionTreeSelection = [this] (const auto& events)
+        {
+            std::set<std::pair<bool, std::uint64_t>> selectedEvents;
+            for (const auto& event : events)
+                selectedEvents.emplace (event.secondLayer, event.id);
+            const auto identity = guerreroDocument.identity();
+            std::vector<int> selectedArcs;
+            for (const auto& arc : curPage().arcs)
+            {
+                const auto& binding = arc.documentBinding;
+                if (binding.bound && binding.documentIdentity == identity
+                    && binding.projection == (int) upic::GuerreroProjectionKind::events
+                    && selectedEvents.count ({binding.sourceIsSecondLayer, binding.sourceEventId}) != 0)
+                    selectedArcs.push_back (arc.id);
+            }
+            score.setSelectedArcs (selectedArcs);
+            document.selection().arcSelection = selectedArcs;
+            document.selection().arc = selectedArcs.empty() ? -1 : selectedArcs.front();
+            if (arcListDirty)
+                rebuildArcList();
+            arcListPanel.setSelectedArcs (currentPage, selectedArcs);
+        };
         labUi.onPlayRequested = [this] { toggleLabPlayback(); };
+        labUi.onAuditionRequested = [this] (const guerrero::Composition& audition,
+                                           guerrero::OfflineRenderTimbre timbre)
+        {
+            startLabPlayback (&audition, timbre);
+            return labPlaybackError;
+        };
         labUi.onStopRequested = [this] { stopLabPlayback(); };
         labUi.onSeekRequested = [this] (double fraction) { seekLabPlayback (fraction); };
         labUi.onPlaybackState = [this]

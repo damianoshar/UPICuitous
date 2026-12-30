@@ -79,8 +79,8 @@ namespace upic
         int    pmIndexEnv = 0;       // PM: envelope shaping the index (0 = flat)
         double pmFeedback = 0.0;     // PM: feedback coefficient (0..1)
         int    pmOps = 2;          // PM: 2 or 4 operators
-        double pmR2 = 2.0, pmR3 = 3.0, pmR4 = 5.0;  // PM: modulator ratios (4-op)
-        double pmI2 = 1.0, pmI3 = 1.0, pmI4 = 1.0;  // PM: stage indices (4-op)
+        double pmR2 = 2.0, pmR3 = 3.0;  // PM: modulator ratios (4-op)
+        double pmI2 = 1.0, pmI3 = 1.0;  // PM: stage indices (4-op)
 
         //---------------- the discrete frequency space (v1.32) ----------------
         // The UPIC's frequency space could be "non-discrete" - the
@@ -154,9 +154,8 @@ namespace upic
                 && pmRatio == other.pmRatio && pmIndex == other.pmIndex
                 && pmIndexEnv == other.pmIndexEnv && pmFeedback == other.pmFeedback
                 && pmOps == other.pmOps && pmR2 == other.pmR2 && pmR3 == other.pmR3
-                && pmR4 == other.pmR4 && pmI2 == other.pmI2 && pmI3 == other.pmI3
-                && pmI4 == other.pmI4 && stepDivisions == other.stepDivisions
-                && interp == other.interp && amplitudeTableId == other.amplitudeTableId
+                && pmI2 == other.pmI2 && pmI3 == other.pmI3
+                && stepDivisions == other.stepDivisions && interp == other.interp && amplitudeTableId == other.amplitudeTableId
                 && modulatorArcId == other.modulatorArcId && modTarget == other.modTarget
                 && modArcDepth == other.modArcDepth && modAlign == other.modAlign
                 && channelId == other.channelId && space == other.space

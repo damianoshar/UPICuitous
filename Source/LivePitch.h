@@ -74,6 +74,17 @@ inline constexpr double kLiveMaxRatio = 16.0;       // 4 octaves up
 inline constexpr double kLiveTapeMinRatio = 0.5;
 inline constexpr double kLiveTapeMaxRatio = 2.0;
 
+struct LiveInputView
+{
+    const float* left = nullptr;
+    const float* right = nullptr;
+    int size = 0;
+    std::int64_t writeEnd = 0;
+    bool reversed = false;
+
+    bool available() const noexcept { return left != nullptr && size >= 64; }
+};
+
 // Shared ring read: mono mix of the stereo ring, linear interpolation, held
 // at the newest written frame and silent outside the ring.
 inline float readLiveRing(const float* ringA, const float* ringB, int size,

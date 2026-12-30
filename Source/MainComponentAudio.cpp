@@ -1,4 +1,4 @@
-﻿#include "MainComponent.h"
+#include "MainComponent.h"
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -302,7 +302,7 @@ void MainComponent::startPlayback()
         // the audio thread only takes the finished snapshot. The event
         // renderer keeps the transport position, so a Play at 5 s does not
         // replay the composition's beat-zero notes.
-        publishGuerreroSchedule();
+        hasLive = publishGuerreroSchedule();
 #endif
 
         // Stopped: a fresh start.
@@ -336,7 +336,11 @@ void MainComponent::startPlayback()
 
     // Live arcs are silent without input: enable it on first playback.
     if (hasLive && ! inputEnabled)
-        ensureLiveInputFor([](bool){});
+        ensureLiveInputFor ([safe = juce::Component::SafePointer<MainComponent> (this)] (bool ready)
+        {
+            if (safe != nullptr && ! ready)
+                safe->flash ("Live material is silent without audio input");
+        });
     score.setPlaying(true);
     playBtn.setButtonText("Playing...");
 }
@@ -378,7 +382,7 @@ void MainComponent::stopPlayback(bool fromAudio)
 void MainComponent::prepareAudioBuffers (int samplesPerBlockExpected)
 {
     const int n = juce::jmax (kMaxAudioBlock, samplesPerBlockExpected);
-    scoreBuf.setSize (2, n, false, false, true);
+    scoreBuf.setSize (pluginMode_ ? upic::limits::kMaxChannels : 2, n, false, false, true);
     freezeBuf.setSize (2, n, false, false, true);
     sampleExtractBuf.setSize (2, n, false, false, true);
     // M6: the input scratch too. The tap used to grow it inside the audio
@@ -523,7 +527,7 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     // thread (a glitch waiting to happen).
     prepareAudioBuffers (samplesPerBlockExpected);
     scoreGain = 1.0f;
-    scoreTail = 0.0f;
+    scoreTail.fill (0.0f);
     masterSmoothed = masterGain.load();
     inGainSmoothed = inputGain.load();
     // Device restarted under a running take: the buffered rate is stale, so
@@ -566,6 +570,27 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     auto* const guerreroSchedule = guerreroSchedulePublisher.take (guerreroScheduleLive);
 #endif
     const bool mon = tapLiveInput(info);
+
+    // v1.5: publish the live input ring view for mode-2 (live input) arcs
+    const int revFrames = revBufFrames.load(std::memory_order_relaxed);
+    if (revFrames > 0 && revBuf[revPlayIdx].getNumSamples() >= revFrames)
+    {
+        // v1.20/1.21: the reverse - the shifter can read the frozen, mirrored
+        // segment instead of the live ring. The arc decides which one (the
+        // arc list's Rev box). v1.30: the capture runs continuously, so the
+        // global transport reverse can force the live input backwards even
+        // when the Live tab's Rev button is off.
+        const auto& play = revBuf[revPlayIdx];
+        engine.setLiveReverse(play.getReadPointer(0),
+                              play.getNumChannels() > 1 ? play.getReadPointer(1) : nullptr,
+                              revFrames, (long long) revPlayHead, liveTapActive);
+    }
+    else
+    {
+        engine.setLiveReverse(nullptr, nullptr, 0, 0, false);
+    }
+    engine.setLiveInput(liveRingA.data(), liveRingB.data(), liveRingSize,
+                        liveWritePos, liveTapActive);
     // v1.33.4 (M24): only the OUTPUT channels are cleared and written. A
     // host layout can have more input channels than output ones (stereo in,
     // mono out), and the extra input channels may be read-only memory - the
@@ -581,7 +606,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     // prepareAudioBuffers/prepareToPlay. Never grow them here: a host that
     // sends a block larger than the prepared capacity gets silence, not an
     // audio-thread allocation (and never an out-of-bounds write).
-    if (scoreBuf.getNumChannels() < 2 || scoreBuf.getNumSamples() < n
+    const int scoreChannelCount = pluginMode_ ? juce::jmax (2, outCh) : 2;
+    if (outCh == 0 || scoreBuf.getNumChannels() < scoreChannelCount || scoreBuf.getNumSamples() < n
         || freezeBuf.getNumChannels() < 2 || freezeBuf.getNumSamples() < n
         || sampleExtractBuf.getNumChannels() < 2 || sampleExtractBuf.getNumSamples() < n)
         return;
@@ -605,9 +631,11 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
     // v1.33.4 (M21): the buffers are preallocated for the largest block a
     // host may send (prepareAudioBuffers). The capacity check above refuses
     // an oversized host block instead of allocating on the audio thread.
-    scoreBuf.clear();
-    float* SL = scoreBuf.getWritePointer(0);
-    float* SR = scoreBuf.getWritePointer(1);
+    for (int c = 0; c < scoreChannelCount; ++c)
+        scoreBuf.clear (c, 0, n);
+    auto* const* scoreChannels = scoreBuf.getArrayOfWritePointers();
+    float* SL = scoreChannels[0];
+    float* SR = scoreChannels[1];
 
     freezeBuf.clear();
     float* FL = freezeBuf.getWritePointer(0);
@@ -873,7 +901,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
             if (playingAtStart && ! dragMuted)
             {
                 rendered = true;
-                renderScoreBlock(*snap, SL, SR, n, sr);
+                renderScoreBlock (*snap, scoreChannels, scoreChannelCount, n, sr);
                 // v1.25 (wave 22): direction-change crossfade. Applied on top of
                 // the rendered score; the scoreGain path is forced to 1.0 so it
                 // does not double-ramp.
@@ -897,8 +925,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
                             if (pos > kDirCrossfadeSamples) pos = kDirCrossfadeSamples;
                             g = (float) pos / (float) kDirCrossfadeSamples;
                         }
-                        SL[i] *= g;
-                        if (SR != nullptr) SR[i] *= g;
+                        for (int c = 0; c < scoreChannelCount; ++c)
+                            scoreChannels[c][i] *= g;
                     }
                     if (dirFadeOutRemaining > 0)
                     {
@@ -928,23 +956,27 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
             guerreroRenderer.seek (0.0);
 
         if (! dragMuted
-            && guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR))
+            && guerreroRenderer.render (guerreroSchedule, snap, playingAtStart, n, SL, SR,
+                                        engine.liveInputView (audioPlayRate < 0.0),
+                                        (upic::LiveShifter::Mode) engine.getLivePitchMode(),
+                                        engine.getLiveGrainMs()))
             rendered = true;
 #endif
     }
 
     // v1.15: fade the score in/out, so that no block boundary can click
-    applyScoreFade (SL, SR, n, scoreFadeN, rendered, modelChanged, transportStarting);
+    applyScoreFade (scoreChannels, scoreChannelCount, n, scoreFadeN, rendered,
+                    modelChanged, transportStarting);
 
     // F1: the transport's one gain envelope (start and stop) belongs to the
     // score, not the monitor input - stopping must not fade a live mic.
     // `scoreAudible` is the same condition applyScoreFade fades in on: a
     // model-change block is silent, and the start fade must not be spent on
     // it (the first audible block would begin part-way up the ramp).
-    applyTransportGain (SL, SR, n, sr, rendered && ! modelChanged);
+    applyTransportGain (scoreChannels, scoreChannelCount, n, sr, rendered && ! modelChanged);
 
     // add the score to the output (the monitor mix is already in there)
-    mixMasterGain (L, R, SL, SR, n);
+    mixMasterGain (info, scoreChannels, juce::jmin (outCh, scoreChannelCount));
     if (! pluginMode_)
     {
         const auto route = audioPreviewRouteFromToken (previewRouter.routeToken());
@@ -987,7 +1019,8 @@ void MainComponent::mixMonitorInput (float* L, float* R, int n)
     }
 }
 
-void MainComponent::applyScoreFade (float* SL, float* SR, int n, int scoreFadeN,
+void MainComponent::applyScoreFade (float* const* scoreChannels, int channelCount, int n,
+                                    int scoreFadeN,
                                     bool rendered, bool modelChanged,
                                     bool transportStarting)
 {
@@ -1009,11 +1042,19 @@ void MainComponent::applyScoreFade (float* SL, float* SR, int n, int scoreFadeN,
                 // fade-in peaked at 21x, an audible blast after a model change)
                 const float k = juce::jmin(1.0f, (float) i / (float) scoreFadeN);
                 const float g = scoreGain + (1.0f - scoreGain) * k;
-                SL[i] *= g; SR[i] *= g;
+                for (int c = 0; c < channelCount; ++c)
+                    scoreChannels[c][i] *= g;
             }
             scoreGain = 1.0f;
         }
-        scoreTail = (n > 0) ? SL[n - 1] : 0.0f;
+        scoreTail.fill (0.0f);
+        if (n > 0)
+        {
+            for (int c = 0; c < channelCount; ++c)
+                scoreTail[(size_t) c] = scoreChannels[c][n - 1];
+            if (channelCount == 2)
+                scoreTail[1] = scoreTail[0];
+        }
     }
     else
     {
@@ -1023,22 +1064,26 @@ void MainComponent::applyScoreFade (float* SL, float* SR, int n, int scoreFadeN,
         for (int i = 0; i < n; ++i)
         {
             const float k = juce::jmin(1.0f, (float) i / (float) scoreFadeN);
-            const float v = scoreTail * scoreGain * (1.0f - k);
-            SL[i] = v; SR[i] = v;
+            for (int c = 0; c < channelCount; ++c)
+                scoreChannels[c][i] = scoreTail[(size_t) c] * scoreGain * (1.0f - k);
         }
         scoreGain = 0.0f;
-        scoreTail = 0.0f;
+        scoreTail.fill (0.0f);
     }
 }
 
-void MainComponent::mixMasterGain (float* L, float* R, const float* SL, const float* SR, int n)
+void MainComponent::mixMasterGain (const juce::AudioSourceChannelInfo& output,
+                                   float* const* scoreChannels, int channelCount)
 {
-    for (int i = 0; i < n; ++i)
+    std::array<float*, upic::limits::kMaxChannels> dest {};
+    for (int c = 0; c < channelCount; ++c)
+        dest[(size_t) c] = output.buffer->getWritePointer (c, output.startSample);
+    for (int i = 0; i < output.numSamples; ++i)
     {
         // v1.15: the master gain is smoothed per sample (a step = a click)
         masterSmoothed += (masterGain.load() - masterSmoothed) * kGainSmooth;
-        L[i] += SL[i] * masterSmoothed;
-        if (R != nullptr) R[i] += SR[i] * masterSmoothed;
+        for (int c = 0; c < channelCount; ++c)
+            dest[(size_t) c][i] += scoreChannels[c][i] * masterSmoothed;
     }
 }
 
@@ -1235,7 +1280,8 @@ void MainComponent::renderScrubFreeze (const ModelSnapshot& snap, AudioBlock& b,
     }
 }
 
-void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
+void MainComponent::applyTransportGain (float* const* scoreChannels, int channelCount,
+                                       int n, double sr,
                                         bool scoreAudible)
 {
     // R6.1: the state is the machine's.
@@ -1291,8 +1337,8 @@ void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
                 transportRampTotal = 0;
             }
         }
-        SL[i] *= transportGain;
-        if (SR != nullptr) SR[i] *= transportGain;
+        for (int c = 0; c < channelCount; ++c)
+            scoreChannels[c][i] *= transportGain;
     }
 
     // Complete the two edges. The compare-exchange is the race fix: a Play
@@ -1325,32 +1371,12 @@ void MainComponent::applyTransportGain (float* SL, float* SR, int n, double sr,
 // fades it, so a block that cannot be rendered is a dip instead of a click.
 // v1.18 (wave 15): renders from an immutable snapshot; the audio thread never
 // takes dataLock and never touches the message thread's model.
-void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float* SR, int n, double sr)
+void MainComponent::renderScoreBlock (const ModelSnapshot& snap, float* const* scoreChannels,
+                                      int channelCount, int n, double sr)
 {
     // v1.33.4 (L14): the rate is handed down from the callback, which read
     // it once for the block (it crosses the thread boundary, so it is
     // atomic).
-
-    // v1.5: publish the live input ring view for mode-2 (live input) arcs
-    const int revFrames = revBufFrames.load(std::memory_order_relaxed);
-    if (revFrames > 0 && revBuf[revPlayIdx].getNumSamples() >= revFrames)
-    {
-        // v1.20/1.21: the reverse - the shifter can read the frozen, mirrored
-        // segment instead of the live ring. The arc decides which one (the
-        // arc list's Rev box). v1.30: the capture runs continuously, so the
-        // global transport reverse can force the live input backwards even
-        // when the Live tab's Rev button is off.
-        const auto& play = revBuf[revPlayIdx];
-        engine.setLiveReverse(play.getReadPointer(0),
-                              play.getNumChannels() > 1 ? play.getReadPointer(1) : nullptr,
-                              revFrames, (long long) revPlayHead, liveTapActive);
-    }
-    else
-    {
-        engine.setLiveReverse(nullptr, nullptr, 0, 0, false);
-    }
-    engine.setLiveInput(liveRingA.data(), liveRingB.data(), liveRingSize,
-                        liveWritePos, liveTapActive);
 
     const auto publishPlayhead = [this]
     { playheadPublished.store(audioPlayhead, std::memory_order_relaxed); };
@@ -1369,6 +1395,17 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
     // Render in sub-chunks split at the page boundary so looping never
     // leaves an unrendered (silent) tail at the seam.
     int offset = 0;
+    const auto renderPage = [&] (const upic::Page& page, int samples, double rate)
+    {
+        std::array<float*, upic::limits::kMaxChannels> outputs {};
+        for (int c = 0; c < channelCount; ++c)
+            outputs[(size_t) c] = scoreChannels[c] + offset;
+        engine.render (page, audioPlayhead, snap.waveforms, snap.envelopes,
+                       snap.slots, outputs[0], outputs[1], samples, 1.0f, rate,
+                       false, snap.lutsFor (audioPage), &snap.amplitudeTables,
+                       snap.overridesFor (audioPage), &snap.channelMix,
+                       outputs.data(), channelCount);
+    };
     while (offset < n)
     {
         if (snap.pages.empty())
@@ -1451,12 +1488,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     seqRate = juce::jlimit (-4.0, 4.0, seqRate);
                     if (std::abs (seqRate) < 1.0e-4) seqRate = 1.0e-4; // a hold
                 }
-                engine.render (spg, audioPlayhead, snap.waveforms, snap.envelopes,
-                               snap.slots, SL + offset,
-                               SR != nullptr ? SR + offset : nullptr, chunk, 1.0f,
-                               seqRate, false, snap.lutsFor (audioPage),
-                               &snap.amplitudeTables, snap.overridesFor (audioPage),
-                               &snap.channelMix);
+                renderPage (spg, chunk, seqRate);
                 offset += chunk;
                 const double nextT = t0 + (double) chunk / sr;
                 seqClock.store (seq->loop && len > 1.0e-6
@@ -1592,10 +1624,7 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
         const double s1 = pg.scoreAtAudioTime (a1);
         const double blockRate = rate * pg.averageRate (audioPlayhead, (double) chunk * rate / sr);
 
-        engine.render(pg, audioPlayhead, snap.waveforms, snap.envelopes, snap.slots,
-                      SL + offset, (SR != nullptr ? SR + offset : nullptr), chunk, 1.0f,
-                      blockRate, false, snap.lutsFor (audioPage), &snap.amplitudeTables,
-                      snap.overridesFor (audioPage), &snap.channelMix);
+        renderPage (pg, chunk, blockRate);
 
         if (! snap.loopPage && ((reverse && audioPage == 0) || (! reverse && audioPage + 1 >= (int) snap.pages.size())))
         {
@@ -1605,8 +1634,8 @@ void MainComponent::renderScoreBlock(const ModelSnapshot& snap, float* SL, float
                     ? (audioPlayhead + (double) k / sr)
                     : (pg.durationSec - (audioPlayhead + (double) k / sr));
                 const float g = (float) upic::stopFadeGain(tEnd, kStopFadeSec);
-                SL[offset + k] *= g;
-                SR[offset + k] *= g;
+                for (int c = 0; c < channelCount; ++c)
+                    scoreChannels[c][offset + k] *= g;
             }
         }
 
@@ -1772,7 +1801,7 @@ void MainComponent::closeAudioSettings()
 //==============================================================================
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 
-void MainComponent::startLabPlayback()
+void MainComponent::startLabPlayback (const guerrero::Composition* audition, guerrero::OfflineRenderTimbre timbre)
 {
     labPlaybackError.clear();
 
@@ -1790,7 +1819,7 @@ void MainComponent::startLabPlayback()
         fail ("No audio device is open.");
         return;
     }
-    if (! guerreroDocument.hasDocument())
+    if (audition == nullptr && ! guerreroDocument.hasDocument())
     {
         fail ("Load a composition first.");
         return;
@@ -1804,7 +1833,9 @@ void MainComponent::startLabPlayback()
     guerrero::OfflineRenderOptions options;
     options.sampleRate = rate;
     options.channels = 2;
-    const auto rendered = guerrero::renderComposition (guerreroDocument.composition(), options);
+    options.timbre = timbre;
+    const auto& composition = audition != nullptr ? *audition : guerreroDocument.composition();
+    const auto rendered = guerrero::renderComposition (composition, options);
     if (! rendered.success || rendered.samples.empty())
     {
         fail (rendered.success ? juce::String ("Nothing to play.")

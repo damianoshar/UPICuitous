@@ -25,6 +25,7 @@
 #include <JuceHeader.h>
 
 #include <exception>
+#include <functional>
 #include <string>
 
 #include "PieceCodec.h"
@@ -166,7 +167,9 @@ namespace upic
     // measured first: a piece over the cap is refused and the destination
     // is not touched, so the app never writes a piece it cannot reopen.
     inline DocumentWriteResult writeDocument (const juce::URL& url, const PieceModel& model,
-                                              juce::int64 maxBytes)
+                                              juce::int64 maxBytes,
+                                              const juce::var& compositionAttachment = {},
+                                              const std::function<bool (juce::String&)>& prepareAttachment = {})
     {
         DocumentWriteResult out;
 
@@ -180,7 +183,10 @@ namespace upic
         // samples become base64, and that is the heavy part. The window's
         // own save path runs this on a worker thread, so the message
         // thread is not held up by it.
-        const juce::String json = juce::JSON::toString (upic::pieceToVar (model), true);
+        auto piece = upic::pieceToVar (model);
+        if (! compositionAttachment.isVoid())
+            piece.getDynamicObject()->setProperty ("guerreroComposition", compositionAttachment);
+        const juce::String json = juce::JSON::toString (piece, true);
         const auto bytes = (juce::int64) json.getNumBytesAsUTF8();
         out.bytes = bytes;
 
@@ -197,6 +203,11 @@ namespace upic
         }
 
         juce::String error;
+        if (prepareAttachment && ! prepareAttachment (error))
+        {
+            out.error = error;
+            return out;
+        }
         if (! upic::writePickedBytes (url, json.toRawUTF8(), (size_t) bytes, error))
         {
             out.error = error;

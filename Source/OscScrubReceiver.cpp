@@ -27,22 +27,23 @@ void OscScrubReceiver::start()
         return;
 
     // v1.29: the phone sends /upic/scrub to UDP 9000 ...
-    oscReceiver.addListener (this);
     oscListening = oscReceiver.connect (oscPort);
+    if (oscListening)
+        oscReceiver.addListener (this);
 
     // ... and MobMuPlat's default output is multicast 224.0.0.1:54321, which
     // works even when the phone's network settings cannot be changed.
     if (oscMulticastEnabled)
     {
-        multicastSocket = std::make_unique<juce::DatagramSocket> (false);
-        multicastSocket->setEnablePortReuse (true);
-        if (multicastSocket->bindToPort (oscMulticastPort))
+        auto socket = std::make_unique<juce::DatagramSocket> (false);
+        socket->setEnablePortReuse (true);
+        if (socket->bindToPort (oscMulticastPort)
+            && socket->joinMulticast (oscMulticastGroup)
+            && multicastReceiver.connectToSocket (*socket))
         {
-            if (multicastSocket->joinMulticast (oscMulticastGroup))
-            {
-                multicastReceiver.addListener (this);
-                multicastListening = multicastReceiver.connectToSocket (*multicastSocket);
-            }
+            multicastSocket = std::move (socket);
+            multicastReceiver.addListener (this);
+            multicastListening = true;
         }
     }
 }
@@ -58,7 +59,7 @@ void OscScrubReceiver::stop()
     }
     if (multicastSocket != nullptr)
     {
-        multicastSocket->leaveMulticast (oscMulticastGroup);
+        // Closing the socket drops the membership of the previously bound group.
         multicastSocket->shutdown();
         multicastSocket.reset();
     }

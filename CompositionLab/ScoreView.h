@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -23,7 +24,7 @@ class ScoreView : public juce::Component,
 public:
     ScoreView() { setWantsKeyboardFocus (true); }
 
-    void setComposition (const guerrero::Composition* newComposition);
+    void setComposition (const guerrero::Composition* newComposition, bool keepView = false);
 
     // A preview (generator or reduction) drawn over the score in a distinct
     // colour. Ownership stays with the caller; nullptr clears it.
@@ -35,6 +36,8 @@ public:
 
     void setShowPitch (bool on)       { showPitch = on; repaint(); }
     void setShowDynamics (bool on)    { showDynamics = on; repaint(); }
+    void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; repaint(); }
+    bool showsDynamicsBesideNotes() const { return dynamicsBesideNotes; }
     void setShowMaterials (bool on)   { showMaterials = on; repaint(); }
     void setShowMeasures (bool on)    { showMeasures = on; repaint(); }
     void setShowMasses (bool on)      { showMasses = on; repaint(); }
@@ -42,18 +45,44 @@ public:
     void setShowDensity (bool on)     { showDensity = on; repaint(); }
     void setShowArchitecturalPhrases (bool on) { showArchitecturalPhrases = on; repaint(); }
     void setShowNoteNames (bool on)   { showNoteNames = on; repaint(); }
+    void setCompletePitchInformation (bool on);
+    bool hasCompletePitchInformation() const { return completePitchInformation; }
     void setShowTechniques (bool on)  { showTechniques = on; repaint(); }
+    void setShowArticulations (bool on) { showArticulations = on; repaint(); }
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; repaint(); }
-    void setShowVerticalStaff (bool on) { showVerticalStaff = on; repaint(); }
+    void setShowVerticalStaff (bool on);
+    void showVerticalStaffWindow();
+    void setPlotTint (std::optional<juce::Colour> tint);
+    std::optional<juce::Colour> getPlotTint() const noexcept { return plotTint; }
+    void setBassClef (bool on) { bassClef = on; repaint(); }
     void setShowSegments (bool on)    { showSegments = on; repaint(); }
-    void setShowSecondLayer (bool on) { showSecondLayer = on; repaint(); }
+    void setShowSecondLayer (bool on);
     void setShowArticulationPhrases (bool on) { showArticulationPhrases = on; repaint(); }
     void setShowTempi (bool on)       { showTempi = on; repaint(); }
     void setShowTupletMesh (bool on)  { showTupletMesh = on; repaint(); }
     void setShowGraceNotes (bool on)  { showGraceNotes = on; repaint(); }
 
     void setColourMode (compositionlab::ScoreColourMode mode);
+    void setShowPointerPitch (bool on) { showPointerPitch = on; repaint(); }
+    void setPlotPointerForTest (juce::Point<float> point) { plotPointer = point; }
+    juce::String pointerPitchText() const;
+    juce::String pointerTupletTextForTest() const { return pointerTupletText (visibleTupletGuides()); }
+    juce::String selectedPitchInformation() const;
+    juce::String polyphonySummary() const;
+    using ScoreMatrixColumn = std::pair<guerrero::VoiceId, bool>;
+    struct ScoreMatrixCell
+    {
+        double low = 0.0, high = 0.0;
+        std::size_t count = 0, unmarked = 0;
+        std::size_t rests = 0;
+        std::vector<int> pitches;
+        std::vector<guerrero::RationalBeatTime> durations;
+    };
+    using ScoreMatrixRow = std::map<ScoreMatrixColumn, ScoreMatrixCell>;
+    std::map<guerrero::RationalBeatTime, ScoreMatrixRow> scoreMatrix() const;
+    std::vector<std::uint32_t> densityCounts() const;
+    juce::String eventReadoutForTest() const;
     juce::Colour eventColourForTest (const guerrero::MusicalEvent& event) const
     {
         return eventColour (event, juce::Colours::grey);
@@ -61,6 +90,10 @@ public:
 
     // -1 = all voices.
     void setVoiceFilter (int voice);
+    using IdRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    void setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges);
+    const IdRanges& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
+    const IdRanges& scoreMaterialFilter() const noexcept { return scoreMaterialRanges; }
     void setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> voices);
 
     // 0..1 across the score's time range; negative hides the playhead.
@@ -80,6 +113,7 @@ public:
                                                   std::uint32_t slot) const;
     std::optional<RhythmAddress> positionAtBeat (guerrero::VoiceId voice,
                                                  guerrero::RationalBeatTime time) const;
+    std::vector<std::uint32_t> subdivisionsForMeasure (guerrero::VoiceId voice, std::uint32_t measure) const;
     void moveEditCursor (const RhythmAddress& position);
     std::optional<RhythmAddress> editPosition() const { return editCursor; }
 
@@ -94,6 +128,7 @@ public:
         }
     };
     void resetView();
+    bool frameTimeRange (guerrero::RationalBeatTime start, guerrero::RationalBeatTime duration);
     void zoomTime (double factor);
     void zoomPitch (double factor);
     void panTime (double fraction);
@@ -113,6 +148,7 @@ public:
         return selection;
     }
     void clearSelection();
+    void selectTreeEvents (const std::vector<EventRef>& events, bool isolate);
 
     // The segment chosen in the Lab's segment list: its source/destination
     // bands and the second-layer events it poured are highlighted. 0 = none.
@@ -150,6 +186,9 @@ public:
     int activePointerCount() const noexcept { return (int) activePointers.size(); }
     bool longPressPending() const noexcept { return isTimerRunning(); }
     juce::Rectangle<float> eventBounds (int index, bool secondLayer = false) const;
+    guerrero::RationalBeatTime verticalStaffBeat() const;
+    using StaffNoteColours = std::map<std::pair<int, bool>, juce::Colour>;
+    std::map<guerrero::VoiceId, StaffNoteColours> verticalStaffVoicesAt (guerrero::RationalBeatTime beat) const;
     std::vector<std::pair<int, bool>> verticalStaffNotesAt (guerrero::RationalBeatTime beat) const;
 
     std::function<void()> onSelectionChanged;
@@ -157,6 +196,9 @@ public:
     std::function<void()> onDeleteSelection;
     std::function<void()> onCopySelection;
     std::function<void()> onPasteSelection;
+    std::function<void (bool pitches)> onRedrawScore;
+    std::function<void()> onToggleMeasures;
+    std::function<bool (const juce::KeyPress&)> onToolShortcut;
     std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
     void paint (juce::Graphics& g) override;
@@ -172,24 +214,43 @@ public:
 
 private:
     bool inSystem (guerrero::VoiceId voice) const;
+    bool eventIsVisible (const guerrero::MusicalEvent& event, bool secondLayer) const;
     bool voiceIsVisible (guerrero::VoiceId voice) const;
     std::optional<RhythmAddress> resolveRhythmAddress (
         guerrero::VoiceId voice, std::uint32_t slot,
         std::optional<guerrero::RationalBeatTime> time) const;
     void cacheInferredMesh();
+    struct TupletGuide
+    {
+        guerrero::VoiceId voice;
+        std::uint32_t count;
+    };
+    using TupletGuides = std::map<std::pair<std::uint32_t, std::uint32_t>, TupletGuide>;
+    TupletGuides visibleTupletGuides() const;
+    juce::String pointerTupletText (const TupletGuides& guides) const;
+    std::uint32_t subdivisionCount (const guerrero::RhythmGrid* grid, guerrero::VoiceId voice,
+                                    std::uint32_t measure, std::uint32_t beat) const;
     juce::Rectangle<float> plotArea() const;
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
     void clampView();
-    int hitEventAt (float x, float y) const;
     int voiceIndex (int voice) const;
     juce::Rectangle<float> eventRect (const guerrero::MusicalEvent& event) const;
+    void drawPitchLabels (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                          juce::Rectangle<float> bounds, juce::Colour ink) const;
     void drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& event,
                         juce::Colour colour, bool selected) const;
+    void drawStaffOverlayEvent (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                juce::Colour colour, float strokeWidth) const;
+    void drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                         juce::Rectangle<float> bounds) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
                              juce::Colour fallback) const;
     void cacheMonoDynamics();
     juce::String eventText (const guerrero::MusicalEvent& event) const;
+    const std::vector<guerrero::QuarterTonePitch>& displayedChordTones (const guerrero::MusicalEvent& event) const;
+    juce::String eventSummary (const guerrero::MusicalEvent& event, bool secondLayer) const;
+    const guerrero::MusicalEvent* inspectedEvent (bool& secondLayer) const;
     void computeExtents();
     void timerCallback() override;
     bool findEventAt (juce::Point<float> pos, bool& secondLayer, int& index) const;
@@ -205,14 +266,30 @@ private:
     float staffY (int quarterTone, int voice, bool preferFlats) const;
     void drawStaff (juce::Graphics& g) const;
     juce::Rectangle<float> verticalStaffArea() const;
-    guerrero::RationalBeatTime verticalStaffBeat() const;
-    void drawVerticalStaff (juce::Graphics& g) const;
+    struct VerticalStaffRow
+    {
+        guerrero::VoiceId voice;
+        int octaveOffset;
+        StaffNoteColours notes;
+    };
+    int staffBottomPitch() const noexcept { return bassClef ? 18 : 30; }
+    std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat) const;
+    void drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
+                                 const VerticalStaffRow& row) const;
+    class VerticalStaffWindow;
+    void drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int firstRow) const;
+    juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;
+    void toggleStaffPin();
+    void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const;
+    void drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area, bool besideNotes) const;
 
     const guerrero::Composition* composition = nullptr;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
 
     bool showPitch = true;
+    bool showPointerPitch = false;
     bool showDynamics = true;
+    bool dynamicsBesideNotes = false;
     bool showMaterials = true;
     bool showMeasures = true;
     bool showMasses = true;
@@ -221,7 +298,9 @@ private:
     bool showArchitecturalPhrases = true;
     bool showArticulationPhrases = true;
     bool showNoteNames = true;
+    bool completePitchInformation = true;
     bool showTechniques = true;
+    bool showArticulations = true;
     bool showGraceNotes = true;
     bool showTuplets = false;
     bool showTupletMesh = false;
@@ -233,11 +312,20 @@ private:
 
     compositionlab::ScoreColourMode colourMode
         = compositionlab::ScoreColourMode::Material;
-    std::map<guerrero::EventId, double> monoDynamics;
+    std::map<guerrero::RationalBeatTime, double> monoDynamics;
     int voiceFilter = -1;
+    IdRanges scoreVoiceRanges;
+    IdRanges scoreMaterialRanges;
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;
     int hoveredEvent = -1;
-    std::optional<float> staffHoverX;
+    bool hoveredSecondLayer = false;
+    std::optional<juce::Colour> plotTint;
+    bool bassClef = false;
+    int verticalStaffFirstRow = 0;
+    std::optional<guerrero::RationalBeatTime> verticalStaffHeldBeat;
+    std::optional<guerrero::RationalBeatTime> verticalStaffPinnedBeat;
+    std::unique_ptr<juce::DocumentWindow> verticalStaffWindow;
+    std::optional<juce::Point<float>> plotPointer;
     double playhead = -1.0;
     std::optional<RhythmAddress> editCursor;
     // A zero count means two realised events disagreed about the beat's mesh.
@@ -253,6 +341,7 @@ private:
     double viewTimeZoom = 1.0, viewTimeOffset = 0.0;
     double viewPitchZoom = 1.0, viewPitchOffset = 0.0;
     std::vector<EventRef> selection;
+    std::set<std::pair<bool, guerrero::EventId>> treeFilter;
     guerrero::EventId selectedSegmentId = 0;
 
     // Gesture state: one-finger pan/tap/long-press and two-finger pan/pinch.

@@ -1,4 +1,7 @@
+#include "guerrero/core/EventHash.h"
 #include "ReductionPanel.h"
+#include "guerrero/geometry/PointCloudIO.h"
+#include "guerrero/geometry/Station3D.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,6 +56,7 @@ ReductionPanel::ReductionPanel()
     operationField.setSelectedId (1);
     operationField.onChange = [this]
     {
+        discardPreview();
         updateFields();
         requestPreview();
     };
@@ -86,6 +90,7 @@ ReductionPanel::ReductionPanel()
 
     factorField.setCaptionWidth (170);
     factorField.setValue (0.1);
+    factorField.setTooltip ("Target share of source events. Smaller values condense more.");
     addAndMakeVisible (factorField);
 
     attractionBeatsField.setCaptionWidth (170);
@@ -170,6 +175,37 @@ ReductionPanel::ReductionPanel()
     addAndMakeVisible (applyButton);
     addAndMakeVisible (undoButton);
     addAndMakeVisible (clearButton);
+    importScoreCopyButton.setTooltip ("Use a snapshot of the score clipboard as the Basins source");
+    importScoreCopyButton.onClick = [this] { importScoreCopy(); };
+    addChildComponent (importScoreCopyButton);
+    useWholeScoreButton.onClick = [this]
+    {
+        basinsSource.clear();
+        basinsSourcePoints.clear();
+        updateFields();
+        preview();
+    };
+    addChildComponent (useWholeScoreButton);
+    copyBasinsButton.setTooltip ("Copy the condensation to the score clipboard for pasting at a slot");
+    copyBasinsButton.onClick = [this] { copyBasinsForPaste(); };
+    addChildComponent (copyBasinsButton);
+    importBasinsFileButton.onClick = [this] { chooseBasinsFile (false); };
+    addChildComponent (importBasinsFileButton);
+    exportBasinsFileButton.setTooltip ("Save the current Basins condensation as OBJ or ASCII PLY");
+    exportBasinsFileButton.onClick = [this] { chooseBasinsExport(); };
+    addChildComponent (exportBasinsFileButton);
+    importGuideButton.setTooltip ("Import the score clipboard as a separate Basins guide");
+    importGuideButton.onClick = [this] { importGuide(); };
+    addChildComponent (importGuideButton);
+    importGuideFileButton.setTooltip ("Project OBJ or ASCII PLY vertices into the Basins guide");
+    importGuideFileButton.onClick = [this] { chooseBasinsFile (true); };
+    addChildComponent (importGuideFileButton);
+    pourIntoGuideButton.setTooltip ("Replace the guide with the current condensation");
+    pourIntoGuideButton.onClick = [this] { pourIntoGuide(); };
+    addChildComponent (pourIntoGuideButton);
+    showGuideToggle.setTooltip ("Show the guide in the preview overlay");
+    showGuideToggle.onClick = [this] { notifyPreviewChanged(); };
+    addChildComponent (showGuideToggle);
 
     status.setFont (juce::Font (juce::FontOptions (11.5f)));
     status.setColour (juce::Label::textColourId, juce::Colour (0xffc8ccd6));
@@ -184,7 +220,16 @@ ReductionPanel::ReductionPanel()
 
 void ReductionPanel::setComposition (guerrero::Composition* newComposition)
 {
+    if (newComposition != composition)
+    {
+        basinsChooser.reset();
+        basinsSource.clear();
+        basinsSourcePoints.clear();
+        basinsGuide.clear();
+        showGuideToggle.setToggleState (false, juce::dontSendNotification);
+    }
     composition = newComposition;
+    updateFields();
     const bool hadPreview = previewActive || previewScheduler.isPending();
     previewScheduler.cancel();
     previewActive = false;
@@ -197,6 +242,8 @@ void ReductionPanel::setComposition (guerrero::Composition* newComposition)
 
 const std::vector<guerrero::MusicalEvent>* ReductionPanel::previewEvents() const
 {
+    if (selectedKind() == guerrero::ReductionKind::Basins && showGuideToggle.getToggleState())
+        return &basinsGuide;
     return previewActive ? &previewResult.events : nullptr;
 }
 
@@ -208,10 +255,11 @@ std::size_t ReductionPanel::previewAffectedCount() const noexcept
 void ReductionPanel::discardPreview()
 {
     const bool pending = previewScheduler.isPending();
-    const bool hadPreview = previewActive;
+    const bool hadPreview = previewActive || showGuideToggle.getToggleState();
     previewScheduler.cancel();
     previewActive = false;
     previewResult = {};
+    showGuideToggle.setToggleState (false, juce::dontSendNotification);
     if (pending && status.getText().startsWith ("Preview updating"))
         status.setText ("Preview cancelled.", juce::dontSendNotification);
     if (hadPreview)
@@ -247,6 +295,7 @@ void ReductionPanel::updateFields()
     const bool compress = kind == guerrero::ReductionKind::TimeCompression;
     const bool basins = kind == guerrero::ReductionKind::Basins;
     const bool migrate = kind == guerrero::ReductionKind::Migration;
+    const bool imported = basins && ! basinsSource.empty();
 
     targetVoicesField.setFieldEnabled (condense);
     maxPolyphonyField.setFieldEnabled (condense);
@@ -260,6 +309,25 @@ void ReductionPanel::updateFields()
     attractionForceField.setFieldEnabled (basins);
     removeSourceToggle.setEnabled (migrate);
     remapVoicesToggle.setEnabled (migrate && ! destinationVoiceField.hasValue());
+    importScoreCopyButton.setVisible (basins);
+    importScoreCopyButton.setEnabled (composition != nullptr);
+    useWholeScoreButton.setVisible (basins);
+    useWholeScoreButton.setEnabled (imported);
+    copyBasinsButton.setVisible (basins);
+    copyBasinsButton.setEnabled (imported);
+    importBasinsFileButton.setVisible (basins);
+    importBasinsFileButton.setEnabled (composition != nullptr);
+    exportBasinsFileButton.setVisible (basins);
+    exportBasinsFileButton.setEnabled (composition != nullptr);
+    importGuideButton.setVisible (basins);
+    importGuideButton.setEnabled (composition != nullptr);
+    importGuideFileButton.setVisible (basins);
+    importGuideFileButton.setEnabled (composition != nullptr);
+    pourIntoGuideButton.setVisible (basins);
+    pourIntoGuideButton.setEnabled (composition != nullptr);
+    showGuideToggle.setVisible (basins);
+    showGuideToggle.setEnabled (! basinsGuide.empty());
+    applyButton.setEnabled (! imported);
 }
 
 bool ReductionPanel::commitFields (std::string& error)
@@ -349,6 +417,16 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
     if (! commitFields (result.error))
         return result;
 
+    if (kind == guerrero::ReductionKind::Basins)
+    {
+        BasinsOptions options;
+        options.retainedFraction = factorField.getValue();
+        options.attractionBeats = attractionBeatsField.getValue();
+        options.attractionSemitones = attractionSemitonesField.getValue();
+        options.attractionForce = attractionForceField.getValue();
+        return reduceBasins (basinsSource.empty() ? composition->events : basinsSource, options);
+    }
+
     guerrero::EventSelection selection;
     const bool toNamedVoice = kind == guerrero::ReductionKind::Migration
                               && destinationVoiceField.hasValue();
@@ -365,16 +443,6 @@ guerrero::reduction::ReductionResult ReductionPanel::compute()
             0, 128, (int) std::llround (maxPolyphonyField.getValue()));
         options.preserveSourceVoices = preserveVoicesToggle.getToggleState();
         return reduceVoices (composition->events, options);
-    }
-
-    if (kind == guerrero::ReductionKind::Basins)
-    {
-        BasinsOptions options;
-        options.factor = factorField.getValue();
-        options.attractionBeats = attractionBeatsField.getValue();
-        options.attractionSemitones = attractionSemitonesField.getValue();
-        options.attractionForce = attractionForceField.getValue();
-        return reduceBasins (composition->events, options);
     }
 
     if (kind == guerrero::ReductionKind::TimeCompression)
@@ -484,6 +552,11 @@ void ReductionPanel::refreshPreviewNow()
 
 void ReductionPanel::apply()
 {
+    if (selectedKind() == guerrero::ReductionKind::Basins && ! basinsSource.empty())
+    {
+        status.setText ("Copy the condensation for pasting into the score.", juce::dontSendNotification);
+        return;
+    }
     previewScheduler.cancel();
     auto result = compute();
     if (! result.success)
@@ -495,9 +568,10 @@ void ReductionPanel::apply()
     if (composition == nullptr)
         return;
 
-    previewResult = result;
-    composition->events = result.events;
-    composition->reductions.push_back (makeRecord (result));
+    auto record = makeRecord (result);
+    record.affectedEvents = guerrero::changedEventIds (composition->events, result.events);
+    composition->events = std::move (result.events);
+    composition->reductions.push_back (std::move (record));
     previewActive = false;
     previewResult = {};
     status.setText ("Applied: " + kindName (selectedKind())
@@ -508,6 +582,205 @@ void ReductionPanel::apply()
     notifyPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged ("Reduce");
+}
+
+bool ReductionPanel::importScoreCopy()
+{
+    if (selectedKind() != guerrero::ReductionKind::Basins || composition == nullptr || ! getScoreCopy)
+        return false;
+    auto incoming = getScoreCopy();
+    if (incoming.empty())
+    {
+        status.setText ("Copy a score selection before importing it.", juce::dontSendNotification);
+        return false;
+    }
+    basinsSourcePoints.clear();
+    setBasinsSource (std::move (incoming));
+    return true;
+}
+
+bool ReductionPanel::copyBasinsForPaste()
+{
+    if (selectedKind() != guerrero::ReductionKind::Basins || basinsSource.empty() || ! onCopyForPaste)
+        return false;
+    auto result = compute();
+    if (! result.success)
+    {
+        status.setText ("Copy refused: " + juce::String (result.error), juce::dontSendNotification);
+        return false;
+    }
+    const auto count = result.events.size();
+    onCopyForPaste (std::move (result.events));
+    status.setText ("Copied " + juce::String (count) + " events. Paste at a score slot.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+bool ReductionPanel::importGuide()
+{
+    if (selectedKind() != guerrero::ReductionKind::Basins || composition == nullptr || ! getScoreCopy)
+        return false;
+    auto incoming = getScoreCopy();
+    if (incoming.empty())
+    {
+        status.setText ("Copy a score selection before importing the guide.", juce::dontSendNotification);
+        return false;
+    }
+    setGuide (std::move (incoming));
+    return true;
+}
+
+void ReductionPanel::chooseBasinsFile (bool guide)
+{
+    basinsChooser = std::make_unique<juce::FileChooser> (
+        guide ? "Import a Basins guide" : "Import a Basins source", juce::File(), "*.obj;*.ply");
+    const auto safe = juce::Component::SafePointer<ReductionPanel> (this);
+    basinsChooser->launchAsync (juce::FileBrowserComponent::openMode
+                                   | juce::FileBrowserComponent::canSelectFiles,
+        [safe, guide] (const juce::FileChooser& chooser)
+        {
+            if (safe != nullptr && chooser.getResult() != juce::File())
+                safe->loadBasinsFile (chooser.getResult(), guide);
+        });
+}
+
+bool ReductionPanel::loadBasinsFile (const juce::File& file, bool guide)
+{
+    if (selectedKind() != guerrero::ReductionKind::Basins || composition == nullptr)
+        return false;
+    if (! file.hasFileExtension ("obj;ply") || ! file.existsAsFile())
+    {
+        status.setText ("Choose an OBJ or ASCII PLY file.", juce::dontSendNotification);
+        return false;
+    }
+
+    const auto text = file.loadFileAsString().toStdString();
+    std::vector<guerrero::geometry::Point3> points;
+    std::string error;
+    const bool parsed = file.hasFileExtension ("ply")
+        ? guerrero::geometry::parsePlyPoints (text, points, error)
+        : guerrero::geometry::parseObjPoints (text, points, error);
+    if (! parsed)
+    {
+        status.setText ("3D import failed: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+
+    using namespace guerrero::station;
+    auto model = modelFromPoints (points);
+    for (size_t i = 0; i < model.points.size(); ++i)
+        model.points[i].sourceId = static_cast<guerrero::EventId> (i + 1);
+    auto projection = projectBack (model, ProjectionOptions {});
+    if (! projection.success)
+    {
+        status.setText ("3D projection failed: " + juce::String (projection.error), juce::dontSendNotification);
+        return false;
+    }
+    if (guide)
+    {
+        setGuide (std::move (projection.events));
+        status.setText ("Imported guide from " + file.getFileName(), juce::dontSendNotification);
+    }
+    else
+    {
+        basinsSourcePoints = std::move (points);
+        setBasinsSource (std::move (projection.events));
+    }
+    return true;
+}
+
+void ReductionPanel::setBasinsSource (std::vector<guerrero::MusicalEvent> events)
+{
+    basinsSource = std::move (events);
+    showGuideToggle.setToggleState (false, juce::dontSendNotification);
+    updateFields();
+    preview();
+}
+
+void ReductionPanel::chooseBasinsExport()
+{
+    basinsChooser = std::make_unique<juce::FileChooser> (
+        "Save the Basins condensation", juce::File ("basins.obj"), "*.obj;*.ply");
+    const auto safe = juce::Component::SafePointer<ReductionPanel> (this);
+    basinsChooser->launchAsync (juce::FileBrowserComponent::saveMode
+                                   | juce::FileBrowserComponent::canSelectFiles
+                                   | juce::FileBrowserComponent::warnAboutOverwriting,
+        [safe] (const juce::FileChooser& chooser)
+        {
+            if (safe != nullptr && chooser.getResult() != juce::File())
+                safe->saveBasinsFile (chooser.getResult());
+        });
+}
+
+bool ReductionPanel::saveBasinsFile (const juce::File& file)
+{
+    if (selectedKind() != guerrero::ReductionKind::Basins)
+        return false;
+    auto result = compute();
+    if (! result.success)
+    {
+        status.setText ("Export refused: " + juce::String (result.error), juce::dontSendNotification);
+        return false;
+    }
+    using namespace guerrero::geometry;
+    std::vector<Point3> points;
+    for (const auto& event : result.events)
+    {
+        if (! basinsSourcePoints.empty())
+            points.push_back (basinsSourcePoints.at (static_cast<size_t> (event.id - 1)));
+        else if (event.pitch)
+        {
+            const auto addPitch = [&] (guerrero::QuarterTonePitch pitch)
+            {
+                points.push_back ({event.startTime.toDouble(), static_cast<double> (pitch.value), event.dynamics});
+            };
+            addPitch (*event.pitch);
+            for (const auto pitch : event.chord)
+                addPitch (pitch);
+        }
+        if (points.size() > kMaxPointCloudVertices)
+        {
+            status.setText ("The condensation exceeds the 3D vertex limit.", juce::dontSendNotification);
+            return false;
+        }
+    }
+    if (points.empty())
+    {
+        status.setText ("The condensation has no pitched points to export.", juce::dontSendNotification);
+        return false;
+    }
+    if (! file.hasFileExtension ("obj;ply"))
+    {
+        status.setText ("Choose an OBJ or ASCII PLY filename.", juce::dontSendNotification);
+        return false;
+    }
+    const auto text = file.hasFileExtension ("ply") ? writePlyPoints (points) : writeObjPoints (points);
+    const bool saved = file.replaceWithText (juce::String::fromUTF8 (text.c_str()));
+    status.setText (saved ? "Saved " + file.getFileName() : "Could not save the condensation.",
+                    juce::dontSendNotification);
+    return saved;
+}
+
+void ReductionPanel::setGuide (std::vector<guerrero::MusicalEvent> events)
+{
+    basinsGuide = std::move (events);
+    updateFields();
+    showGuideToggle.setToggleState (true, juce::dontSendNotification);
+    notifyPreviewChanged();
+}
+
+bool ReductionPanel::pourIntoGuide()
+{
+    if (selectedKind() != guerrero::ReductionKind::Basins)
+        return false;
+    auto result = compute();
+    if (! result.success)
+    {
+        status.setText ("Pour refused: " + juce::String (result.error), juce::dontSendNotification);
+        return false;
+    }
+    setGuide (std::move (result.events));
+    return true;
 }
 
 void ReductionPanel::undo()
@@ -525,6 +798,7 @@ void ReductionPanel::clearPreview()
     previewScheduler.cancel();
     previewActive = false;
     previewResult = {};
+    showGuideToggle.setToggleState (false, juce::dontSendNotification);
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
 }
@@ -535,11 +809,25 @@ void ReductionPanel::clearPreview()
 bool ReductionPanel::setOperationForTest (int operationId, bool flush)
 {
     operationField.setSelectedId (operationId, false);
-    updateFields();
-    requestPreview();
+    operationField.onChange();
     if (flush)
         previewScheduler.flush();
     return true;
+}
+
+juce::StringArray ReductionPanel::enabledOperationFieldsForTest() const
+{
+    juce::StringArray fields;
+    for (const auto* field : {&targetVoicesField, &maxPolyphonyField, &destinationStartField,
+                              &destinationDurationField, &destinationVoiceField, &factorField,
+                              &attractionBeatsField, &attractionSemitonesField, &attractionForceField})
+        if (field->isEnabled())
+            fields.add (field->getCaption());
+    for (const auto* toggle : {&preserveVoicesToggle, &removeSourceToggle, &remapVoicesToggle})
+        if (toggle->isEnabled())
+            fields.add (toggle->getButtonText());
+    fields.sort (false);
+    return fields;
 }
 
 bool ReductionPanel::setNumberForTest (const juce::String& key, double value,
@@ -637,6 +925,18 @@ void ReductionPanel::resized()
     numberRow (attractionSemitonesField);
     attractionForceField.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);
+
+    auto basinsButtons = area.removeFromTop (28);
+    importScoreCopyButton.setBounds (basinsButtons.removeFromLeft (116).reduced (2, 1));
+    importBasinsFileButton.setBounds (basinsButtons.removeFromLeft (86).reduced (2, 1));
+    useWholeScoreButton.setBounds (basinsButtons.removeFromLeft (98).reduced (2, 1));
+    copyBasinsButton.setBounds (basinsButtons.removeFromLeft (102).reduced (2, 1));
+    auto guideButtons = area.removeFromTop (28);
+    importGuideButton.setBounds (guideButtons.removeFromLeft (104).reduced (2, 1));
+    importGuideFileButton.setBounds (guideButtons.removeFromLeft (90).reduced (2, 1));
+    pourIntoGuideButton.setBounds (guideButtons.removeFromLeft (108).reduced (2, 1));
+    showGuideToggle.setBounds (guideButtons.removeFromLeft (86).reduced (2, 1));
+    exportBasinsFileButton.setBounds (guideButtons.removeFromLeft (76).reduced (2, 1));
 
     preserveVoicesToggle.setBounds (area.removeFromTop (22).removeFromLeft (200));
     removeSourceToggle.setBounds (area.removeFromTop (22).removeFromLeft (200));

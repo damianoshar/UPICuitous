@@ -49,15 +49,6 @@ void upic::SelfTest::writeLine (const juce::String& line)
     // checks it had reached behind, instead of an empty file that says
     // nothing about where it died. The file is the one the gate reads, and
     // the summary line is appended to it at the end.
-    if (logStream == nullptr)
-    {
-        logFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                    .getChildFile ("upic_selftest.txt");
-        logFile.deleteFile();
-        logStream = std::make_unique<juce::FileOutputStream> (logFile);
-        if (logStream != nullptr && ! logStream->openedOk())
-            logStream.reset();
-    }
     if (logStream != nullptr)
     {
         const auto utf8 = line.toUTF8();
@@ -82,6 +73,7 @@ void upic::SelfTest::check (bool ok, const juce::String& name, const juce::Strin
     if (detail.isNotEmpty()) line << "  [" << detail << "]";
     line << "\n";
     log << line;
+    ++checks;
     if (! ok) ++failures;
 
     writeLine (line);
@@ -108,6 +100,22 @@ void upic::SelfTest::note (const juce::String& text)
 int upic::runSelfTest()
 {
     upic::SelfTest t;
+    const auto reportPath = juce::SystemStats::getEnvironmentVariable ("UPIC_SELFTEST_LOG", {});
+    if (reportPath.isNotEmpty() && ! juce::File::isAbsolutePath (reportPath))
+    {
+        std::fprintf (stderr, "UPIC_SELFTEST_LOG requires an absolute path\n");
+        return 1;
+    }
+    t.logFile = reportPath.isNotEmpty()
+        ? juce::File (reportPath)
+        : juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("upic_selftest.txt");
+    t.logStream = std::make_unique<juce::FileOutputStream> (t.logFile);
+    if (! t.logStream->openedOk() || ! t.logStream->setPosition (0) || t.logStream->truncate().failed())
+    {
+        std::fprintf (stderr, "Could not open self-test report: %s\n",
+                      t.logFile.getFullPathName().toRawUTF8());
+        return 1;
+    }
 
     // v1.33.4 (L15, part 3): the selftest must not write a recovery
     // snapshot into the user's own data folder (the app would offer it
@@ -332,22 +340,16 @@ int upic::runSelfTest()
     // refreshes the MIDI device list, and nothing after it should see that.
     upic::runOverlayLayoutCharacterizationChecks (t);
 
-    const juce::String summary = "\n" + (t.failures == 0 ? juce::String ("ALL CHECKS PASSED")
-                                                            : juce::String (t.failures) + " CHECK(S) FAILED") + "\n";
-    t.log << summary;
-    if (t.logStream != nullptr)
-    {
-        const auto utf8 = summary.toUTF8();
-        t.logStream->write (utf8.getAddress(), (size_t) utf8.sizeInBytes() - 1);
-        t.logStream->flush();
-        t.logStream.reset();
-    }
-    else
-    {
-        // the stream could not be opened - the whole log is written at once
-        juce::File::getSpecialLocation(juce::File::tempDirectory)
-            .getChildFile("upic_selftest.txt").replaceWithText(t.log);
-    }
+    t.note (t.failures == 0 ? juce::String ("ALL CHECKS PASSED")
+                            : juce::String (t.failures) + " CHECK(S) FAILED");
+
+    const juce::String summary = "SELFTEST SUMMARY: " + juce::String (t.checks) + " checks, "
+                              + juce::String (t.checks - t.failures) + " passed, "
+                              + juce::String (t.failures) + " failed";
+    t.note (summary);
+    std::fprintf (stderr, "%s\nReport: %s\n", summary.toRawUTF8(), t.logFile.getFullPathName().toRawUTF8());
+    const bool reportOk = t.logStream->getStatus().wasOk();
+    t.logStream.reset();
     DBG(t.log);
-    return t.failures;
+    return reportOk && t.checks > 0 ? t.failures : 1;
 }

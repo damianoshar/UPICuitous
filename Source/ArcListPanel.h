@@ -37,6 +37,7 @@ public:
         juce::String time;       // the time span, in seconds
         juce::String pageText;   // "p1"
         juce::String spaceText;  // "S2" - the frequency space the arc is in
+        juce::String channelText;
         int arcId = -1;
         int page = -1;
         int mode = -1;           // the arc's pitch mode (-1 = inherit)
@@ -132,7 +133,7 @@ public:
 
         // v1.33: the column header. The columns are: the arc's id, its
         // pitch range in Hz, its time span in seconds, the page it is on
-        // and the frequency space it is played in.
+        // the frequency space and the arc's mixer channel assignment.
         const auto cols = columns();
         const int headerH = (int) std::lround (14.0f * s);
         const int listTop = pad + headerH;
@@ -141,9 +142,9 @@ public:
         g.setColour (juce::Colour (upic::arc_list_theme::look().header));
         {
             int cx = pad;
-            const char* titles[] = { "id", "Hz", "time s", "page", "space" };
-            const int widths[] = { cols.id, cols.hz, cols.time, cols.page, cols.space };
-            for (int i = 0; i < 5; ++i)
+            const char* titles[] = { "id", "ch", "Hz", "time s", "page", "space" };
+            const int widths[] = { cols.id, cols.channel, cols.hz, cols.time, cols.page, cols.space };
+            for (int i = 0; i < 6; ++i)
             {
                 g.drawText (titles[i], cx, pad - (int) std::lround (2.0f * s),
                             widths[i] - 2, headerH, juce::Justification::centredLeft);
@@ -187,11 +188,12 @@ public:
                                   : juce::Colour (upic::arc_list_theme::look().rowColumn));
             {
                 int cx = pad + cols.id;
-                const juce::String texts[] = { r.hz, r.time, r.pageText, r.spaceText };
-                const int widths[] = { cols.hz, cols.time, cols.page, cols.space };
-                for (int i = 0; i < 4; ++i)
+                const juce::String texts[] = { r.channelText, r.hz, r.time, r.pageText, r.spaceText };
+                const int widths[] = { cols.channel, cols.hz, cols.time, cols.page, cols.space };
+                for (int i = 0; i < 5; ++i)
                 {
-                    g.drawText (texts[i], cx, y, widths[i] - 2, rowH, juce::Justification::centredLeft);
+                    g.drawFittedText (texts[i], cx, y, widths[i] - 2, rowH,
+                                      juce::Justification::centredLeft, 1);
                     cx += widths[i];
                 }
             }
@@ -488,18 +490,20 @@ private:
     // The widths are in design units (fonts are not scaled either); the Hz
     // column takes whatever the fixed columns and the per-arc controls
     // leave, so the table still fits when the list is narrow.
-    struct Columns { int id, hz, time, page, space; };
+    struct Columns { int id, channel, hz, time, page, space; };
     Columns columns() const
     {
         const float s = uiScale();
         const int pad = (int) std::lround (6.0f * s);
-        const int avail = juce::jmax (120, viewWidth() - 2 * pad - controlWidth (s));
-        const int id    = 30;
-        const int pageC = 24;
-        const int spc   = 30;
-        const int tim   = 52;
-        const int hz    = juce::jmax (44, avail - id - pageC - spc - tim);
-        return { id, hz, tim, pageC, spc };
+        const int avail = juce::jmax (60, viewWidth() - 2 * pad - controlWidth (s));
+        const float scale = juce::jmin (1.0f, (float) avail / 212.0f);
+        const int id    = juce::roundToInt (30.0f * scale);
+        const int ch    = juce::roundToInt (32.0f * scale);
+        const int pageC = juce::roundToInt (24.0f * scale);
+        const int spc   = juce::roundToInt (30.0f * scale);
+        const int tim   = juce::roundToInt (52.0f * scale);
+        const int hz    = avail - id - ch - pageC - spc - tim;
+        return { id, ch, hz, tim, pageC, spc };
     }
 
     void revBox (juce::Graphics& g, const Row& r, juce::Rectangle<int> bounds)

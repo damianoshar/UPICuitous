@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -26,6 +27,52 @@
 
 namespace upic
 {
+    constexpr std::size_t kMaxGuerreroVoiceMaterials = 128;
+
+    struct GuerreroHostMaterial
+    {
+        int waveformId = 0;
+        int envelopeId = 0;
+        int mode = 0;          // 0 = Osc, 1 = Sample, 2 = Live, 3 = PM, 4 = GENDYN
+        int sampleId = 0;
+        double refFreq = 0.0;
+
+        // PM material (mode 3). The event voice plays the HOST's chain: a
+        // serial stack of 2 or 4 operators, the top one carrying the
+        // feedback, each operator modulating the one below it. The depths
+        // are radians of phase deviation, as in the host engine, so an
+        // event note and a drawn PM arc are the same instrument.
+        //
+        // The first stage is the toolbar's ratio and index; the deeper
+        // stages are the host's per-stage values (the selected arc's, or
+        // the model's defaults).
+        double pmRatio = 2.0;    // stage 1 ratio
+        double pmIndex = 1.5;    // stage 1 depth
+        double pmR2 = 2.0;       // stage 2 ratio
+        double pmR3 = 3.0;       // stage 3 ratio
+        double pmI2 = 1.0;       // stage 2 depth
+        double pmI3 = 1.0;       // stage 3 depth
+        double pmFeedback = 0.0;
+        int pmOps = 2;
+        int pmIndexEnvId = 0;    // the envelope shaping the index (0 = the amp envelope)
+
+        // U7a: the piece carries a map of these (PieceModel::guerreroVoiceMaterials),
+        // and that map is part of what an undo step restores. A field left out here
+        // is an edit that books no undo step: the dispatcher compares the captures
+        // at the close of a command, and an invisible change is a change undone by
+        // nothing. Every field above is listed for that reason.
+        bool operator== (const GuerreroHostMaterial& other) const
+        {
+            return waveformId == other.waveformId && envelopeId == other.envelopeId
+                && mode == other.mode && sampleId == other.sampleId
+                && refFreq == other.refFreq && pmRatio == other.pmRatio
+                && pmIndex == other.pmIndex && pmR2 == other.pmR2 && pmR3 == other.pmR3
+                && pmI2 == other.pmI2 && pmI3 == other.pmI3
+                && pmFeedback == other.pmFeedback && pmOps == other.pmOps
+                && pmIndexEnvId == other.pmIndexEnvId;
+        }
+    };
+
     struct GuerreroImportPoint
     {
         double t = 0.0;      // score seconds
@@ -228,12 +275,23 @@ namespace upic
         uint64_t documentRevision = 0;   // its revision when the arc was baked
         int      projection = 0;         // which projection made it
         bool     frozen = false;         // the projection is kept as it stands
+        uint64_t sourceEventId = 0;      // zero when the arc has no score event link
+        bool     sourceIsSecondLayer = false;
+        int      pageId = 0;            // absent in legacy bindings
+        double   pageDurationSec = 0.0; // the time range used for the projection
 
+        // U7a: a binding is compared field by field so a command can tell whether
+        // the piece moved. The four above arrived with the merge from origin/main
+        // (874150d) and are part of that comparison - a field left out is an edit
+        // that books no undo step, which is the fault U7a exists to prevent.
         bool operator== (const GuerreroDocumentBinding& other) const
         {
             return bound == other.bound && documentIdentity == other.documentIdentity
                 && documentRevision == other.documentRevision
-                && projection == other.projection && frozen == other.frozen;
+                && projection == other.projection && frozen == other.frozen
+                && sourceEventId == other.sourceEventId
+                && sourceIsSecondLayer == other.sourceIsSecondLayer
+                && pageId == other.pageId && pageDurationSec == other.pageDurationSec;
         }
     };
 

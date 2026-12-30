@@ -76,7 +76,7 @@ bool PlaybackEngine::open()
     return true;
 }
 
-bool PlaybackEngine::play (const guerrero::Composition& composition)
+bool PlaybackEngine::play (const guerrero::Composition& composition, guerrero::OfflineRenderTimbre timbre)
 {
     if (! opened && ! open())
         return false;
@@ -84,6 +84,7 @@ bool PlaybackEngine::play (const guerrero::Composition& composition)
     guerrero::OfflineRenderOptions options;
     options.sampleRate = 44100.0;
     options.channels = 2;
+    options.timbre = timbre;
     const auto rendered = guerrero::renderComposition (composition, options);
     if (! rendered.success)
     {

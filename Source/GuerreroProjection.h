@@ -8,14 +8,10 @@
 // the composition tempo map, frequency from log2 Hz, and leaves the host to
 // assign identities, materials and undo (insertGuerreroArcs).
 //
-// Events, masses and formal sections are not projected yet: an arc cannot
-// represent rests, note-offs or independent voices losslessly. Those need the
-// event renderer and a projection-loss report, not a silent gluing of notes
-// into a glissando.
-
 #if GUERRERO_INTEGRATION
 
 #include "GuerreroImport.h"
+#include "PieceLimits.h"
 #include "guerrero/core/Types.h"
 
 #include <cstddef>
@@ -33,6 +29,8 @@ namespace upic
         std::size_t skipped = 0;
         std::size_t projectedNotes = 0;   // event projection only
         std::size_t rests = 0;            // event projection only
+        std::size_t capacitySkipped = 0; // event projection only
+        std::vector<guerrero::ExportLossItem> lossItems;
     };
 
     // Project every thread that fits `pageSeconds`. A thread that is empty,
@@ -51,13 +49,13 @@ namespace upic
         double pageSeconds,
         std::optional<double> fallbackBpm = std::nullopt);
 
-    // Project discrete events as one short constant-pitch arc per note. Rests
-    // are omitted and counted; note-off/rest semantics are not representable, so
-    // the caller must present this as an approximate projection.
+    // Project one constant-pitch arc per tone. Chords only fit as whole events.
+    // Rests and unsupported event data are reported as projection losses.
     GuerreroProjectionResult projectCompositionEvents (
         const guerrero::Composition& composition,
         double pageSeconds,
-        std::optional<double> fallbackBpm = std::nullopt);
+        std::optional<double> fallbackBpm = std::nullopt,
+        std::size_t maxArcs = limits::kMaxArcsPerPage);
 }
 
 #endif // GUERRERO_INTEGRATION

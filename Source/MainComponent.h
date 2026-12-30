@@ -88,6 +88,8 @@
 class LabWorkspace;
 
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#include "guerrero/core/OfflineRender.h"
+
 // Phase 4: one lab audition buffer handed from the message thread to the
 // host audio callback through the same lock-free handover the model and the
 // Guerrero schedule use. An empty buffer is the stop publication.
@@ -167,6 +169,9 @@ public:
     explicit MainComponent(bool pluginMode = false);
     ~MainComponent() override;
 
+    // Called by the standalone window after constructing its content.
+    void startStandaloneOscInput();
+
     void prepareToPlay(int samplesPerBlockExpected, double sampleRate) override;
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& bufferToFill) override;
     void releaseResources() override;
@@ -183,8 +188,8 @@ public:
     // caller can fade it when the block cannot be rendered).
     // v1.18 (wave 15): the render comes from the lock-free snapshot, so the
     // audio thread never takes dataLock any more.
-    void renderScoreBlock(const ModelSnapshot& snap, float* left, float* right, int numSamples,
-                          double sampleRate);
+    void renderScoreBlock(const ModelSnapshot& snap, float* const* scoreChannels,
+                          int channelCount, int numSamples, double sampleRate);
 
     // v1.30 (5.3 refactor): the parts of the audio block that were inlined
     // in getNextAudioBlock() are their own methods. They all run on the
@@ -208,15 +213,15 @@ public:
     };
 
     void mixMonitorInput (float* left, float* right, int numSamples);
-    void applyScoreFade (float* scoreLeft, float* scoreRight, int numSamples,
+    void applyScoreFade (float* const* scoreChannels, int channelCount, int numSamples,
                          int fadeSamples, bool rendered, bool modelChanged,
                          bool transportStarting);
-    void mixMasterGain (float* left, float* right, const float* scoreLeft,
-                        const float* scoreRight, int numSamples);
+    void mixMasterGain (const juce::AudioSourceChannelInfo& output,
+                        float* const* scoreChannels, int channelCount);
     // F1: one gain envelope for both transport edges (start and stop). It is
     // applied to the score, not the monitor input: stopping the transport
     // must not fade a live microphone.
-    void applyTransportGain (float* scoreLeft, float* scoreRight, int numSamples,
+    void applyTransportGain (float* const* scoreChannels, int channelCount, int numSamples,
                              double sampleRate, bool scoreAudible);
     void renderScrubPreview (const ModelSnapshot& snap, AudioBlock& block,
                              double previewGain, std::uint64_t routeGeneration);
@@ -250,7 +255,14 @@ public:
     // before it closes when the piece has unsaved changes (the review:
     // "application close directly calls quit() - an accidental closing needs
     // a recovery path").
-    bool pieceHasUnsavedChanges() const { return document.isDirty(); }
+    bool pieceHasUnsavedChanges() const
+    {
+#if GUERRERO_INTEGRATION
+        if (savedPieceGuerreroIdentity && *savedPieceGuerreroIdentity != guerreroDocument.identity())
+            return true;
+#endif
+        return document.isDirty();
+    }
     void markPieceSaved() { document.markSaved(); }
 
     // The page is the shell's other white-box door. The suites that pin the
@@ -1460,7 +1472,7 @@ private:
     // WP7: the extraction preview never borrows the score or freeze scratch.
     juce::AudioBuffer<float> sampleExtractBuf;
     float scoreGain = 1.0f;   // the score's fade gain (audio thread)
-    float scoreTail = 0.0f;   // the score's last sample (for the fade-out)
+    std::array<float, upic::limits::kMaxChannels> scoreTail {}; // last samples for the fade-out
     float masterSmoothed = 0.8f;
     float inGainSmoothed = 0.8f;
     static constexpr int kScoreFadeSamples = 96; // ~2 ms at 48 kHz
@@ -1726,7 +1738,8 @@ private:
     // the only audio device; the lab's Play/Stop calls toggleLabPlayback(),
     // which renders the shared composition offline and streams the buffer
     // through the host's audio callback.
-    void startLabPlayback();
+    void startLabPlayback (const guerrero::Composition* audition = nullptr,
+                           guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
     void stopLabPlayback();
     void toggleLabPlayback();
     void seekLabPlayback (double fraction);
@@ -2324,7 +2337,8 @@ public:
     // that does more than one thing (the re-bake removes arcs and projects
     // again) is still ONE undo step, and the dispatcher does not nest
     // transactions. The caller owns the transaction and the publishing.
-    int insertGuerreroArcsInCommand (const std::vector<upic::GuerreroImportArc>& arcs,
+    int insertGuerreroArcsInCommand (upic::Page& page,
+                                     const std::vector<upic::GuerreroImportArc>& arcs,
                                      std::vector<int>* insertedIds,
                                      int& skipped,
                                      juce::String& lastReason);
@@ -2346,6 +2360,8 @@ public:
     // projection in the piece; a failed load leaves the previous document
     // untouched. Projection into the piece is a later P0 step.
     void loadGuerreroDocumentWithDialog();
+    void importGuerreroStationWithDialog();
+    bool importGuerreroStation (const juce::URL& url);
     void saveGuerreroDocumentWithDialog();
 
     // W6: the working document's autosave. Every successful commit, undo/redo
@@ -2371,13 +2387,15 @@ public:
     // composition. Called after a load and when Play starts. The audio thread
     // takes the immutable snapshot and renders it; this build runs on the
     // message thread.
-    void publishGuerreroSchedule();
+    bool publishGuerreroSchedule(); // true when a scheduled note uses Live input
 
     // P0.2j: the host material the Guerrero events are played with: the
     // current draw voice. The PM part carries the host's own chain - the
     // operator count, the first stage's ratio and index, the deeper stages
     // of the selected PM arc when there is one, and the index envelope.
     upic::GuerreroHostMaterial currentGuerreroMaterial() const;
+    juce::String describeGuerreroVoiceMaterial (int voice) const;
+    juce::String editGuerreroVoiceMaterial (int voice, bool capture);
 
     // P0.1b: project the loaded composition's threads into the current page as
     // arcs, in one undo transaction. Events/masses/sections are not projected
@@ -2401,7 +2419,7 @@ public:
     // the host can tell a fresh projection from a stale one - and bake the
     // stale arcs again from the current document.
     void bindGuerreroProjection (std::vector<upic::GuerreroImportArc>& arcs,
-                                 upic::GuerreroProjectionKind kind) const;
+                                 upic::GuerreroProjectionKind kind, const upic::Page& page) const;
     int staleGuerreroArcCount();
     void rebakeGuerreroDocument();
 
@@ -2409,7 +2427,7 @@ public:
     // current document without re-projecting, and adopt arcs that were saved
     // before the binding existed (the migration path).
     static bool isStaleGuerreroBinding (const upic::GuerreroDocumentBinding& binding,
-                                        std::uint64_t identity);
+                                        std::uint64_t identity, const upic::Page& page);
     int freezeGuerreroProjection (bool frozen);
     int rebindGuerreroProjection();
     int adoptUnboundGuerreroArcs();
@@ -2436,7 +2454,8 @@ public:
 
     // Phase 3: resync the lab workspace (when it exists) after a change made
     // outside the laboratory. A no-op when the lab workspace is not built.
-    void refreshLabWorkspaceFromDocument();
+    void refreshLabWorkspaceFromDocument (bool reopenStation = false);
+    void refreshLabVoiceMaterial();
 
 #if UPIC_LAB_WORKSPACE
     // Phase 3: the unified workspace. Performance is the host shell; Lab is
@@ -2449,6 +2468,7 @@ public:
 #if UPIC_ALLOW_TEST_HOOKS
     // Test hooks for the workspace self-test and --lab-workspace-check.
     LabWorkspace* labWorkspaceForTest() { return labWorkspace.get(); }
+    std::size_t selectedArcCountForTest() { return document.selection().arcSelection.size(); }
     bool isLabWorkspaceActiveForTest() const { return isLabWorkspaceActive(); }
     int  labWorkspaceCreatedCountForTest() const { return labWorkspaceCreatedCount; }
     bool labPlaybackActiveForTest() const { return labPlaybackIsPlaying(); }
@@ -2502,10 +2522,11 @@ public:
     // so this header does not depend on the dialog's widget layout.
     std::unique_ptr<juce::Component> guerreroOverlay;
 
-    // P0: the canonical Guerrero composition document (the engine's V7
-    // document), separate from the UPIC projection in the piece. Loaded and
-    // saved through the File menu; not yet projected into arcs/events.
+    // The shared composition stays authoritative for UPIC projections.
+    // The file-facing piece commands persist the score alongside the piece.
     upic::GuerreroDocument guerreroDocument;
+    std::optional<std::uint64_t> savedPieceGuerreroIdentity;
+    void restorePieceGuerrero (const juce::URL& url, const juce::var& piece);
 
     // W6: the autosave override (empty = the application-data file), the time
     // of the last successful snapshot, and the last write/restore failure.
@@ -2574,6 +2595,7 @@ public:
     {
         return restoreGuerreroDocumentAutosave();
     }
+    bool importGuerreroStationForTest (const juce::File& file) { return importGuerreroStation (juce::URL (file)); }
     void saveGuerreroDocumentAutosaveForTest() { saveGuerreroDocumentAutosave(); }
     juce::String guerreroAutosaveStatusForTest() const
     {
@@ -2749,7 +2771,8 @@ public:
     void setPluginOutputChannelCount(int numChannels)
     {
         if (! pluginMode_) return;
-        outChannels.store (juce::jlimit (1, 2, numChannels), std::memory_order_relaxed);
+        outChannels.store (juce::jlimit (1, upic::limits::kMaxChannels, numChannels),
+                           std::memory_order_relaxed);
     }
 
 private:
@@ -2761,8 +2784,6 @@ private:
     void closeAudioSettings();
     void showSettings();
     void closeSettings();
-    void startOscReceiver();
-    void stopOscReceiver();
     void applyOscSettings();
     void updateOscStatus();
     void rebindOscReceiver();
@@ -2797,6 +2818,7 @@ private:
 
     // v1.11 VST3 plugin mode
     bool pluginMode_ = false;
+    bool oscInputAvailable = false;
     bool pluginFollowHost = false;
 
     // R7.2: the stand-alone audio device's adapter. It owns the device

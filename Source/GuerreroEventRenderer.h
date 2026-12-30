@@ -22,8 +22,11 @@
 #if GUERRERO_INTEGRATION
 
 #include "GendynBackend.h"
+#include "GuerreroImport.h"
 #include "GuerreroSchedule.h"
 #include "ModelSnapshot.h"
+#include "LivePitch.h"
+#include "PhaseModulation.h"
 
 #include <array>
 #include <cstddef>
@@ -42,34 +45,6 @@ namespace upic
         return pageAfter != pageBefore
             || (rate >= 0.0 && playheadAfter < playheadBefore - 0.001);
     }
-
-    struct GuerreroHostMaterial
-    {
-        int waveformId = 0;
-        int envelopeId = 0;
-        int mode = 0;          // 0 = Osc, 1 = Sample, 2 = Live, 3 = PM, 4 = GENDYN
-        int sampleId = 0;
-        double refFreq = 0.0;
-
-        // PM material (mode 3). The event voice plays the HOST's chain: a
-        // serial stack of 2 or 4 operators, the top one carrying the
-        // feedback, each operator modulating the one below it. The depths
-        // are radians of phase deviation, as in the host engine, so an
-        // event note and a drawn PM arc are the same instrument.
-        //
-        // The first stage is the toolbar's ratio and index; the deeper
-        // stages are the host's per-stage values (the selected arc's, or
-        // the model's defaults).
-        double pmRatio = 2.0;    // stage 1 ratio
-        double pmIndex = 1.5;    // stage 1 depth
-        double pmR2 = 2.0;       // stage 2 ratio
-        double pmR3 = 3.0;       // stage 3 ratio
-        double pmI2 = 1.0;       // stage 2 depth
-        double pmI3 = 1.0;       // stage 3 depth
-        double pmFeedback = 0.0;
-        int pmOps = 2;
-        int pmIndexEnvId = 0;    // the envelope shaping the index (0 = the amp envelope)
-    };
 
     struct GuerreroVoiceMaterial
     {
@@ -110,7 +85,10 @@ namespace upic
                      bool playing,
                      int numSamples,
                      float* left,
-                     float* right);
+                     float* right,
+                     LiveInputView liveInput = {},
+                     LiveShifter::Mode liveMode = LiveShifter::Mode::granular,
+                     int liveGrainMs = 40);
 
     private:
         struct Voice
@@ -122,6 +100,7 @@ namespace upic
             float gain = 0.0f;
             float envelope = 0.0f;  // built-in attack/release
             std::int64_t eventId = 0;
+            bool secondLayer = false;
             std::int64_t voiceId = 0;
             std::uint64_t startOrder = 0;
 
@@ -139,18 +118,18 @@ namespace upic
             double sampleIncrement = 1.0;
             bool sampleReverse = false;
 
+            LiveShifter liveShifter;
+            double liveRatio = 1.0;
+            bool liveAnchored = false;
+            bool liveReversed = false;
+            LiveShifter::Mode liveMode = LiveShifter::Mode::granular;
+
             // GENDYN (mode 4): one oscillator per voice, created in prepare.
             std::unique_ptr<gendynbridge::GendynOscillator> gendyn;
 
-            // The PM chain: one phase per operator (in radians, as in the
-            // host engine), the feedback's previous output, the per-stage
-            // ratios and the per-stage depths. Index 0 is the carrier.
-            double pmPhase[4] = { 0.0, 0.0, 0.0, 0.0 };
-            double pmPrev[4] = { 0.0, 0.0, 0.0, 0.0 };
-            double pmRatios[4] = { 1.0, 2.0, 2.0, 3.0 };
-            double pmDepths[4] = { 0.0, 1.5, 1.0, 1.0 };
-            double pmFeedback = 0.0;
-            int pmOps = 2;
+            phase_modulation::VoiceState pmVoice;
+            phase_modulation::VoiceSettings pmSettings {};
+            double pmFrequency = 0.0;
             int pmIndexEnvId = 0;
             const upic::Envelope* indexEnvelope = nullptr;
         };
@@ -166,6 +145,7 @@ namespace upic
         std::array<Voice, kMaxVoices> voices {};
         std::unique_ptr<gendynbridge::GendynBackend> gendynBackend;
         double sampleRate = 44100.0;
+        double inverseSampleRate = 1.0 / 44100.0;
         double attackStep = 1.0;
         double releaseStep = 1.0;
 

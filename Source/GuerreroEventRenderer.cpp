@@ -45,23 +45,21 @@ namespace
         return buffer.getSample (0, wrapped);
     }
 
-    // A phase in radians as a fraction of a cycle: the host waveform's own
-    // address. The host engine does the same for the modulated carrier.
-    inline double phaseFraction (double radians)
-    {
-        const double turns = radians / kTwoPi;
-        return turns - std::floor (turns);
-    }
+
 }
 
 void GuerreroEventRenderer::prepare (double rate)
 {
     sampleRate = (rate > 0.0 && std::isfinite (rate)) ? rate : 44100.0;
+    inverseSampleRate = 1.0 / sampleRate;
 
-    // The GENDYN pool is created here (message thread), never in render.
+    // Prepare per-voice DSP on the message thread, including vocoder memory.
     for (auto& voice : voices)
+    {
+        voice.liveShifter.prepare (sampleRate);
         voice.gendyn = gendynBackend != nullptr ? gendynBackend->create (sampleRate)
                                                 : nullptr;
+    }
 
     const double attackSamples = std::max (1.0, kAttackSeconds * sampleRate);
     const double releaseSamples = std::max (1.0, kReleaseSeconds * sampleRate);
@@ -185,6 +183,7 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->gain = kVoiceGain * std::clamp (command.velocity, 0.0f, 1.0f);
     target->envelope = 0.0f;
     target->eventId = command.eventId;
+    target->secondLayer = command.secondLayer;
     target->voiceId = command.voiceId;
     target->startOrder = ++voiceOrder;
     target->waveformId = material.waveformId;
@@ -195,26 +194,21 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->samplePos = 0.0;
     target->sampleIncrement = 1.0;
     target->sampleReverse = false;
-    // The PM chain: the host's own operator stack. The ratios and the depths
-    // are clamped exactly as the host engine clamps them, so an event note
-    // and a drawn PM arc cannot drift apart.
-    target->pmOps = (material.pmOps == 4) ? 4 : 2;
-    target->pmFeedback = juce::jlimit (0.0, 1.0, material.pmFeedback);
-    target->pmRatios[0] = 1.0;
-    target->pmRatios[1] = juce::jlimit (0.1, 32.0, material.pmRatio);
-    target->pmRatios[2] = juce::jlimit (0.1, 32.0, material.pmR2);
-    target->pmRatios[3] = juce::jlimit (0.1, 32.0, material.pmR3);
-    target->pmDepths[0] = 0.0;
-    target->pmDepths[1] = juce::jlimit (0.0, 20.0, material.pmIndex);
-    target->pmDepths[2] = juce::jlimit (0.0, 20.0, material.pmI2);
-    target->pmDepths[3] = juce::jlimit (0.0, 20.0, material.pmI3);
+    target->liveAnchored = false;
+    if (material.mode == 2)
+        target->liveRatio = std::clamp (std::clamp (command.frequencyHz, kMinFreq, kMaxFreq)
+                                        / std::max (1.0, material.refFreq),
+                                        kLiveMinRatio, kLiveMaxRatio);
+    if (material.mode == 3)
+    {
+        target->pmVoice = {};
+        target->pmSettings = phase_modulation::voiceSettings (
+            material.pmOps, material.pmFeedback, material.pmRatio, material.pmR2, material.pmR3,
+            material.pmIndex, material.pmI2, material.pmI3);
+        target->pmFrequency = std::clamp (command.frequencyHz, kMinFreq, kMaxFreq);
+    }
     target->pmIndexEnvId = material.pmIndexEnvId;
     target->indexEnvelope = nullptr;
-    for (int i = 0; i < 4; ++i)
-    {
-        target->pmPhase[i] = 0.0;
-        target->pmPrev[i] = 0.0;
-    }
     target->noteStart = command.sample;
     target->noteEnd = command.sample
                     + std::max<std::uint64_t> (command.durationSamples, 1);
@@ -254,6 +248,7 @@ void GuerreroEventRenderer::noteOff (const GuerreroCommand& command)
     for (auto& voice : voices)
         if (voice.active
             && voice.eventId == command.eventId
+            && voice.secondLayer == command.secondLayer
             && voice.voiceId == command.voiceId)
             voice.releasing = true;
 }
@@ -263,7 +258,10 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                                     bool playing,
                                     int numSamples,
                                     float* left,
-                                    float* right)
+                                    float* right,
+                                    LiveInputView liveInput,
+                                    LiveShifter::Mode liveMode,
+                                    int liveGrainMs)
 {
     if (! playing)
     {
@@ -326,7 +324,11 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
     // back to the preview sine; the pointers stay valid while the snapshot is
     // live for this block.
     for (auto& voice : voices)
+    {
         resolveMaterial (voice, snapshot);
+        if (voice.active && voice.mode == 2)
+            voice.liveShifter.setGrainMs (liveGrainMs);
+    }
 
     bool produced = false;
 
@@ -337,8 +339,7 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
         {
             const auto& command = commands[commandIndex];
             if (command.kind == GuerreroCommandKind::NoteOn)
-                noteOn (command, materialForVoice (*schedule, command.voiceId),
-                        snapshot);
+                noteOn (command, materialForVoice (*schedule, command.voiceId), snapshot);
             else
                 noteOff (command);
             ++commandIndex;
@@ -406,6 +407,27 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                     voice.samplePos = next;
                 }
             }
+            else if (voice.mode == 2)
+            {
+                if (liveInput.available())
+                {
+                    const auto frame = liveInput.writeEnd - (numSamples - i);
+                    if (! voice.liveAnchored || voice.liveMode != liveMode
+                        || voice.liveReversed != liveInput.reversed)
+                    {
+                        voice.liveShifter.setMode (liveMode);
+                        voice.liveShifter.setGrainMs (liveGrainMs);
+                        voice.liveShifter.reset (frame);
+                        voice.liveMode = liveMode;
+                        voice.liveReversed = liveInput.reversed;
+                        voice.liveAnchored = true;
+                    }
+                    oscillator = voice.liveShifter.next (liveInput.left, liveInput.right,
+                                                         liveInput.size, frame, voice.liveRatio);
+                }
+                else
+                    voice.liveAnchored = false;
+            }
             else if (voice.mode == 4 && voice.gendyn != nullptr)
             {
                 // GENDYN: the backend renders the sample; the host envelope and
@@ -414,49 +436,10 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
             }
             else if (voice.mode == 3)
             {
-                // The host's PM chain, mirrored: a serial stack of operators
-                // (2 or 4), the top one carrying the feedback, each operator
-                // modulating the one below it. The index envelope scales the
-                // depths; without one the amplitude envelope does.
-                const int ops = voice.pmOps;
-                const int top = ops - 1;
-
-                const upic::Envelope* idxEnv = voice.indexEnvelope != nullptr
-                    ? voice.indexEnvelope
-                    : voice.hostEnvelope;
-                const double idxE = idxEnv != nullptr
-                    ? (double) idxEnv->valueAt (clampedLife)
-                    : 1.0;
-
-                // The top operator: its own phase, plus the feedback.
-                const double phTop = voice.pmPhase[top]
-                                   + kTwoPi * voice.pmFeedback * voice.pmPrev[top];
-                const double modTop = std::sin (phTop);
-                voice.pmPrev[top] = modTop;
-                voice.pmPhase[top] += kTwoPi * voice.increment * voice.pmRatios[top];
-
-                // Down the stack: every operator modulates the one below it.
-                double carry = modTop;
-                for (int k = top - 1; k >= 1; --k)
-                {
-                    const double m = std::sin (voice.pmPhase[k]
-                                               + voice.pmDepths[k + 1] * idxE * carry);
-                    carry = m;
-                    voice.pmPhase[k] += kTwoPi * voice.increment * voice.pmRatios[k];
-                }
-
-                // The carrier: modulated by the first stage.
-                const double carrierPhase = voice.pmPhase[0]
-                                          + voice.pmDepths[1] * idxE * carry;
-                voice.pmPhase[0] += kTwoPi * voice.increment;
-
-                oscillator = voice.wave != nullptr
-                    ? voice.wave->valueAt (phaseFraction (carrierPhase))
-                    : (float) std::sin (carrierPhase);
-
-                for (int k = 0; k < ops; ++k)
-                    while (voice.pmPhase[k] >= kTwoPi)
-                        voice.pmPhase[k] -= kTwoPi;
+                const auto* idxEnv = voice.pmIndexEnvId > 0 ? voice.indexEnvelope : voice.hostEnvelope;
+                const float idxE = idxEnv != nullptr ? idxEnv->valueAt (clampedLife) : 1.0f;
+                oscillator = voice.pmVoice.nextSample (voice.pmSettings, voice.pmFrequency,
+                                                      inverseSampleRate, idxE, voice.wave);
             }
             else
             {

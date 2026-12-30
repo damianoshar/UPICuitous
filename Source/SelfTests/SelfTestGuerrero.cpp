@@ -2816,9 +2816,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: PM material uses the host carrier");
     }
 
-    // P0.2i: Live input is a performance source, not an event material. A Live
-    // event falls back to the preview sine rather than pretending to read the
-    // live bus on the audio thread.
+    // A Live note can start while the audio input is disconnected.
     {
         upic::GuerreroScheduleSnapshot liveSnap;
         liveSnap.generation = 7;
@@ -2834,8 +2832,8 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
             &liveSnap, nullptr, true, 100,
             audio.getWritePointer (0), audio.getWritePointer (1));
 
-        t.check (produced && audio.getMagnitude (0, 0, 100) > 0.0f,
-                 "Guerrero renderer: Live falls back to the preview sine");
+        t.check (! produced && audio.getMagnitude (0, 0, 100) == 0.0f,
+                 "Scheduled Live: a note starting without input is silent");
     }
 
     // G1: the GENDYN backend seam. The fake records each note's frequency and
@@ -2914,6 +2912,38 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Gendyn renderer: stop silences the backend path");
     }
 
+    {
+        constexpr int sampleCount = 256;
+        constexpr double rate = 8000.0;
+        std::vector<float> forward (4096, 0.5f), reverse (4096, -0.5f);
+        upic::GuerreroScheduleSnapshot live;
+        live.generation = 1;
+        live.material.mode = 2;
+        live.material.refFreq = 220.0;
+        live.commands = {{0, 4096, upic::GuerreroCommandKind::NoteOn, 1, 1, 220.0, 1.0f}};
+
+        auto renderer = std::make_unique<upic::GuerreroEventRenderer>();
+        renderer->prepare (rate);
+        std::array<float, sampleCount> output {};
+        const auto mode = upic::LiveShifter::Mode::tape;
+        const upic::LiveInputView input {forward.data(), forward.data(), (int) forward.size(), 4096, false};
+        const bool produced = renderer->render (&live, nullptr, true, sampleCount,
+                                                output.data(), nullptr, input, mode);
+        const auto forwardSample = output.back();
+        output.fill (0.0f);
+        const upic::LiveInputView reversed {reverse.data(), reverse.data(), (int) reverse.size(), 4096, true};
+        const bool reversedProduced = renderer->render (&live, nullptr, true, sampleCount,
+                                                        output.data(), nullptr, reversed, mode);
+        t.check (produced && reversedProduced && std::abs (forwardSample - 0.1f) < 1e-6f
+                     && std::abs (output.back() + 0.1f) < 1e-6f,
+                 "Scheduled Live: the note follows the selected forward and reversed input");
+        output.fill (0.0f);
+        const bool missingProduced = renderer->render (&live, nullptr, true, sampleCount,
+                                                       output.data(), nullptr);
+        t.check (! missingProduced && std::all_of (output.begin(), output.end(), [] (float x) { return x == 0.0f; }),
+                 "Scheduled Live: disconnected input is silent");
+    }
+
     // P0.2j: the event PM voice plays the host's own chain - 2 OR 4
     // operators, the host's depth convention (radians of phase deviation)
     // and the host's index envelope - not a 2-op approximation. The checks
@@ -2989,6 +3019,53 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: the 2-op and 4-op PM chains both sound");
         t.check (maxDifference (twoOp, fourOp) > 1.0e-4,
                  "Guerrero renderer: the 4-op chain is not the 2-op approximation");
+
+        // A detuned chain driven through the real arc and event entry points
+        // should agree after accounting for the two mixers' gain stages.
+        constexpr int paritySamples = 256;
+        constexpr double parityRate = 8000.0;
+        upic::Page page;
+        upic::Arc arc;
+        arc.id = 1;
+        arc.mode = 3;
+        arc.waveformId = 7;
+        arc.envelopeId = 9;
+        arc.intensity = 1.0f;
+        arc.pmOps = 4;
+        arc.pmRatio = 1.414;
+        arc.pmR2 = 2.37;
+        arc.pmR3 = 3.13;
+        arc.pmFeedback = 0.13;
+        arc.points = {{0.0, 256.0, 1.0f}, {0.5, 256.0, 1.0f}};
+        page.arcs.push_back (arc);
+
+        upic::GuerreroScheduleSnapshot detunedSchedule;
+        detunedSchedule.generation = 1;
+        detunedSchedule.material = pm4;
+        detunedSchedule.material.pmRatio = arc.pmRatio;
+        detunedSchedule.material.pmR2 = arc.pmR2;
+        detunedSchedule.material.pmR3 = arc.pmR3;
+        detunedSchedule.material.pmFeedback = arc.pmFeedback;
+        detunedSchedule.commands.push_back ({0, 4000, upic::GuerreroCommandKind::NoteOn, 1, 1, 256.0, 1.0f});
+        std::array<float, paritySamples> drawn {}, scheduled {};
+        auto arcEngine = std::make_unique<UpicEngine>();
+        arcEngine->prepare (parityRate, paritySamples);
+        arcEngine->render (page, 0.0, bank.waveforms, bank.envelopes, bank.slots,
+                           drawn.data(), nullptr, paritySamples, 1.0f);
+        upic::GuerreroEventRenderer eventEngine;
+        eventEngine.prepare (parityRate);
+        eventEngine.render (&detunedSchedule, &bank, true, paritySamples, scheduled.data(), nullptr);
+        float parityError = 0.0f, signal = 0.0f;
+        for (int n = 100; n < paritySamples; ++n)
+        {
+            const float eventCarrier = scheduled[(size_t) n] / 0.2f;
+            const float expectedArc = (float) std::tanh (eventCarrier * 0.6) * 0.9f;
+            parityError = std::max (parityError, std::abs (expectedArc - drawn[(size_t) n]));
+            signal = std::max (signal, std::abs (expectedArc));
+        }
+        t.check (parityError < 1.0e-5f && signal > 0.1f,
+                 "PM path parity: drawn arcs and scheduled notes agree for a detuned chain",
+                 juce::String (parityError, 8));
 
         // No index depth: the chain reduces to the bare carrier. The Osc
         // branch is the reference - same carrier, same note, same envelope.
@@ -3694,8 +3771,17 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             const juce::var piece = staleMc.pieceToVar();
             upic::GuerreroDocumentBinding readBack;
             t.check (bindingOfFirstArc (piece, readBack) && readBack.bound
-                         && readBack.documentIdentity == binding.documentIdentity,
-                     "Guerrero stale: the binding survives the save");
+                         && readBack.documentIdentity == binding.documentIdentity
+                         && readBack.pageId == staleMc.pageForTest().id
+                         && readBack.pageDurationSec == staleMc.pageForTest().durationSec,
+                     "Guerrero stale: the document and page binding survive the save");
+            auto legacy = upic::guerreroio::bindingToVar (readBack);
+            legacy.getDynamicObject()->removeProperty ("pageId");
+            legacy.getDynamicObject()->removeProperty ("pageDuration");
+            const auto imported = upic::guerreroio::bindingFromVar (legacy);
+            t.check (imported.bound && imported.documentIdentity == binding.documentIdentity
+                         && imported.pageId == 0 && imported.pageDurationSec == 0.0,
+                     "Guerrero stale: a legacy binding retains its document link");
         }
 
         // the re-bake: the stale arc goes and the projection is made again
@@ -3714,6 +3800,308 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero stale: one undo brings the stale arc back",
                  juce::String (staleMc.staleGuerreroArcCount()));
     }
+
+    {
+        auto host = std::make_unique<MainComponent> (true);
+        host->setSize (1280, 800);
+        host->setGuerreroCompositionForTest (c);
+        std::function<juce::Component* (juce::Component&, const char*)> find = [&find] (auto& root, const char* name)
+            -> juce::Component*
+        {
+            if (root.getName() == name)
+                return &root;
+            for (auto* child : root.getChildren())
+                if (auto* match = find (*child, name))
+                    return match;
+            return nullptr;
+        };
+        auto* addPage = dynamic_cast<juce::Button*> (find (*host, "pageAddBtn"));
+        auto* duplicatePage = dynamic_cast<juce::Button*> (find (*host, "pageDupBtn"));
+        auto* duration = dynamic_cast<juce::Slider*> (find (*host, "durSlider"));
+        auto* pageBox = dynamic_cast<juce::ComboBox*> (find (*host, "pageBox"));
+        t.check (addPage != nullptr && duplicatePage != nullptr && duration != nullptr && pageBox != nullptr,
+                 "Guerrero multi-page re-bake: page and duration controls are available");
+        if (addPage != nullptr && duplicatePage != nullptr && duration != nullptr && pageBox != nullptr)
+        {
+            const bool first = host->projectGuerreroCompositionForTest() == 1;
+            duplicatePage->onClick();
+            t.check (first && host->pageForTest (0).id != host->pageForTest (1).id
+                         && host->staleGuerreroArcCount() == 1,
+                     "Guerrero multi-page re-bake: a copied projection is stale on its new page");
+            host->rebakeGuerreroDocument();
+            t.check (host->staleGuerreroArcCount() == 0,
+                     "Guerrero multi-page re-bake: baking a copy binds it to its own page");
+
+            duration->setValue (duration->getValue() + 1.0, juce::sendNotificationSync);
+            t.check (host->staleGuerreroArcCount() == 1,
+                     "Guerrero multi-page re-bake: the duration control marks only its page stale");
+            addPage->onClick();
+            const auto blankPageId = host->pageForTest().id;
+            auto changed = c;
+            changed.name = "two pages stale";
+            host->setGuerreroCompositionForTest (changed);
+            t.check (host->staleGuerreroArcCount() == 2 && host->pageForTest().arcs.empty(),
+                     "Guerrero multi-page re-bake: both stale projections are counted from a blank page");
+            host->rebakeGuerreroDocument();
+            t.check (host->staleGuerreroArcCount() == 0
+                         && host->pageForTest().id == blankPageId
+                         && host->pageForTest().arcs.empty(),
+                     "Guerrero multi-page re-bake: both pages re-bake without leaving the selected blank page");
+
+            host->undo();
+            t.check (host->staleGuerreroArcCount() == 2,
+                     "Guerrero multi-page re-bake: one undo restores both stale projections");
+            host->redo();
+            t.check (host->staleGuerreroArcCount() == 0,
+                     "Guerrero multi-page re-bake: one redo refreshes both projections");
+
+            pageBox->setSelectedId (2, juce::sendNotificationSync);
+            const auto& page = host->pageForTest();
+            const auto stamped = std::find_if (page.arcs.begin(), page.arcs.end(), [&page] (const auto& arc)
+            {
+                return arc.documentBinding.bound && arc.documentBinding.pageId == page.id
+                    && arc.documentBinding.pageDurationSec == page.durationSec;
+            });
+            t.check (stamped != page.arcs.end(),
+                     "Guerrero multi-page re-bake: the refreshed arc records its page and edited duration");
+        }
+    }
+
+    {
+        const juce::TemporaryFile temp (".upic-piece-guerrero");
+        const auto root = temp.getFile();
+        const auto created = root.createDirectory();
+        t.check (created.wasOk(), "Guerrero piece file: temporary fixture directory is available");
+        if (created.wasOk())
+        {
+            auto host = std::make_unique<MainComponent> (true);
+            host->setSize (1280, 800);
+            const auto open = [&host] (const juce::File& path)
+            {
+                return host->loadFromURLForTest (juce::URL (path));
+            };
+            const auto sidecarName = [] (const juce::File& path)
+            {
+                return juce::JSON::parse (path.loadFileAsString()).getProperty ("guerreroComposition", {})
+                    .getProperty ("file", {}).toString();
+            };
+            const auto a = root.getChildFile ("a.upic.json");
+            const auto b = root.getChildFile ("b.upic.json");
+            const auto copy = root.getChildFile ("copy.upic.json");
+            const auto renamed = root.getChildFile ("renamed.upic.json");
+            const auto legacy = root.getChildFile ("legacy.upic.json");
+            host->setGuerreroCompositionForTest (c);
+            const auto identityA = host->guerreroDocumentForTest().identity();
+            const bool projectedA = host->projectGuerreroCompositionForTest() == 1;
+            const bool savedA = host->savePieceToFile (a);
+            const auto nameA = sidecarName (a);
+            const auto sidecarA = root.getChildFile (nameA);
+            t.check (projectedA && savedA && nameA.isNotEmpty() && sidecarA.existsAsFile()
+                         && ! host->pieceHasUnsavedChanges(),
+                     "Guerrero piece file: native save writes a named sibling composition");
+
+            const bool savedCopy = host->savePieceToFile (copy);
+            const auto nameCopy = sidecarName (copy);
+            t.check (savedCopy && nameCopy.isNotEmpty() && nameCopy != nameA
+                         && root.getChildFile (nameCopy).existsAsFile(),
+                     "Guerrero piece file: Save As gives the duplicate its own sidecar");
+            auto other = c;
+            other.name = "piece B score";
+            host->setGuerreroCompositionForTest (other);
+            const auto identityB = host->guerreroDocumentForTest().identity();
+            const bool dirtyScore = host->pieceHasUnsavedChanges();
+            host->rebakeGuerreroDocument();
+            const bool savedB = host->savePieceToFile (b);
+            const auto nameB = sidecarName (b);
+            t.check (dirtyScore && identityA != identityB && savedB && nameB.isNotEmpty()
+                         && root.getChildFile (nameB).existsAsFile(),
+                     "Guerrero piece file: an independent score dirties the piece and saves separately");
+
+            t.check (open (a) && host->guerreroDocumentForTest().identity() == identityA
+                         && host->staleGuerreroArcCount() == 0,
+                     "Guerrero piece file: opening A restores A's score and fresh projection");
+            const bool legacySaved = legacy.replaceWithText (juce::JSON::toString (host->pieceToVar(), false));
+            t.check (legacySaved && open (legacy) && host->guerreroDocumentForTest().identity() == identityA
+                         && host->pieceHasUnsavedChanges(),
+                     "Guerrero piece file: an exact legacy match is recovered and offered for saving");
+            t.check (open (b) && host->guerreroDocumentForTest().identity() == identityB
+                         && host->staleGuerreroArcCount() == 0,
+                     "Guerrero piece file: opening B restores B's score");
+            t.check (open (copy) && host->guerreroDocumentForTest().identity() == identityA,
+                     "Guerrero piece file: the duplicate restores its independent saved score");
+
+            t.check (a.moveFileTo (renamed) && open (renamed)
+                         && host->guerreroDocumentForTest().identity() == identityA
+                         && SelfTestAccess::flashMessage (*host).contains (nameA),
+                     "Guerrero piece file: a rename preserves the sibling reference and names it on open");
+
+            const auto original = sidecarA.loadFileAsString();
+            const auto wrong = root.getChildFile (nameB).loadFileAsString();
+            t.check (sidecarA.replaceWithText (wrong) && open (renamed)
+                         && ! host->guerreroDocumentForTest().hasDocument()
+                         && SelfTestAccess::flashMessage (*host).contains ("does not match"),
+                     "Guerrero piece file: a substituted score is reported and never attached");
+            const auto missing = root.getChildFile ("stored-guerrero.json");
+            t.check (sidecarA.replaceWithText (original) && sidecarA.moveFileTo (missing) && open (renamed)
+                         && ! host->guerreroDocumentForTest().hasDocument()
+                         && SelfTestAccess::flashMessage (*host).contains (nameA),
+                     "Guerrero piece file: a missing sidecar is reported by name without using the previous score");
+
+            const auto plain = root.getChildFile ("plain.upic.json");
+            auto plainWriter = std::make_unique<MainComponent> (true);
+            t.check (plainWriter->savePieceToFile (plain) && sidecarName (plain).isEmpty()
+                         && open (copy) && open (plain) && ! host->guerreroDocumentForTest().hasDocument(),
+                     "Guerrero piece file: a piece without a score has no attachment and clears the previous score");
+            root.deleteRecursively();
+        }
+    }
+
+#if UPIC_LAB_WORKSPACE
+    {
+        auto host = std::make_unique<MainComponent> (true);
+        host->setSize (1280, 900);
+        guerrero::Composition score;
+        score.tempoMap = {{{0, 1}, 120.0}};
+        guerrero::MusicalEvent event;
+        event.id = 1;
+        event.voiceId = 1;
+        event.pitch = guerrero::QuarterTonePitch {80};
+        event.duration = {1, 1};
+        score.events.push_back (event);
+        event.id = 2;
+        event.voiceId = 2;
+        score.events.push_back (event);
+        host->setGuerreroCompositionForTest (score);
+
+        auto findButton = [] (juce::Component& parent, const juce::String& text) -> juce::Button*
+        {
+            std::vector<juce::Component*> pending { &parent };
+            while (! pending.empty())
+            {
+                auto* next = pending.back();
+                pending.pop_back();
+                if (auto* button = dynamic_cast<juce::Button*> (next))
+                    if (button->getButtonText() == text)
+                        return button;
+                for (auto* child : next->getChildren())
+                    pending.push_back (child);
+            }
+            return nullptr;
+        };
+        auto* pm = findButton (*host, "PM");
+        auto* osc = findButton (*host, "Osc");
+        t.check (pm != nullptr && osc != nullptr,
+                 "Guerrero voice material: the normal Performance material tabs are available");
+        if (pm != nullptr && osc != nullptr)
+        {
+            pm->onClick();
+            host->showLabWorkspace();
+            auto& lab = host->labWorkspaceForTest()->labComponent();
+            lab.setTabsView (true);
+            lab.selectTab (5); // Voices
+            auto* assign = findButton (lab, "Use draw material");
+            auto* clear = findButton (lab, "Use default");
+            t.check (assign != nullptr && clear != nullptr && ! assign->isEnabled()
+                         && lab.selectVoiceRowForTest (0) && assign->isEnabled(),
+                     "Guerrero voice material: choosing a Lab voice enables the assignment");
+            if (assign != nullptr && clear != nullptr)
+            {
+                assign->onClick();
+                osc->onClick();
+                lab.selectVoiceRowForTest (1);
+                assign->onClick();
+
+                const auto checkSchedule = [&]
+                {
+                    juce::AudioBuffer<float> buffer (2, 64);
+                    juce::AudioSourceChannelInfo info (&buffer, 0, 64);
+                    host->getNextAudioBlock (info);
+                    const auto* schedule = SelfTestAccess::currentGuerreroSchedule (*host);
+                    return schedule != nullptr && schedule->commands.size() == 4
+                        && schedule->voiceMaterials.size() == 2
+                        && schedule->voiceMaterials[0].voiceId == 1 && schedule->voiceMaterials[0].material.mode == 3
+                        && schedule->voiceMaterials[1].voiceId == 2 && schedule->voiceMaterials[1].material.mode == 0;
+                };
+
+                host->prepareToPlay (64, 8000.0);
+                t.check (checkSchedule(),
+                         "Guerrero voice material: the audio snapshot carries different materials for both voices");
+                if (const auto* schedule = SelfTestAccess::currentGuerreroSchedule (*host))
+                {
+                    auto renderVoice = [schedule] (int voice)
+                    {
+                        upic::GuerreroScheduleSnapshot part;
+                        part.generation = schedule->generation;
+                        part.material = schedule->material;
+                        part.voiceMaterials = schedule->voiceMaterials;
+                        for (const auto& command : schedule->commands)
+                            if (command.voiceId == voice)
+                                part.commands.push_back (command);
+                        std::array<float, 128> left {}, right {};
+                        upic::GuerreroEventRenderer renderer;
+                        renderer.prepare (8000.0);
+                        renderer.render (&part, nullptr, true, (int) left.size(), left.data(), right.data());
+                        return left;
+                    };
+                    const auto firstVoice = renderVoice (1);
+                    const auto secondVoice = renderVoice (2);
+                    float firstPeak = 0.0f, secondPeak = 0.0f, difference = 0.0f;
+                    for (std::size_t sample = 0; sample < firstVoice.size(); ++sample)
+                    {
+                        firstPeak = std::max (firstPeak, std::abs (firstVoice[sample]));
+                        secondPeak = std::max (secondPeak, std::abs (secondVoice[sample]));
+                        difference = std::max (difference, std::abs (firstVoice[sample] - secondVoice[sample]));
+                    }
+                    t.check (firstPeak > 0.01f && secondPeak > 0.01f && difference > 0.01f,
+                             "Guerrero voice material: equal-pitch voices produce distinct audible waveforms");
+                }
+
+
+                clear->onClick();
+                const auto saved = host->pieceToVar();
+                t.check (saved.getProperty ("guerreroVoiceMaterials", {}).getArray() != nullptr
+                             && saved.getProperty ("guerreroVoiceMaterials", {}).getArray()->size() == 1,
+                         "Guerrero voice material: Use default clears the selected piece binding");
+                host->undo();
+                t.check (checkSchedule(), "Guerrero voice material: piece undo restores the scheduled assignment");
+
+                const juce::TemporaryFile file (".upic.json");
+                auto fresh = std::make_unique<MainComponent> (true);
+                fresh->setSize (1280, 900);
+                const bool savedPiece = host->savePieceToFile (file.getFile())
+                                     && fresh->loadFromURLForTest (juce::URL (file.getFile()));
+                fresh->prepareToPlay (64, 8000.0);
+                juce::AudioBuffer<float> buffer (2, 64);
+                juce::AudioSourceChannelInfo info (&buffer, 0, 64);
+                fresh->getNextAudioBlock (info);
+                const auto* restored = SelfTestAccess::currentGuerreroSchedule (*fresh);
+                t.check (savedPiece && restored != nullptr && restored->voiceMaterials.size() == 2
+                             && restored->voiceMaterials[0].material.mode == 3
+                             && restored->voiceMaterials[1].material.mode == 0,
+                         "Guerrero voice material: saving and opening the piece restores both scheduled materials");
+                auto* liveTab = findButton (*host, "Live");
+                if (liveTab != nullptr)
+                {
+                    liveTab->onClick();
+                    lab.selectVoiceRowForTest (0);
+                    assign->onClick();
+                }
+                const auto voiceBindings = host->pieceToVar().getProperty ("guerreroVoiceMaterials", {});
+                const auto* rows = voiceBindings.getArray();
+                t.check (liveTab != nullptr && rows != nullptr && rows->size() == 2
+                             && (int) rows->getReference (0).getProperty ("mode", -1) == 2
+                             && host->loadFromVar (host->pieceToVar())
+                             && (int) host->pieceToVar()["guerreroVoiceMaterials"][0]["mode"] == 2,
+                         "Scheduled Live: a Lab voice can capture Live and round-trip the assignment");
+
+                const auto attachment = juce::JSON::parse (file.getFile().loadFileAsString())
+                    .getProperty ("guerreroComposition", {}).getProperty ("file", {}).toString();
+                if (attachment.startsWith ("guerrero-") && attachment.endsWith (".json"))
+                    file.getFile().getSiblingFile (attachment).deleteFile();
+            }
+        }
+    }
+#endif
 
     // --- P2: shared document identity and staleness across lab edits -------
     {
@@ -4185,7 +4573,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: an overlapping event is refused", eventError);
 
         // Technique metadata: the model's articulation/flags slots are editable
-        // and listed (V7 persists both).
+        // and listed (the composition codec persists both).
         {
             const auto& firstEvent = document.composition().events.front();
             const juce::String technique = juce::String (firstEvent.startTime.toDouble(), 3)
@@ -4224,6 +4612,77 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             t.check (parsedOk && assignmentOk,
                      "Guerrero workbench: the provenance carries the assignment",
                      juce::String (parseError));
+        }
+
+        {
+            auto constant = document.composition();
+            auto& thread = constant.threads.front();
+            thread.rhythmicMaterial = {};
+            for (auto& knot : thread.knots)
+                knot.log2Hz = std::log2 (180.0);
+            const auto threadId = thread.id;
+            upic::GuerreroDocument rhythmDoc;
+            rhythmDoc.setComposition (constant);
+            auto rhythm = std::make_unique<upic::GuerreroWorkbench>();
+            rhythm->setDocument (&rhythmDoc);
+            const auto initialIdentity = rhythmDoc.identity();
+            juce::String status;
+            const bool realizedA = rhythm->realiseSelectedThreadToEvents (status);
+            const auto baseEvents = rhythmDoc.composition().events;
+            t.check (realizedA && baseEvents.size() == 2 && baseEvents[0].rhythmicProvenance.has_value()
+                         && baseEvents[1].rhythmicProvenance.has_value(),
+                     "Assigned rhythm: A keeps the two original attacks and cell provenance", status);
+            if (realizedA && baseEvents.size() == 2)
+            {
+                const auto end = baseEvents.back().startTime + baseEvents.back().duration;
+                const auto beforeB = rhythmDoc.identity();
+                const bool assignedB = rhythm->setMaterialAssignment (0, 1)
+                                    && rhythmDoc.identity() != beforeB
+                                    && rhythmDoc.nextUndoLabel() == "Assign rhythmic material";
+                const bool undoB = rhythmDoc.undo() && rhythmDoc.identity() == beforeB;
+                const bool redoB = rhythmDoc.redo();
+                const bool realizedB = rhythm->realiseSelectedThreadToEvents (status);
+                const auto& heldEvents = rhythmDoc.composition().events;
+                t.check (assignedB && undoB && redoB && realizedB && heldEvents.size() == 1
+                             && heldEvents.front().startTime == baseEvents.front().startTime
+                             && heldEvents.front().startTime + heldEvents.front().duration == end
+                             && ! heldEvents.front().rhythmicProvenance.has_value(),
+                         "Assigned rhythm: B assignment undoes and redoes, then joins adjacent equal pitches", status);
+
+                const bool assignedC = rhythm->setMaterialAssignment (0, 2, 3);
+                const auto scoreAsText = guerrero::saveComposition (rhythmDoc.composition());
+                const auto loaded = scoreAsText.success ? guerrero::loadComposition (scoreAsText.text)
+                                                       : guerrero::CompositionLoadResult {};
+                t.check (assignedC && loaded.success && ! loaded.composition.threads.empty()
+                             && loaded.composition.threads.front().rhythmicMaterial.kind == guerrero::MaterialType::RepeatedNotes
+                             && loaded.composition.threads.front().rhythmicMaterial.repeats == 3,
+                         "Assigned rhythm: C survives V8 reload with its explicit attack count");
+
+                if (loaded.success)
+                {
+                    rhythmDoc.setComposition (loaded.composition);
+                    rhythm->setDocument (&rhythmDoc);
+                    const auto preview = rhythm->previewAssignedMaterial (0);
+                    const bool realizedC = rhythm->realiseSelectedThreadToEvents (status);
+                    const auto& repeated = rhythmDoc.composition().events;
+                    bool exact = realizedC && repeated.size() == 6;
+                    if (exact)
+                        for (std::size_t n = 0; n < repeated.size(); ++n)
+                        {
+                            const auto& original = baseEvents[n / 3];
+                            const auto beat = original.duration / guerrero::RationalBeatTime (3, 1);
+                            const auto& attack = repeated[n];
+                            exact = exact && attack.duration == beat
+                                && attack.startTime == original.startTime + beat * guerrero::RationalBeatTime ((int) (n % 3), 1)
+                                && attack.pitch == original.pitch && attack.sourceCurveId == threadId
+                                && attack.voiceId == original.voiceId && ! attack.rhythmicProvenance.has_value();
+                        }
+                    const auto schedule = upic::buildGuerreroSchedule (rhythmDoc.composition(), {48000.0});
+                    t.check (exact && preview.contains ("6 event(s)") && schedule.success
+                                 && schedule.commands.size() == 12 && rhythmDoc.identity() != initialIdentity,
+                             "Assigned rhythm: reopening C produces the previewed six exact attacks in the schedule", status);
+                }
+            }
         }
 
         // --- M3: a transform, one revision, undo ---------------------------
@@ -4324,14 +4783,15 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && wb.staleGuerreroArcCount() == 0,
                  "Guerrero workbench: projecting threads inserts a fresh arc",
                  juce::String (SelfTestAccess::pageArcCount (wb, SelfTestAccess::currentPage (wb)) - arcsBefore));
-        t.check (! workbench.triggerAction (11),
+        t.check (! workbench.triggerAction (upic::GuerreroWorkbench::kActionCount),
                  "Guerrero workbench: an unknown action does nothing");
 
         // --- M6: the document row (the Guerrero file commands) --------------
         // The app's File menu used to keep these; the workbench now carries
         // them as buttons that call the host's own commands.
-        t.check (upic::GuerreroWorkbench::kActionCount == 11,
-                 "Guerrero workbench: the action bar has eleven actions");
+        t.check (upic::GuerreroWorkbench::kActionCount == 12
+                     && workbench.actionButton (11).getButtonText() == "Import station...",
+                 "Guerrero workbench: the action bar includes Station import");
 
         // The freeze button is the toggle, end to end: the freshly projected
         // arc is held, then released. (The real callbacks are bound here.)
@@ -5127,6 +5587,21 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      && ws.staleGuerreroArcCount() == 1,
                  "Lab workspace: redo from the lab moves the same history",
                  juce::String (ws.staleGuerreroArcCount()));
+
+        ws.showPerformanceWorkspace();
+        ws.showGuerreroWorkbench();
+        const juce::KeyPress undoKey ('z', juce::ModifierKeys (juce::ModifierKeys::commandModifier), 0);
+        const juce::KeyPress redoKey ('Z', juce::ModifierKeys (juce::ModifierKeys::commandModifier
+                                                           | juce::ModifierKeys::shiftModifier), 0);
+        t.check (! ws.isLabWorkspaceActiveForTest() && workbench.isVisible()
+                     && workbench.keyPressed (undoKey) && sharedDoc.revision() == revision0
+                     && sharedDoc.identity() == identity0 && ws.staleGuerreroArcCount() == 0,
+                 "Workbench shortcut: Command/Ctrl+Z undoes a shared revision in Performance");
+        t.check (workbench.keyPressed (redoKey) && sharedDoc.revision() == revision0 + 1
+                     && ws.staleGuerreroArcCount() == 1,
+                 "Workbench shortcut: Command/Ctrl+Shift+Z redoes the shared revision in Performance");
+        ws.closeGuerreroWorkbench();
+        ws.showLabWorkspace();
 
         ws.undoGuerreroDocument();
         t.check (sharedDoc.revision() == revision0
@@ -7887,6 +8362,47 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                  "W5 loss table: ExportPanel shows the five-column diff in its viewport",
                  juce::String (tableRows) + " rows; header "
                      + panel.lossTableHeaderForTest (2));
+
+        auto host = std::make_unique<MainComponent> (true);
+        host->setSize (1280, 900);
+        auto projectedScore = simple;
+        projectedScore.events.front().articulation = 2;
+        projectedScore.events.front().flags = 4;
+        projectedScore.events.front().chord = {{68}};
+        auto lateNote = simple.events.front();
+        lateNote.id = 2;
+        lateNote.startTime = { (std::int64_t) std::ceil (2.0 * host->pageForTest().durationSec) + 1, 1 };
+        projectedScore.secondLayer.push_back (lateNote);
+        host->setGuerreroCompositionForTest (projectedScore);
+        host->showLabWorkspace();
+        auto& hostPanel = host->labWorkspaceForTest()->labComponent().exportPanelForTest();
+        const auto projection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec);
+        const auto projectionColumn = (int) compositionlab::ExportLossColumn::UpicProjection;
+        const auto& hostDiff = hostPanel.lossDiffForTest();
+        bool exactRows = hostDiff.valid && hostDiff.upicPageNumber == 1
+                      && hostPanel.lossTableHeaderForTest (projectionColumn) == "UPIC projection"
+                      && projection.success && projection.projectedNotes == 2 && projection.lossItems.size() == 3;
+        for (const auto& loss : projection.lossItems)
+        {
+            const auto row = std::find_if (hostDiff.rows.begin(), hostDiff.rows.end(), [&loss] (const auto& entry)
+            {
+                return entry.eventId == loss.eventId && entry.secondLayer == loss.secondLayer;
+            });
+            exactRows = exactRows && row != hostDiff.rows.end()
+                && hostPanel.lossTableCellForTest ((int) (row - hostDiff.rows.begin()), projectionColumn)
+                    .contains (juce::String (loss.detail));
+        }
+        t.check (exactRows && host->projectGuerreroEventsForTest() == 2,
+                 "UPIC loss table: the Lab previews exact event and second-layer losses for the host page");
+
+        auto cappedProjection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec,
+                                                               std::nullopt, 1);
+        const compositionlab::UpicProjectionLossPreview capPreview {2, std::move (cappedProjection.lossItems)};
+        const auto cappedDiff = compositionlab::buildExportLossDiff (projectedScore, &capPreview);
+        t.check (cappedProjection.capacitySkipped == 2 && cappedDiff.upicPageNumber == 2
+                 && ! cappedDiff.rows.empty()
+                 && cappedDiff.rows.front().cells[(size_t) projectionColumn] == "2 tone(s) omitted: Page arc limit",
+                 "UPIC loss table: a chord that cannot fit shows the full count in its score row");
 
         doc.setComposition (simple);
         panel.refreshLossDiff();

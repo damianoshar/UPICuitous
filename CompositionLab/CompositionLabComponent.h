@@ -9,6 +9,7 @@
 #include "PlaybackEngine.h"
 #include "ReductionPanel.h"
 #include "ScoreView.h"
+#include "CompositionTreePanel.h"
 #include "StartScreen.h"
 #include "VoiceDashboardPanel.h"
 #include "Station3DPanel.h"
@@ -95,6 +96,7 @@ public:
         juce::String error;
     };
     std::function<void()> onPlayRequested;
+    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
     std::function<void()> onStopRequested;
     std::function<void (double)> onSeekRequested;   // 0..1 position in the host buffer
     std::function<PlaybackStatus()> onPlaybackState;
@@ -103,7 +105,15 @@ public:
     // (the workbench, the host's document commands, a test hook). Unlike
     // setDocument it keeps the same document pointer; an empty document
     // leaves the start screen in place.
-    void refreshFromDocument();
+    void refreshFromDocument (bool reopenStation = false);
+    void setHostVoiceMaterials (std::function<juce::String (int)> describe,
+                                std::function<juce::String (int, bool)> edit)
+    {
+        voicePanel.setHostMaterials (std::move (describe), std::move (edit));
+    }
+    void refreshHostVoiceMaterial() { voicePanel.refreshHostMaterial(); }
+    void setUpicProjectionLossPreview (
+        std::function<compositionlab::UpicProjectionLossPreview (const guerrero::Composition&)> preview);
 
     void loadDocument (const juce::File& file);
     void showStartScreen();
@@ -112,6 +122,8 @@ public:
     void chooseDocument();
     void importMidi();
     void togglePlayback();
+    juce::String startStandalonePlayback (const guerrero::Composition& composition,
+                                         guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine);
     void stopPlayback();
     void updatePlayheadUi();
     void rememberRecent (const juce::File& file);
@@ -228,6 +240,7 @@ public:
     }
     void makeSelectedGraceNotesForTest() { makeSelectedGraceNotes(); }
     bool setSelectedSpellingForTest (bool preferFlats) { return setSelectedSpelling (preferFlats); }
+    bool transposeSelectionForTest (int quarterTones) { return transposeSelection (quarterTones); }
     enum class EraseMode
     {
         Events = 1, Dynamics, Articulations, GraceNotes, ArticulationPhrases,
@@ -240,13 +253,32 @@ public:
     }
     bool jumpToSlotForTest (guerrero::VoiceId voice, std::uint32_t slot)
     { return jumpToSlot (voice, slot); }
+    bool jumpToSectionForTest (guerrero::SectionId section) { return jumpToSection (section); }
+    bool repeatSelectedNotesForTest (int repeats) { return repeatSelectedNotes (repeats); }
+    bool setRhythmGridForTest (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text)
+    { return setRhythmGrid (voice, bar, text); }
+    bool applySelectedTupletMeshForTest() { return applySelectedTupletMesh(); }
+    bool toggleTupletMeshPreviewForTest() { return toggleTupletMeshPreview(); }
+    bool toggleWorkingTupletMeshForTest() { return toggleWorkingTupletMesh(); }
+    bool fillRhythmGridForTest (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar)
+    { return fillRhythmGrid (voices, firstBar, lastBar); }
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
+    bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
+    bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
+    bool setTempoMapForTest (const juce::String& text) { return setTempoMap (text); }
+    bool loadTempoFileForTest (const juce::File& file) { return loadTempoFile (file); }
+    bool saveTempoFileForTest (const juce::File& file) { return saveTempoFile (file); }
+    bool setDensityTargetsForTest (const juce::String& text) { return setDensityTargets (text); }
+    juce::String densityComparisonForTest() const { return densityComparison(); }
+    bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
+    bool saveScoreClipboardForTest (const juce::File& file) { return saveScoreClipboard (file); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
-                                  std::optional<int> pitch = {})
-    { return pasteScoreAtSlot (voice, slot, pitch); }
+                                  std::optional<int> pitch = {}, guerrero::RationalBeatTime scale = {1, 1},
+                                  bool retrograde = false, bool invert = false)
+    { return pasteScoreAtSlot (voice, slot, pitch, scale, retrograde, invert); }
     bool selectSecondLayerEventInScoreForTest (int index)
     {
         if (! hasComposition() || index < 0
@@ -290,6 +322,8 @@ public:
     }
 
     // Voice dashboard hooks: select a row and invoke its Delete voice action.
+    std::function<void (const std::vector<ScoreView::EventRef>&)> onCompositionTreeSelection;
+    CompositionTreePanel& compositionTreeForTest() noexcept { return compositionTree; }
     VoiceDashboardPanel& voicePanelForTest() noexcept { return voicePanel; }
     int voiceRowCountForTest() const { return voicePanel.voiceCountForTest(); }
     bool selectVoiceRowForTest (int row) { return voicePanel.selectVoiceRowForTest (row); }
@@ -304,6 +338,21 @@ public:
     Station3DPanel& stationPanelForTest() noexcept { return stationPanel; }
     ExportPanel& exportPanelForTest() noexcept { return exportPanel; }
     ScoreView& scoreViewForTest() noexcept { return scoreView; }
+    juce::StringArray scoreLayerNamesForTest() const;
+    bool setVoiceInstrumentsForTest (const juce::String& text) { return setVoiceInstruments (text); }
+    bool setScoreFiltersForTest (const juce::String& voices, const juce::String& materials)
+    {
+        return setScoreFilters (voices, materials);
+    }
+    bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
+    bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
+    bool editSelectedDynamicsForTest (std::optional<double> level,
+                                      guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
+                                      std::optional<guerrero::MaterialId> material = std::nullopt)
+    { return editSelectedDynamics (level, written, material); }
+    bool toggleSelectedArticulationForTest (guerrero::WrittenArticulation mark,
+                                           std::optional<guerrero::MaterialId> material = std::nullopt)
+    { return toggleSelectedArticulation (mark, material); }
     bool saveScoreSystem (guerrero::ScoreSystem system);
     void selectScoreSystem (std::uint32_t id);
     juce::String compositionData() const;
@@ -329,6 +378,29 @@ private:
     void showSystemEditor (std::uint32_t id);
     void removeSelectedSystem();
     void showCompositionData();
+    void showScoreMatrix (bool showDynamics);
+    void showDensityMenu();
+    void showDensityTargetEditor();
+    bool setDensityTargets (const juce::String& text);
+    juce::String densityComparison() const;
+    void showPolyphonyReview();
+    void showScreenColourEditor();
+    bool setScreenColour (const juce::String& value);
+    void showPitchInformation();
+    void showTextReport (const juce::String& title, const juce::String& text);
+    void showInstrumentEditor();
+    void showScoreFilterEditor();
+    bool setScoreFilters (const juce::String& voices, const juce::String& materials);
+    void showCategoryEditor (bool isFlavour);
+    bool setSelectedCategory (const juce::String& text, bool isFlavour);
+    void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt);
+    bool editSelectedDynamics (std::optional<double> level,
+                               guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
+                               std::optional<guerrero::MaterialId> material = std::nullopt);
+    bool toggleSelectedArticulation (guerrero::WrittenArticulation mark,
+                                     std::optional<guerrero::MaterialId> material = std::nullopt);
+    bool setVoiceInstruments (const juce::String& text);
+    void redrawScore (bool pitches);
     void refreshMeasureBoxes();
     void refreshSegments();
     void refreshEvents();
@@ -349,20 +421,52 @@ private:
     void makeSelectedGraceNotes();
     void showEraser();
     void showEnharmony();
+    void showTransposition();
+    bool transposeSelection (int quarterTones);
     bool setSelectedSpelling (bool preferFlats);
     void showEraserFilter();
     bool eraseSelected (EraseMode mode, const juce::String& voices = {},
                         const juce::String& materials = {});
     bool commitScorePosition();
     bool jumpToSlot (guerrero::VoiceId voice, std::uint32_t slot);
+    void showSectionJumpList();
+    bool jumpToSection (guerrero::SectionId section);
+    void showRepeatedNotesEditor();
+    bool repeatSelectedNotes (int repeats);
+    void chooseRhythmGridMeasure();
+    void showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar);
+    void showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar);
+    bool fillRhythmGrid (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar);
+    bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
+    bool applySelectedTupletMesh();
+    bool toggleTupletMeshPreview();
+    bool toggleWorkingTupletMesh();
+    bool showTupletMeshPreview (bool wholeScore);
+    bool storeWorkingMeshTimes (std::vector<guerrero::MusicalEvent>& events);
+    void clearTupletMeshPreview();
+    bool retimeSelectedTuplets (guerrero::Composition& composition, std::size_t& changed);
+    void showFirstMeasureEditor();
+    void showTempoMapEditor();
+    void showTempoMapMenu();
+    void chooseTempoFile (bool save);
+    bool loadTempoFile (const juce::File& file);
+    bool saveTempoFile (const juce::File& file);
+    juce::String tempoMapText() const;
+    bool setTempoMap (const juce::String& text);
+    bool setFirstMeasure (const juce::String& text);
     void showInsertAtSlot();
     bool insertAtSlot (guerrero::VoiceId voice, std::uint32_t slot, std::uint32_t length,
                        int pitch, guerrero::MaterialId material, double dynamics);
     bool copyScoreSelection();
+    void setScoreClipboard (std::vector<guerrero::MusicalEvent> events);
     std::vector<guerrero::MusicalEvent> selectedScoreEvents() const;
+    void chooseScoreClipboardFile (bool save);
+    bool loadScoreClipboard (const juce::File& file);
+    bool saveScoreClipboard (const juce::File& file);
     void showPasteModify();
     bool pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
-                           std::optional<int> pitch);
+                           std::optional<int> pitch, guerrero::RationalBeatTime scale = {1, 1},
+                           bool retrograde = false, bool invert = false);
     void removeSelectedFirstLayerEvents();
     void clearFirstLayerEvents();
     void deleteVoice (int voice);
@@ -371,7 +475,18 @@ private:
     bool makeSample (guerrero::Segmentation& sample);
     void encapsulateArea (bool instant);
     bool recordDocumentChange (const juce::String& label);
-    void syncDocumentViews (bool clearPreview);
+    void syncDocumentViews (bool clearPreview, bool reopenStation = false);
+    struct ScoreLayerControl
+    {
+        juce::ToggleButton CompositionLabComponent::*button;
+        void (ScoreView::*setter) (bool);
+        bool enabledByDefault;
+        int width;
+        bool firstRow;
+        const char* shown;
+        const char* hidden;
+    };
+    static const std::vector<ScoreLayerControl>& scoreLayerControls();
     void refreshAfterHistory (const juce::String& message);
     void syncHistoryButtons();
     bool isPlaybackActive() const;
@@ -406,6 +521,9 @@ private:
     juce::TextButton deleteEventButton {"Delete event"};
     juce::TextButton makeGraceButton {"Make grace note"};
     juce::TextButton eraserButton {"Eraser..."};
+    juce::TextButton setMaterialButton {"Set material..."};
+    juce::TextButton setFlavourButton {"Set flavour..."};
+    juce::TextButton editDynamicsButton {"Set dynamics..."};
     juce::TextButton enharmonyButton {"Enharmony..."};
     juce::TextButton zoomTimeOutButton {"T -"};
     juce::TextButton zoomTimeInButton {"T +"};
@@ -414,14 +532,29 @@ private:
     compositionlab::ui::LabNumberField positionSlotField {
         "Slot", 1.0, (double) std::numeric_limits<std::uint32_t>::max(), 1.0, 0};
     juce::TextButton jumpSlotButton {"Go to slot"};
+    juce::TextButton scoreMatrixButton {"Total matrix..."};
+    juce::TextButton dynamicsMatrixButton {"Dynamics matrix..."};
+    juce::TextButton polyphonyButton {"Polyphony..."};
+    juce::TextButton pitchInformationButton {"Pitch information..."};
+    juce::TextButton screenColourButton {"Screen colour..."};
+    juce::TextButton firstMeasureButton {"First measure..."};
+    juce::TextButton tempoMapButton {"Tempo map..."};
+    juce::TextButton densityMapButton {"Density map..."};
     juce::TextButton insertSlotButton {"Insert note..."};
+    juce::TextButton loadScoreClipboardButton {"Load for paste..."};
+    juce::TextButton saveScoreClipboardButton {"Save copy..."};
+    juce::TextButton clearScoreClipboardButton {"Clear copy"};
     juce::TextButton copyScoreButton {"Copy"};
     juce::TextButton pasteScoreButton {"Paste"};
     juce::TextButton pasteModifyButton {"Paste modify..."};
     std::vector<guerrero::MusicalEvent> copiedScoreEvents;
+    std::uint64_t scoreClipboardRevision = 0;
     juce::TextButton zoomPitchOutButton {"P -"};
     juce::TextButton zoomPitchInButton {"P +"};
     juce::TextButton resetViewButton {"Reset view"};
+    juce::TextButton jumpSectionButton {"Go to section..."};
+    juce::TextButton rhythmGridButton {"Rhythm grid..."};
+    juce::TextButton repeatNotesButton {"Repeat notes..."};
     juce::ComboBox startMeasureBox;
     juce::ComboBox endMeasureBox;
     juce::ComboBox slotBox;
@@ -446,10 +579,13 @@ private:
     juce::ToggleButton articulationPhrasesBtn {"Articulation phrases"};
     juce::ToggleButton noteNamesBtn {"Note names"};
     juce::ToggleButton techniquesBtn {"Techniques"};
+    juce::ToggleButton articulationsBtn {"Articulations"};
     juce::ToggleButton graceNotesBtn {"Grace notes"};
     juce::ToggleButton tupletsBtn {"Tuplets"};
     juce::ToggleButton tupletMeshBtn {"Tuplet mesh"};
     juce::ToggleButton staffBtn {"Voice staff"};
+    juce::ToggleButton pointerPitchBtn {"Pointer pitch"};
+    juce::ToggleButton bassClefBtn {"Bass clef"};
     juce::ToggleButton verticalStaffBtn {"Vertical staff"};
     juce::ToggleButton segmentsBtn {"Segments"};
     juce::ToggleButton tempiBtn {"Tempi"};
@@ -460,6 +596,8 @@ private:
     juce::TextButton seeDataButton { "See data..." };
     std::uint32_t selectedSystemId = 0;
     juce::ComboBox colourBox;
+    juce::TextButton editInstrumentsButton {juce::String (L"Instruments\u2026")};
+    juce::TextButton redrawScoreButton {juce::String (L"Score view\u2026")};
     juce::ComboBox recentBox;
     juce::Label status;
     ScoreView scoreView;
@@ -468,6 +606,7 @@ private:
     ReductionPanel reductionPanel;
     Station3DPanel stationPanel;
     VoiceDashboardPanel voicePanel;
+    CompositionTreePanel compositionTree;
     ExportPanel exportPanel;
     StartScreen startScreen;
     // One scrollable page per tab (vertical always, sideways when narrow),
@@ -477,6 +616,8 @@ private:
     bool tabsTakeOver = false;
 
     upic::GuerreroDocument* document = nullptr;
+    std::unique_ptr<guerrero::Composition> tupletMeshPreview;
+    bool workingTupletMesh = false;
     std::vector<int> filterVoices;
     std::vector<guerrero::RationalBeatTime> measureBeatStarts;
     juce::StringArray recentFiles;

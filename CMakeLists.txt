@@ -56,6 +56,12 @@ else()
 endif()
 
 # --- App ----------------------------------------------------------------
+# Keep MSVC's source and execution character sets aligned with the
+# repository's UTF-8 text.
+if (MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
+endif()
+
 juce_add_gui_app(UPICuitous
     VERSION ${PROJECT_VERSION}
     COMPANY_NAME "UPICuitous"
@@ -278,10 +284,10 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
     set(UPIC_LAB_UI_SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabComponent.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionTreePanel.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionTreePanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/CompositionLabDocument.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/DocumentHistory.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/DocumentHistory.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ExportPanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/ExportPanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/GeneratorLabPanel.cpp"
@@ -379,12 +385,18 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         ICON_SMALL ""
     )
     juce_generate_juce_header(CompositionLab)
+    if (MSVC AND NOT UPIC_ENABLE_ASAN)
+        # The standalone acceptance checks combine score fixtures and native UI calls.
+        target_link_options(CompositionLab PRIVATE /STACK:4194304)
+    endif()
 
     target_sources(CompositionLab PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Main.cpp"
         # Phase 2: the lab shell edits the shared canonical document; the
         # standalone shim owns one document for its window.
         "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroDocument.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroProjection.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/GuerreroSchedule.cpp"
         ${GUERRERO_ENGINE_SOURCES})
 
     target_link_libraries(CompositionLab PRIVATE

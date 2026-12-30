@@ -153,6 +153,26 @@ VoiceDashboardPanel::VoiceDashboardPanel()
     deleteButton.onClick = [this] { deleteSelectedVoice(); };
     addAndMakeVisible (deleteButton);
 
+    hostMaterial.setFont (detail.getFont());
+    hostMaterial.setColour (juce::Label::textColourId, detail.findColour (juce::Label::textColourId));
+    addChildComponent (hostMaterial);
+    addChildComponent (assignHostMaterial);
+    addChildComponent (clearHostMaterial);
+    assignHostMaterial.setTooltip ("Capture the Performance toolbar's current material for this voice");
+    clearHostMaterial.setTooltip ("Follow the Performance toolbar's draw material for this voice");
+    auto edit = [this] (bool capture)
+    {
+        if (editHostMaterial == nullptr || selectedVoice <= 0)
+            return;
+        const auto error = editHostMaterial (selectedVoice, capture);
+        if (error.isNotEmpty())
+            hostMaterial.setText (error, juce::dontSendNotification);
+        else
+            refreshHostMaterial();
+    };
+    assignHostMaterial.onClick = [edit] { edit (true); };
+    clearHostMaterial.onClick = [edit] { edit (false); };
+
     auto rows = std::make_unique<VoiceRows>();
     rows->onSelect = [this] (int voice)
     {
@@ -172,6 +192,32 @@ void VoiceDashboardPanel::setComposition (
     composition = newComposition;
     selectedVoice = -1;
     rebuild();
+}
+
+void VoiceDashboardPanel::setHostMaterials (std::function<juce::String (int)> describe,
+                                             std::function<juce::String (int, bool)> edit)
+{
+    describeHostMaterial = std::move (describe);
+    editHostMaterial = std::move (edit);
+    const bool available = describeHostMaterial != nullptr && editHostMaterial != nullptr;
+    hostMaterial.setVisible (available);
+    assignHostMaterial.setVisible (available);
+    clearHostMaterial.setVisible (available);
+    refreshHostMaterial();
+    resized();
+}
+
+void VoiceDashboardPanel::refreshHostMaterial()
+{
+    if (describeHostMaterial == nullptr)
+        return;
+
+    const bool selected = composition != nullptr && selectedVoice > 0;
+    assignHostMaterial.setEnabled (selected);
+    clearHostMaterial.setEnabled (selected);
+    hostMaterial.setText (selected ? describeHostMaterial (selectedVoice)
+                                   : juce::String ("Select a voice to set its Performance material."),
+                          juce::dontSendNotification);
 }
 
 void VoiceDashboardPanel::setSelectedVoice (int voice)
@@ -194,13 +240,15 @@ bool VoiceDashboardPanel::selectVoiceRowForTest (int row)
 {
     if (row < 0 || row >= (int) stats.size())
         return false;
-    const int voice = stats[(size_t) row].voice;
-    selectedVoice = voice;
-    if (auto* rows = dynamic_cast<VoiceRows*> (viewport.getViewedComponent()))
-        rows->setStats (stats, selectedVoice);
-    updateDeleteButton();
-    if (onVoiceSelected)
-        onVoiceSelected (voice);
+    auto* rows = viewport.getViewedComponent();
+    if (rows == nullptr)
+        return false;
+    const auto voice = stats[(size_t) row].voice;
+    const juce::Point<float> centre (10.0f, (float) (row * kRowHeight + kRowHeight / 2));
+    const auto now = juce::Time::getCurrentTime();
+    rows->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), centre,
+        juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0,
+        rows, rows, now, centre, now, 1, false));
     return selectedVoice == voice;
 }
 
@@ -222,6 +270,7 @@ bool VoiceDashboardPanel::deleteSelectedVoiceForTest()
 void VoiceDashboardPanel::updateDeleteButton()
 {
     deleteButton.setEnabled (composition != nullptr && selectedVoice >= 0);
+    refreshHostMaterial();
 }
 
 void VoiceDashboardPanel::rebuild()
@@ -269,6 +318,14 @@ void VoiceDashboardPanel::resized()
     auto area = getLocalBounds().reduced (8);
     summary.setBounds (area.removeFromTop (20));
     detail.setBounds (area.removeFromTop (16));
+    if (hostMaterial.isVisible())
+    {
+        hostMaterial.setBounds (area.removeFromTop (20));
+        auto materialButtons = area.removeFromTop (26);
+        assignHostMaterial.setBounds (materialButtons.removeFromLeft (153).reduced (0, 1));
+        materialButtons.removeFromLeft (6);
+        clearHostMaterial.setBounds (materialButtons.removeFromLeft (104).reduced (0, 1));
+    }
     auto bottom = area.removeFromBottom (26);
     allButton.setBounds (bottom.removeFromLeft (150).reduced (0, 1));
     deleteButton.setBounds (bottom.removeFromRight (120).reduced (0, 1));

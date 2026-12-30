@@ -3,8 +3,8 @@
 #include "MainComponent.h"
 #include "PieceLimits.h"
 
+#include <array>
 #include <utility>
-#include <vector>
 
 //==============================================================================
 // R7.1: the plugin's session implementation. This is the one translation unit
@@ -74,7 +74,8 @@ namespace upic
         const int numChannels = juce::jmax (inputBus.getNumChannels(),
                                             outputBus.getNumChannels());
         const int n = juce::jmin (buffer.getNumSamples(), outputBus.getNumSamples());
-        if (n <= 0 || numChannels <= 0)
+        if (n <= 0 || numChannels <= 0 || numChannels > limits::kMaxChannels
+            || numChannels > buffer.getNumChannels())
             return;
 
         // the input count comes from the host's main input bus (the tap reads
@@ -87,10 +88,9 @@ namespace upic
         // a view over the first numChannels channels of the host buffer:
         // JUCE's convention is that the input channels come first and the
         // output channels overlap them.
-        std::vector<float*> chans;
-        chans.reserve ((size_t) numChannels);
+        std::array<float*, limits::kMaxChannels> chans {};
         for (int c = 0; c < numChannels; ++c)
-            chans.push_back (buffer.getWritePointer (c));
+            chans[(size_t) c] = buffer.getWritePointer (c);
         juce::AudioBuffer<float> view (chans.data(), numChannels,
                                        buffer.getNumSamples());
 

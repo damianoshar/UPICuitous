@@ -29,6 +29,11 @@ public:
     void resized() override;
     bool keyPressed (const juce::KeyPress& key) override;
 
+    void chooseTemplateForTest (int id) { templateField.setSelectedId (id, true); }
+    void setNameForTest (const juce::String& name) { nameEditor.setText (name); }
+    void setDenominatorForTest (double denominator) { denominatorField.setValue (denominator); }
+    juce::String errorForTest() const { return error.getText(); }
+
 private:
     void applyTemplate();
     void create();

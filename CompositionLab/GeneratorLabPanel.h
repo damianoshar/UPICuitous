@@ -8,6 +8,7 @@
 #include <JuceHeader.h>
 
 #include "LabControls.h"
+#include "guerrero/core/OfflineRender.h"
 #include "guerrero/core/Types.h"
 #include "guerrero/generator/Generator.h"
 
@@ -70,6 +71,7 @@ public:
     juce::String statusTextForTest() const { return status.getText(); }
     bool saveObjectForTest (const juce::File& file) { return saveObject (file); }
     bool openObjectForTest() { return openObject(); }
+    bool loadBrownianModelForTest (const juce::File& file) { return loadBrownianModel (file); }
     bool pickElementForTest (int atomicNumber) { return pickElement (atomicNumber); }
     bool addToMosaicForTest (std::optional<guerrero::MaterialId> colour = {}) { return addToMosaic (colour); }
     bool seeMosaicForTest() { return seeMosaic(); }
@@ -78,7 +80,15 @@ public:
     void reserveRulesForTest() { reserveRules(); }
     void restoreRulesForTest() { restoreRules(); }
     bool addGrammarModelForTest() { return addGrammarModel(); }
+    bool loadGrammarPresetForTest (bool example) { return loadGrammarPreset (example); }
     bool captureGraftForTest (size_t slot) { return captureGraft (slot); }
+    bool seeGraftForTest (size_t slot) { return seeGraft (slot); }
+    bool replayPassageForTest (std::size_t index) { return replayPassage (index); }
+    bool copyTerritoryColourForTest (int source, int destination) { return copyTerritory (source, destination, false); }
+    bool copyTerritoryContourForTest (int source, int destination) { return copyTerritory (source, destination, true); }
+    bool saveGeneratorSettingsForTest (const juce::File& file) { return saveGeneratorSettings (file); }
+    bool loadGeneratorSettingsForTest (const juce::File& file) { return loadGeneratorSettings (file); }
+    std::unique_ptr<juce::Component> makeFractalMatrixForTest() { return makeFractalMatrix(); }
     bool loadGrammarModelForTest (size_t index) { return loadGrammarModel (index); }
     bool removeGrammarModelForTest (size_t index) { return removeGrammarModel (index); }
     bool writeExpandedGrammarForTest (const juce::File& file);
@@ -91,8 +101,12 @@ public:
     std::function<void()> onPreviewChanged;
     std::function<std::vector<guerrero::MusicalEvent>()> getSelectedScoreEvents;
     std::function<void (const juce::String&)> onDocumentChanged;
-    std::function<void (const std::vector<guerrero::geometry::Point3>&,
+    std::function<juce::String (const guerrero::Composition&, guerrero::OfflineRenderTimbre)> onAuditionRequested;
+    std::function<void()> onAuditionStopped;
+    std::function<void (const guerrero::generator::GeneratedMaterial&,
                         const juce::String&)> onObjectOpened;
+    std::function<void()> onObjectFileRequested;
+    std::function<void (std::vector<guerrero::MusicalEvent>, const juce::String&)> onCopyForPaste;
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -118,16 +132,26 @@ private:
         std::unique_ptr<compositionlab::ui::LabListField> list;
         std::unique_ptr<juce::TextEditor> text;
         std::unique_ptr<juce::TextButton> browse;
+        std::unique_ptr<juce::TextButton> capture;
         std::unique_ptr<juce::ToggleButton> toggle;
     };
 
     void rebuildForGenerator();
     void layoutRows();
     void requestPreview();
-    void refreshPreviewNow (guerrero::generator::FractalWorkMatrix* matrix = nullptr);
+    void refreshPreviewNow (guerrero::generator::FractalWorkMatrix* matrix = nullptr,
+                            std::optional<size_t> graftSlot = {});
     void cancelPreview();
     void notifyPreviewChanged();
+    void showSavedGenerations();
+    bool replayPassage (std::size_t index);
+    bool regeneratePassage (std::size_t index);
     void sendToDocument();
+    void copyScorePreviewForPaste (const juce::String& name, const char* mode = nullptr);
+    juce::String appendGeneratedEvents (const std::vector<guerrero::MusicalEvent>& events,
+                                        const juce::String& editName,
+                                        const guerrero::generator::GeneratorProvenance* recipe,
+                                        std::optional<guerrero::MaterialId> materialOverride = {});
     void clearPreview();
     void syncMatrixPreset();
     void applyMatrixPresetIndex (int index, bool flush);
@@ -138,8 +162,29 @@ private:
     void restoreRules();
     void applyRules (const guerrero::generator::GeneratorParams& params, bool includeAxiom = false);
     void showGrammarModels();
-    void showGraftSlots();
+    bool loadGrammarPreset (bool example);
+    void showLSystemWork();
+    void showLSystemMaterialPicker();
+    void showLSystemGrammarGuide();
+    void showGeneratorSettingsMenu();
+    void chooseGeneratorSettingsFile (bool save);
+    bool saveGeneratorSettings (const juce::File& file);
+    bool loadGeneratorSettings (const juce::File& file);
+    void showGraftSlots (bool capture);
     bool captureGraft (size_t slot);
+    std::string readScoreGraftSelection();
+    bool storeCapturedGraft (size_t slot, const std::string& text);
+    void captureScoreSeeds();
+    void captureBrownianScoreModel();
+    void captureCantorCurve (const std::string& key);
+    void captureFractalScoreModel();
+    void captureIfsScoreModel();
+    void showIfsMapEditor();
+    void showCantorCurve (bool dynamics);
+    void showBrownianPathEditor();
+    void chooseBrownianModel();
+    bool loadBrownianModel (const juce::File& file);
+    bool seeGraft (size_t slot);
     bool addGrammarModel();
     bool loadGrammarModel (size_t index);
     bool removeGrammarModel (size_t index);
@@ -149,10 +194,34 @@ private:
     void chooseObjectFile();
     bool saveObject (const juce::File& file);
     bool openObject();
+    void resetMandelbulbSettings();
     void showElementPicker();
     void showSpectrumChart();
+    void showImageContourView (bool startInMatrix = false);
+    void showTerritoryPicker();
+    void showTerritoryCopyMenu (bool contour);
+    bool copyTerritory (int source, int destination, bool contour);
+    struct TerritoryEdits
+    {
+        int levels;
+        juce::StringArray materials, contours;
+        bool operator== (const TerritoryEdits& other) const
+        {
+            return levels == other.levels && materials == other.materials && contours == other.contours;
+        }
+    };
+    static TerritoryEdits territoryEdits (const guerrero::generator::GeneratorParams& params);
+    void syncTerritoryEditButtons (const TerritoryEdits& current);
+    void applyTerritoryEdits (const TerritoryEdits& current, const TerritoryEdits& next);
+    void writeTerritoryEdits (const TerritoryEdits& edits);
+    void clearTerritoryEdits();
+    void undoTerritoryEdit();
     bool pickElement (int atomicNumber);
     void showFractalMatrix();
+    std::unique_ptr<juce::Component> makeFractalMatrix();
+    void syncFractalControlMode();
+    void applyFractalViewport (const guerrero::generator::GeneratorParams& parameters);
+    int fractalCloudScanOrder = 1;
     void showMosaicMenu();
     void chooseMosaicColour();
     bool addToMosaic (std::optional<guerrero::MaterialId> colour);
@@ -166,10 +235,27 @@ private:
     guerrero::Composition* composition = nullptr;
     guerrero::generator::GeneratorResult previewResult;
     std::optional<guerrero::generator::GeneratorParams> reservedRules;
+    guerrero::generator::GeneratorParams linkedFractalViewport;
+    guerrero::generator::GeneratorParams suspendedFractalViewport;
+    std::string fractalControlMode;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
+    struct TerritoryEdit
+    {
+        TerritoryEdits before, after;
+    };
+    std::vector<TerritoryEdit> territoryHistory;
     guerrero::generator::GeneratedMaterial mosaic;
+    struct MosaicTile
+    {
+        guerrero::generator::GeneratorProvenance recipe;
+        std::size_t count;
+        std::optional<guerrero::MaterialId> colour;
+    };
+    std::vector<MosaicTile> mosaicTiles;
+    std::optional<guerrero::MaterialId> previewMaterialOverride;
     bool showingMosaic = false;
     bool previewActive = false;
+    std::optional<size_t> previewGraftSlot;
     bool previewValid = false;
     bool autoPreview = true;
     bool suppressPreview = false;
@@ -182,15 +268,32 @@ private:
                                                    9007199254740991.0, 1.0, 0};
     juce::TextButton validateRulesButton {"Validate rules"};
     juce::TextButton validateAxiomButton {"Validate axiom"};
+    juce::TextButton grammarGuideButton {"Grammar guide"};
+    std::unique_ptr<juce::DocumentWindow> grammarGuideWindow;
     juce::TextButton growRulesButton {"Grow"};
     juce::TextButton reserveRulesButton {"Reserve rules"};
     juce::TextButton restoreRulesButton {"Return to reserved"};
     juce::TextButton grammarModelsButton {"Models..."};
+    juce::TextButton lSystemWorkButton {"Work L-system..."};
+    juce::TextButton lSystemCopyButton {"Copy for paste"};
     juce::TextButton captureGraftButton {"From Campos..."};
+    juce::TextButton seeGraftButton {juce::String (L"See graft\u2026")};
+    juce::TextButton generatorSettingsButton {juce::String (L"Settings\u2026")};
     juce::TextButton saveGrammarButton {"Save resulting text..."};
     juce::Label grammarReport;
     juce::TextButton saveObjectButton {"Save 3D object..."};
+    juce::TextButton openObjectFileButton {"Open 3D file..."};
+    juce::TextButton imageContourViewButton {"Inspect contours..."};
+    juce::TextButton imageContourMatrixButton {"Pour into matrix..."};
+    juce::TextButton territoryPickerButton {"Territories..."};
+    juce::TextButton copyTerritoryColourButton {"Copy colour..."};
+    juce::TextButton copyTerritoryContourButton {"Copy contour..."};
+    juce::TextButton clearTerritoryEditsButton {"Clear territory edits"};
+    juce::TextButton undoTerritoryEditButton {"Undo territory edit"};
     juce::TextButton openObjectButton {"Open in 3D Station"};
+    juce::TextButton brownianModelFileButton {"From 3D file..."};
+    juce::TextButton drawBrownianPathButton {"Draw path..."};
+    juce::TextButton resetMandelbulbButton {"3D defaults"};
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};
     juce::TextButton mosaicButton {"Mosaic..."};
@@ -200,11 +303,13 @@ private:
     std::vector<ParamRow> rows;
     compositionlab::ui::LabChoiceField matrixPresetField {"Matrix preset"};
     juce::TextButton runButton {"Refresh preview"};
+    juce::TextButton replayButton {juce::String (L"Saved generations\u2026")};
     juce::TextButton sendButton {"Send to document"};
     juce::TextButton clearButton {"Clear preview"};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<juce::TemporaryFile> recipeImage;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GeneratorLabPanel)
 };

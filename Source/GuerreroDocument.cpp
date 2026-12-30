@@ -4,6 +4,9 @@
 
 #include "guerrero/core/CompositionIO.h"
 
+#include "guerrero/generator/Generator.h"
+#include "guerrero/geometry/Station3D.h"
+
 #include "PickedFile.h"
 
 #include <cstring>
@@ -180,6 +183,21 @@ namespace upic
 
             h.text (c.name);
             h.integer (c.version);
+            if (c.firstMeasureNumber != 1)
+            {
+                h.text ("firstMeasureNumber");
+                h.integer (c.firstMeasureNumber);
+            }
+            if (! c.densityTargets.empty())
+            {
+                h.text ("densityTargets");
+                h.integer ((std::uint64_t) c.densityTargets.size());
+                for (const auto& [measure, count] : c.densityTargets)
+                {
+                    h.integer (measure);
+                    h.integer (count);
+                }
+            }
             h.integer (c.seed);
 
             h.integer ((std::uint64_t) c.envelopes.size());
@@ -209,6 +227,12 @@ namespace upic
                 h.integer ((std::uint64_t) t.transformMode);
                 h.integer (t.voiceId);
                 h.integer (t.materialId);
+                if (t.rhythmicMaterial.kind != guerrero::MaterialType::Counterpoint)
+                {
+                    h.text ("thread rhythmic material");
+                    h.integer ((std::uint64_t) t.rhythmicMaterial.kind);
+                    h.integer ((std::uint64_t) t.rhythmicMaterial.repeats);
+                }
             }
 
             h.integer ((std::uint64_t) c.events.size());
@@ -335,6 +359,13 @@ namespace upic
                     h.rational (*r.selectionEnd);
                 }
                 h.integer (r.outputHash);
+                if (! r.affectedEvents.empty())
+                {
+                    h.text ("affectedEvents");
+                    h.integer ((std::uint64_t) r.affectedEvents.size());
+                    for (const auto id : r.affectedEvents)
+                        h.integer (id);
+                }
             }
 
             h.integer ((std::uint64_t) c.modulations.size());
@@ -363,6 +394,131 @@ namespace upic
                 h.text (m.splineKind);
                 h.real (m.tension);
                 h.integer (m.outputHash);
+                if (! m.affectedEvents.empty())
+                {
+                    h.text ("affectedEvents");
+                    h.integer ((std::uint64_t) m.affectedEvents.size());
+                    for (const auto id : m.affectedEvents)
+                        h.integer (id);
+                }
+                if (! m.detachedRhythmicSequences.empty())
+                {
+                    h.text ("detachedRhythmicSequences");
+                    h.integer ((std::uint64_t) m.detachedRhythmicSequences.size());
+                    for (const auto id : m.detachedRhythmicSequences)
+                        h.integer (id);
+                }
+                if (m.replayInput)
+                {
+                    const auto& input = *m.replayInput;
+                    h.text ("modulationReplayInput");
+                    h.integer (input.eventHash);
+                    h.integer (input.selectedEvents);
+                    h.integer (input.clampDynamics);
+                    h.integer (input.startBeat.has_value());
+                    if (input.startBeat)
+                        h.rational (*input.startBeat);
+                    h.integer (input.endBeat.has_value());
+                    if (input.endBeat)
+                        h.rational (*input.endBeat);
+                }
+            }
+
+            if (! c.voiceInstruments.empty())
+            {
+                h.text ("voiceInstruments");
+                h.integer ((std::uint64_t) c.voiceInstruments.size());
+                for (const auto& [voice, instrument] : c.voiceInstruments)
+                {
+                    h.integer ((std::uint64_t) voice);
+                    h.integer ((std::uint64_t) instrument);
+                }
+            }
+
+            if (c.stationWorkspace)
+            {
+                const auto& station = *c.stationWorkspace;
+                auto point = [&h] (const guerrero::geometry::Point3& p)
+                {
+                    h.real (p.x);
+                    h.real (p.y);
+                    h.real (p.z);
+                };
+                auto bound = [&h] (const std::optional<double>& value)
+                {
+                    h.integer (value.has_value());
+                    if (value)
+                        h.real (*value);
+                };
+                h.text ("stationWorkspace");
+                h.integer ((std::uint64_t) station.source.points.size());
+                for (const auto& source : station.source.points)
+                {
+                    point (source.position);
+                    h.integer (source.voiceId);
+                    h.integer (source.materialId);
+                    h.rational (source.duration.canonical());
+                    h.integer (source.sourceId);
+                }
+                point (station.rotationDegrees);
+                point (station.translation);
+                h.real (station.scale);
+                const auto& filter = station.filter;
+                h.integer ((std::uint64_t) filter.voices.size());
+                for (const auto voice : filter.voices)
+                    h.integer (voice);
+                h.integer ((std::uint64_t) filter.materials.size());
+                for (const auto material : filter.materials)
+                    h.integer (material);
+                h.integer (filter.colour.has_value());
+                if (filter.colour)
+                    h.integer (*filter.colour);
+                bound (filter.zone.minX);
+                bound (filter.zone.maxX);
+                bound (filter.zone.minY);
+                bound (filter.zone.maxY);
+                bound (filter.zone.minZ);
+                bound (filter.zone.maxZ);
+                const auto& projection = station.projection;
+                h.real (projection.minBeat);
+                h.real (projection.maxBeat);
+                h.signedInteger (projection.minPitch);
+                h.signedInteger (projection.maxPitch);
+                h.integer (projection.compressOutOfRange);
+                h.integer (projection.scaleDurations);
+            }
+            if (! c.stationImports.empty())
+            {
+                h.text ("stationImports");
+                h.integer ((std::uint64_t) c.stationImports.size());
+                for (const auto& imported : c.stationImports)
+                {
+                    h.text (imported.sourceFile);
+                    h.integer ((std::uint64_t) imported.eventSources.size());
+                    for (const auto& event : imported.eventSources)
+                    {
+                        h.integer (event.first);
+                        h.integer (event.second);
+                    }
+                }
+            }
+
+            if (! c.generatorPassages.empty())
+            {
+                h.text ("generatorPassages");
+                h.integer ((std::uint64_t) c.generatorPassages.size());
+                for (const auto& passage : c.generatorPassages)
+                {
+                    h.integer (guerrero::generator::hashRecipe (passage.recipe));
+                    h.integer (passage.recipeHash);
+                    h.integer (passage.recipe.outputHash);
+                    h.integer (passage.eventHash);
+                    h.integer (passage.firstEventId);
+                    h.integer (passage.eventCount);
+                    h.rational (passage.startBeat);
+                    h.rational (passage.endBeat);
+                    h.integer (passage.materialOverride ? (std::uint64_t) *passage.materialOverride + 1 : 0);
+                }
             }
 
             // Zero means "the identity could not be computed", so a hash of

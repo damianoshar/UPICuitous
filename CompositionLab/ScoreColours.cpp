@@ -15,6 +15,19 @@ juce::Colour materialColour (int material)
     return palette[((material % 6) + 6) % 6];
 }
 
+juce::Colour instrumentColour (std::uint32_t instrument)
+{
+    const auto hue = (float) ((double) (instrument * std::uint32_t {2654435769u}) / 4294967296.0);
+    return juce::Colour::fromHSV (hue, 0.62f, 0.92f, 1.0f);
+}
+
+juce::Colour dynamicsColour (double dynamics)
+{
+    const float level = juce::jlimit (0.0f, 1.0f, (float) dynamics);
+    return juce::Colour (0xff2f4f7f).interpolatedWith (
+        juce::Colour (0xfff0c070), level);
+}
+
 namespace {
 
 juce::Colour pitchColour (int quarterTone)
@@ -31,13 +44,6 @@ juce::Colour voiceColour (int voice)
 {
     const float hue = std::fmod ((float) voice * 0.13f, 1.0f);
     return juce::Colour::fromHSV (hue, 0.55f, 0.95f, 1.0f);
-}
-
-juce::Colour dynamicsColour (double dynamics)
-{
-    const float level = juce::jlimit (0.0f, 1.0f, (float) dynamics);
-    return juce::Colour (0xff2f4f7f).interpolatedWith (
-        juce::Colour (0xfff0c070), level);
 }
 
 juce::Colour durationColour (double duration)
@@ -60,13 +66,16 @@ juce::String scoreColourModeName (ScoreColourMode mode)
         case ScoreColourMode::Dynamics: return "Dynamics (poly)";
         case ScoreColourMode::DynamicsMono: return "Dynamics (mono)";
         case ScoreColourMode::Duration: return "Duration";
+        case ScoreColourMode::Instrument: return "Instrument";
+        case ScoreColourMode::Flavour: return "Flavour";
     }
     return "Material";
 }
 
 juce::Colour scoreEventColour (ScoreColourMode mode, int materialId, int pitch,
                                int voiceId, double dynamics, double duration,
-                               bool showMaterials, juce::Colour fallback)
+                               bool showMaterials, juce::Colour fallback, std::uint32_t instrumentId,
+                               std::uint8_t flavour)
 {
     switch (mode)
     {
@@ -81,6 +90,10 @@ juce::Colour scoreEventColour (ScoreColourMode mode, int materialId, int pitch,
             return dynamicsColour (dynamics);
         case ScoreColourMode::Duration:
             return durationColour (duration);
+        case ScoreColourMode::Instrument:
+            return instrumentId == 0 ? fallback : instrumentColour (instrumentId);
+        case ScoreColourMode::Flavour:
+            return flavour == 0 ? juce::Colours::white : instrumentColour (flavour);
     }
     return fallback;
 }

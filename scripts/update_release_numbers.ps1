@@ -1,20 +1,9 @@
 <#
     UPICuitous - the release numbers (M32).
 
-    The README quotes four numbers: the version, the number of the headless
-    checks, the number of the plugin's smoke checks and the size of the
-    selftest's own file set. Every one of them was a snapshot that was
-    written by hand, so the documents drifted away from the tree - the
-    README said 730 checks ten releases ago, the progress log said 1,618,
-    and a reader could not tell a snapshot from the current state.
-
-    This script writes those numbers from the tree itself, so they cannot
-    drift again:
-
-      the version        the .jucer (the source of truth)
-      the checks         the selftest's own log - the evidence of a run
-      the smoke checks   the plugin smoke test's own output
-      the file set       the files in Source/
+    The script checks the completed host report and prints the count for the
+    tested build. It updates the README's version and selftest file counts,
+    and updates the plugin smoke count where the documents quote it.
 
     It rewrites the README (and, optionally, the progress log in the docs
     repository), and with -Check it only reports the drift and changes
@@ -37,6 +26,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "read-selftest-report.ps1")
 
 function Die ($message) {
     Write-Host "FAILED: $message" -ForegroundColor Red
@@ -75,35 +65,14 @@ if ($checkFiles -eq 0) { Die "no SelfTest*.cpp under $sourceDir" }
 
 # the checks themselves: the selftest's log is the evidence of a run
 if (-not $SelftestLog) {
-    # JUCE writes the log into the temp directory, but where that is depends
-    # on the platform (and on the platform's own naming), so the known
-    # places are tried in turn.
-    $candidates = @(
-        (Join-Path $env:TEMP "upic_selftest.txt"),
-        (Join-Path $env:TEMP "UPICuitous\upic_selftest.txt")
-    )
-    if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA "Temp\upic_selftest.txt") }
-    foreach ($c in $candidates) {
-        if (Test-Path $c) { $SelftestLog = $c; break }
+    $SelftestLog = if ($env:UPIC_SELFTEST_LOG) { $env:UPIC_SELFTEST_LOG } else {
+        Join-Path ([IO.Path]::GetTempPath()) "upic_selftest.txt"
     }
 }
-$checks = 0
-if (Test-Path $SelftestLog) {
-    $logLines = Get-Content $SelftestLog
-    $checks = ($logLines | Select-String -Pattern "^(PASS|FAIL)").Count
-    $fails  = ($logLines | Select-String -Pattern "^FAIL").Count
-    if ($fails -gt 0) { Die "the selftest log holds $fails FAIL line(s) - the numbers would be a lie" }
-    if ($checks -eq 0) { Die "the selftest log holds no check line" }
-}
-else {
-    Write-Host "no selftest log at $SelftestLog - the check count is not known" -ForegroundColor Yellow
-    if ($Check) { Die "no selftest log - the check count cannot be verified" }
-}
-
-# the counts are written the way the documents write them: 4,305 and not
-# 4305 (the culture is pinned, so the separator does not depend on the
-# machine the script runs on)
-$checksText = $checks.ToString("N0", [System.Globalization.CultureInfo]::InvariantCulture)
+try { $report = Read-SelftestReport $SelftestLog }
+catch { Die $_ }
+if ($report.Failed -gt 0) { Die "the self-test failed ($($report.Failed) of $($report.Total))" }
+Write-Host "Host self-test $($report.Passed)/$($report.Total) ($SelftestLog)" -ForegroundColor Green
 
 # the plugin's smoke checks
 $smoke = 0
@@ -115,7 +84,7 @@ if ($SmokeLog -and (Test-Path $SmokeLog)) {
 }
 else {
     Write-Host "no smoke test log - the smoke check count is not known" -ForegroundColor Yellow
-    if ($Check) { Die "no smoke test log - the smoke check count cannot be verified" }
+    if ($Check -and $SmokeLog) { Die "the requested smoke test log is missing" }
 }
 
 # ----------------------------------------------------------------- the edit ---
@@ -154,11 +123,6 @@ if (-not (Test-Path $Readme)) { Die "the README is missing ($Readme)" }
 $readmeText = Read-Utf8 $Readme
 $text = $readmeText
 
-if ($checks -gt 0) {
-    # the capture keeps the whitespace between "runs" and the number, so a
-    # line break in the middle of the sentence survives the rewrite
-    $text = Set-Number $text '(runs\s+)[\d,]+(?=\s+headless checks)' ('${1}' + $checksText) "the number of the headless checks"
-}
 if ($smoke -gt 0) {
     # The README used to quote the smoke check count in one sentence. It does
     # not any more, so the count is written when the sentence is there and
@@ -237,10 +201,6 @@ if ($Progress) {
     if (-not (Test-Path $Progress)) { Die "the progress log is missing ($Progress)" }
     $progressText = Read-Utf8 $Progress
     $newProgress = $progressText
-    if ($checks -gt 0) {
-        $newProgress = Set-Number $newProgress '\*\*[\d,]+ checks, ALL PASSED\*\*' "**$checksText checks, ALL PASSED**" "the check count in the progress log"
-        $newProgress = Set-Number $newProgress 'the app is [0-9]+\.[0-9]+\.[0-9]+ and the selftest runs [\d,]+ checks' "the app is $version and the selftest runs $checksText checks" "the version in the progress log"
-    }
     if ($smoke -gt 0) {
         $newProgress = Set-Number $newProgress '[\d]+/[\d]+ smoke checks' "$smoke/$smoke smoke checks" "the smoke check count in the progress log"
     }

@@ -328,7 +328,7 @@ Station3DPanel::Station3DPanel()
     importButton.onClick = [this] { importPassage(); };
     loadButton.onClick = [this] { loadFile(); };
     saveButton.onClick = [this] { saveFile(); };
-    geometryButton.setTooltip ("Import or export OBJ, ASCII PLY or Max coll station points");
+    geometryButton.setTooltip ("Import or export OBJ, ASCII PLY, Max coll or OpenMusic station points");
     geometryButton.onClick = [this]
     {
         juce::PopupMenu menu;
@@ -336,6 +336,9 @@ Station3DPanel::Station3DPanel()
         menu.addItem (2, "Export 3D file (OBJ/PLY)...");
         menu.addItem (3, "Import Max coll...");
         menu.addItem (4, "Export Max coll...");
+        menu.addItem (6, "Import OpenMusic XYZ...");
+        menu.addItem (7, "Export OpenMusic XYZ rows...");
+        menu.addItem (5, "Remove Station model from score", savedWorkspace != nullptr);
         menu.showMenuAsync (
             juce::PopupMenu::Options().withTargetComponent (&geometryButton),
             [this] (int result)
@@ -348,6 +351,12 @@ Station3DPanel::Station3DPanel()
                     loadFile (true);
                 else if (result == 4)
                     saveFile (true);
+                else if (result == 5)
+                    removeWorkspace();
+                else if (result == 6)
+                    importGeometryFile (true);
+                else if (result == 7)
+                    exportGeometryFile (true);
             });
     };
     addAndMakeVisible (geometryButton);
@@ -370,11 +379,16 @@ Station3DPanel::Station3DPanel()
     };
     previewButton.onClick = [this] { previewBack(); };
     sendButton.onClick = [this] { sendToDocument(); };
+    copyForPasteButton.onClick = [this] { copyForPaste(); };
+    copyForPasteButton.setTooltip ("Stage the current projection in the score clipboard");
+    keepWorkspaceButton.onClick = [this] { keepWorkspace(); };
+    keepWorkspaceButton.setTooltip ("Save the source model, transform, filters and projection with the score");
+    keepWorkspaceButton.setEnabled (false);
     undoButton.onClick = [this] { undo(); };
     cancelButton.onClick = [this] { cancelPreview(); };
     for (auto* button : { &importButton, &loadButton, &saveButton,
                           &centreButton, &resetButton, &previewButton,
-                          &sendButton, &undoButton, &cancelButton })
+                          &sendButton, &copyForPasteButton, &keepWorkspaceButton, &undoButton, &cancelButton })
         addAndMakeVisible (*button);
 
     status.setFont (juce::Font (juce::FontOptions (10.5f)));
@@ -387,9 +401,12 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (status);
 }
 
-void Station3DPanel::setComposition (guerrero::Composition* newComposition)
+void Station3DPanel::setComposition (guerrero::Composition* newComposition, bool reopen)
 {
+    const auto workspace = newComposition != nullptr ? newComposition->stationWorkspace : nullptr;
+    const bool restore = reopen || newComposition != composition || workspace != savedWorkspace;
     composition = newComposition;
+    savedWorkspace = workspace;
     const bool hadPreview = previewActive || previewScheduler.isPending();
     previewScheduler.cancel();
     previewActive = false;
@@ -401,6 +418,8 @@ void Station3DPanel::setComposition (guerrero::Composition* newComposition)
         notifyPreviewChanged();
     status.setText ("Import, transform, then project it back.",
                     juce::dontSendNotification);
+    if (restore)
+        restoreWorkspace();
 }
 
 void Station3DPanel::importCurrentSelection()
@@ -606,13 +625,9 @@ bool Station3DPanel::refreshModelFromTransform (std::string& error)
         error = "Import or load a station model first.";
         return false;
     }
-    guerrero::geometry::Transform3D transform;
-    transform.scale = scaleField.getValue();
-    transform.rotateX = rotXField.getValue() * 3.14159265358979323846 / 180.0;
-    transform.rotateY = rotYField.getValue() * 3.14159265358979323846 / 180.0;
-    transform.rotateZ = rotZField.getValue() * 3.14159265358979323846 / 180.0;
-    transform.translate = { moveXField.getValue(), moveYField.getValue(),
-                            moveZField.getValue() };
+    const auto transform = guerrero::station::workspaceTransform (scaleField.getValue(),
+        {rotXField.getValue(), rotYField.getValue(), rotZField.getValue()},
+        {moveXField.getValue(), moveYField.getValue(), moveZField.getValue()});
 
     guerrero::station::StationModel candidate = baseModel;
     guerrero::station::transformModel (candidate, transform);
@@ -862,6 +877,7 @@ void Station3DPanel::resetTransform()
 
 void Station3DPanel::updateInfo()
 {
+    keepWorkspaceButton.setEnabled (hasModel && composition != nullptr && onWorkspaceChange != nullptr);
     if (! hasModel)
     {
         info.setText ("No station model.", juce::dontSendNotification);
@@ -961,6 +977,143 @@ void Station3DPanel::refreshPreviewNow()
 void Station3DPanel::previewBack()
 {
     previewScheduler.flush();
+}
+
+bool Station3DPanel::copyForPaste()
+{
+    if (! onCopyForPaste)
+        return false;
+    refreshPreviewNow();
+    if (! previewValid || previewResult.events.empty())
+        return false;
+
+    onCopyForPaste (previewResult.events);
+    auto message = "Copied " + juce::String (static_cast<int> (previewResult.events.size()))
+        + " projected events. Choose a score voice and slot, then Paste.";
+    if (previewResult.dropped != 0)
+        message << " Dropped points: " << previewResult.dropped << ".";
+    if (polyphonyReport.needsAllocationWarning)
+        message << " Allocation warning: " << polyphonyWarningSummary (polyphonyReport);
+    status.setText (message, juce::dontSendNotification);
+    return true;
+}
+
+bool Station3DPanel::keepWorkspace()
+{
+    if (! hasModel || composition == nullptr || onWorkspaceChange == nullptr)
+        return false;
+
+    guerrero::station::Workspace workspace;
+    std::string error;
+    suppressCallbacks = true;
+    for (auto* field : {&rotXField, &rotYField, &rotZField, &scaleField, &moveXField, &moveYField, &moveZField})
+        if (! field->commit())
+        {
+            error = field->getValidationError().toStdString();
+            break;
+        }
+    if (error.empty())
+        commitProjectionFields (error);
+    if (error.empty())
+        buildFilter (workspace.filter, error);
+    suppressCallbacks = false;
+    if (! error.empty())
+    {
+        status.setText ("Station model was not saved: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+
+    workspace.source = baseModel;
+    workspace.rotationDegrees = {rotXField.getValue(), rotYField.getValue(), rotZField.getValue()};
+    workspace.translation = {moveXField.getValue(), moveYField.getValue(), moveZField.getValue()};
+    workspace.scale = scaleField.getValue();
+    workspace.projection = projectionOptions();
+    const auto snapshot = std::make_shared<const guerrero::station::Workspace> (std::move (workspace));
+    if (! onWorkspaceChange (snapshot, error))
+    {
+        status.setText ("Station model was not saved: " + juce::String (error), juce::dontSendNotification);
+        return false;
+    }
+
+    savedWorkspace = composition->stationWorkspace;
+    status.setText ("Station model kept with the score. Save the document to keep it on disk.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+void Station3DPanel::removeWorkspace()
+{
+    if (! savedWorkspace || composition == nullptr || onWorkspaceChange == nullptr)
+        return;
+    std::string error;
+    if (! onWorkspaceChange (nullptr, error))
+    {
+        status.setText ("Station model was not removed: " + juce::String (error), juce::dontSendNotification);
+        return;
+    }
+    setComposition (composition, true);
+    status.setText ("Station model removed from the score.", juce::dontSendNotification);
+}
+
+void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& p)
+{
+    beatMinField.setValue (p.minBeat);
+    beatMaxField.setValue (p.maxBeat);
+    pitchMinField.setValue (p.minPitch);
+    pitchMaxField.setValue (p.maxPitch);
+    compressToggle.setToggleState (p.compressOutOfRange, juce::dontSendNotification);
+    scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
+}
+
+void Station3DPanel::restoreWorkspace()
+{
+    hasModel = savedWorkspace != nullptr;
+    baseModel = hasModel ? savedWorkspace->source : guerrero::station::StationModel {};
+    resetFilters();
+    resetTransform();
+    setProjection (hasModel ? savedWorkspace->projection : guerrero::station::ProjectionOptions {});
+    if (! hasModel)
+    {
+        view.setModel (nullptr);
+        updateInfo();
+        return;
+    }
+
+    const auto& workspace = *savedWorkspace;
+    rotXField.setValue (workspace.rotationDegrees.x);
+    rotYField.setValue (workspace.rotationDegrees.y);
+    rotZField.setValue (workspace.rotationDegrees.z);
+    moveXField.setValue (workspace.translation.x);
+    moveYField.setValue (workspace.translation.y);
+    moveZField.setValue (workspace.translation.z);
+    scaleField.setValue (workspace.scale);
+    auto toItems = [] (const auto& ids)
+    {
+        juce::StringArray items;
+        for (const auto id : ids)
+            items.add (juce::String (id));
+        return items;
+    };
+    filterVoicesField.setItems (toItems (workspace.filter.voices));
+    filterMaterialsField.setItems (toItems (workspace.filter.materials));
+    if (workspace.filter.colour)
+        colourField.setValue (*workspace.filter.colour);
+    const auto& z = workspace.filter.zone;
+    for (const auto& bound : {std::pair {&zoneMinXField, z.minX}, std::pair {&zoneMaxXField, z.maxX},
+                              std::pair {&zoneMinYField, z.minY}, std::pair {&zoneMaxYField, z.maxY},
+                              std::pair {&zoneMinZField, z.minZ}, std::pair {&zoneMaxZField, z.maxZ}})
+        if (bound.second)
+            bound.first->setValue (*bound.second);
+
+    std::string error;
+    if (refreshModelFromTransform (error))
+        status.setText ("Restored the Station model from the score.", juce::dontSendNotification);
+    else
+    {
+        view.setModel (&model);
+        updateInfo();
+        status.setText ("Station view could not restore the filter: " + juce::String (error), juce::dontSendNotification);
+    }
 }
 
 void Station3DPanel::sendToDocument()
@@ -1074,8 +1227,9 @@ void Station3DPanel::loadFile (bool collOnly)
             guerrero::station::StationModel loaded;
             std::string error;
             const auto text = file.loadFileAsString().toStdString();
+            std::optional<guerrero::station::ProjectionOptions> projection;
             const bool valid = collOnly ? guerrero::station::loadStationColl (text, loaded, error)
-                                        : guerrero::station::loadStationModel (text, loaded, error);
+                                        : guerrero::station::loadStationModel (text, loaded, error, &projection);
             if (! valid)
             {
                 status.setText ("Load failed: " + juce::String (error),
@@ -1094,6 +1248,8 @@ void Station3DPanel::loadFile (bool collOnly)
             polyphonyReport = {};
             resetFilters();
             resetTransform();
+            if (projection)
+                setProjection (*projection);
             view.setModel (&model);
             updateInfo();
             if (hadPreview)
@@ -1128,8 +1284,15 @@ void Station3DPanel::saveFile (bool coll)
             const auto file = fileChooser.getResult();
             if (file == juce::File())
                 return;
+            std::string error;
+            if (! coll && ! commitProjectionFields (error))
+            {
+                status.setText ("Save refused: " + juce::String (error), juce::dontSendNotification);
+                return;
+            }
+            const auto projection = projectionOptions();
             const auto text = coll ? guerrero::station::saveStationColl (model)
-                                   : guerrero::station::saveStationModel (model);
+                                   : guerrero::station::saveStationModel (model, &projection);
             if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
             {
                 status.setText ("Could not write " + file.getFullPathName(),
@@ -1141,10 +1304,11 @@ void Station3DPanel::saveFile (bool coll)
         });
 }
 
-void Station3DPanel::importGeometryFile()
+void Station3DPanel::importGeometryFile (bool openMusic)
 {
     chooser = std::make_unique<juce::FileChooser> (
-        "Import a 3D point cloud", juce::File(), "*.obj;*.ply");
+        openMusic ? "Import OpenMusic XYZ" : "Import a 3D point cloud",
+        juce::File(), openMusic ? "*.txt;*.xyz" : "*.obj;*.ply");
     chooser->launchAsync (
         juce::FileBrowserComponent::openMode
             | juce::FileBrowserComponent::canSelectFiles,
@@ -1158,10 +1322,27 @@ void Station3DPanel::importGeometryFile()
 
 bool Station3DPanel::loadGeometryFile (const juce::File& file)
 {
-    const auto text = file.loadFileAsString().toStdString();
+    const bool openMusic = file.hasFileExtension ("txt;xyz");
+    std::string text;
+    if (openMusic)
+    {
+        juce::FileInputStream stream (file);
+        if (! stream.openedOk())
+        {
+            status.setText ("Could not open " + file.getFileName(), juce::dontSendNotification);
+            return false;
+        }
+        juce::MemoryBlock bytes;
+        stream.readIntoMemoryBlock (bytes, guerrero::geometry::kMaxOpenMusicPointBytes + 1);
+        if (bytes.getSize() > 0)
+            text.assign (static_cast<const char*> (bytes.getData()), bytes.getSize());
+    }
+    else
+        text = file.loadFileAsString().toStdString();
     std::vector<guerrero::geometry::Point3> points;
     std::string error;
-    const bool ok = file.hasFileExtension ("ply")
+    const bool ok = openMusic ? guerrero::geometry::parseOpenMusicPoints (text, points, error)
+        : file.hasFileExtension ("ply")
         ? guerrero::geometry::parsePlyPoints (text, points, error)
         : guerrero::geometry::parseObjPoints (text, points, error);
     if (! ok)
@@ -1176,11 +1357,19 @@ bool Station3DPanel::loadGeometryFile (const juce::File& file)
 }
 
 void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::Point3>& points,
-                                        const juce::String& source)
+                                        const juce::String& source,
+                                        const std::vector<guerrero::VoiceId>& pointVoices,
+                                        const std::vector<guerrero::MaterialId>& pointMaterials)
 {
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
     baseModel = guerrero::station::modelFromPoints (points);
+    if (pointVoices.size() == baseModel.points.size())
+        for (size_t i = 0; i < pointVoices.size(); ++i)
+            baseModel.points[i].voiceId = pointVoices[i];
+    if (pointMaterials.size() == baseModel.points.size())
+        for (size_t i = 0; i < pointMaterials.size(); ++i)
+            baseModel.points[i].materialId = pointMaterials[i];
     model = baseModel;
     hasModel = true;
     previewActive = false;
@@ -1200,7 +1389,7 @@ void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::P
     requestPreview();
 }
 
-void Station3DPanel::exportGeometryFile()
+void Station3DPanel::exportGeometryFile (bool openMusic)
 {
     if (! hasModel)
     {
@@ -1209,8 +1398,9 @@ void Station3DPanel::exportGeometryFile()
     }
 
     chooser = std::make_unique<juce::FileChooser> (
-        "Export the station points", juce::File ("station.obj"),
-        "*.obj;*.ply");
+        openMusic ? "Export OpenMusic XYZ rows" : "Export the station points",
+        juce::File (openMusic ? "station.txt" : "station.obj"),
+        openMusic ? "*.txt;*.xyz" : "*.obj;*.ply");
     chooser->launchAsync (
         juce::FileBrowserComponent::saveMode
             | juce::FileBrowserComponent::canSelectFiles
@@ -1218,22 +1408,33 @@ void Station3DPanel::exportGeometryFile()
         [this] (const juce::FileChooser& fileChooser)
         {
             const auto file = fileChooser.getResult();
-            if (file == juce::File())
-                return;
-            const auto points = guerrero::station::pointsOfModel (model);
-            const auto text = file.hasFileExtension ("ply")
-                ? guerrero::geometry::writePlyPoints (points)
-                : guerrero::geometry::writeObjPoints (points);
-            if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
-            {
-                status.setText ("Could not write " + file.getFullPathName(),
-                                juce::dontSendNotification);
-                return;
-            }
-            status.setText ("Exported " + juce::String ((int) points.size())
-                                + " points to " + file.getFileName(),
-                            juce::dontSendNotification);
+            if (file != juce::File())
+                writeGeometryFile (file);
         });
+}
+
+bool Station3DPanel::writeGeometryFile (const juce::File& file)
+{
+    if (! hasModel)
+        return false;
+    const auto points = guerrero::station::pointsOfModel (model);
+    const bool openMusic = file.hasFileExtension ("txt;xyz");
+    if (openMusic && points.empty())
+    {
+        status.setText ("No points to export.", juce::dontSendNotification);
+        return false;
+    }
+    const auto text = openMusic ? guerrero::geometry::writeOpenMusicPoints (points)
+        : file.hasFileExtension ("ply") ? guerrero::geometry::writePlyPoints (points)
+                                        : guerrero::geometry::writeObjPoints (points);
+    if (! file.replaceWithText (juce::String::fromUTF8 (text.c_str())))
+    {
+        status.setText ("Could not write " + file.getFullPathName(), juce::dontSendNotification);
+        return false;
+    }
+    status.setText ("Exported " + juce::String ((int) points.size())
+                        + " points to " + file.getFileName(), juce::dontSendNotification);
+    return true;
 }
 
 //==============================================================================
@@ -1524,15 +1725,19 @@ void Station3DPanel::resized()
     buttons.removeFromLeft (4);
     geometryButton.setBounds (buttons.removeFromLeft (80).reduced (0, 1));
     buttons = area.removeFromBottom (26);
+    copyForPasteButton.setBounds (buttons.removeFromLeft (112).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    undoButton.setBounds (buttons.removeFromLeft (56).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    cancelButton.setBounds (buttons.removeFromLeft (58).reduced (0, 1));
+    buttons.removeFromLeft (4);
+    keepWorkspaceButton.setBounds (buttons.removeFromLeft (128).reduced (0, 1));
+    buttons = area.removeFromBottom (26);
     resetButton.setBounds (buttons.removeFromLeft (90).reduced (0, 1));
     buttons.removeFromLeft (4);
     previewButton.setBounds (buttons.removeFromLeft (82).reduced (0, 1));
     buttons.removeFromLeft (4);
     sendButton.setBounds (buttons.removeFromLeft (104).reduced (0, 1));
-    buttons.removeFromLeft (4);
-    undoButton.setBounds (buttons.removeFromLeft (56).reduced (0, 1));
-    buttons.removeFromLeft (4);
-    cancelButton.setBounds (buttons.removeFromLeft (58).reduced (0, 1));
 }
 
 void Station3DPanel::paint (juce::Graphics& g)

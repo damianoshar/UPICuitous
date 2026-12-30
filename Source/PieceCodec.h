@@ -70,6 +70,49 @@ namespace upic
     // Nothing of the running app is touched: the caller commits the
     // candidate, and a document that is not a piece leaves the caller's
     // piece alone.
+    inline GuerreroHostMaterial voiceMaterialFromVar (const juce::var& v)
+    {
+        GuerreroHostMaterial material;
+        const auto arc = arcFromVar (v);
+        material.waveformId = arc.waveformId;
+        material.envelopeId = arc.envelopeId;
+        material.mode = arc.mode;
+        material.sampleId = arc.sampleId;
+        material.refFreq = arc.refFreq;
+        material.pmRatio = arc.pmRatio;
+        material.pmIndex = arc.pmIndex;
+        material.pmFeedback = arc.pmFeedback;
+        material.pmOps = arc.pmOps;
+        material.pmR2 = arc.pmR2;
+        material.pmR3 = arc.pmR3;
+        material.pmI2 = arc.pmI2;
+        material.pmI3 = arc.pmI3;
+        material.pmIndexEnvId = arc.pmIndexEnv;
+        return material;
+    }
+
+    inline juce::var voiceMaterialToVar (std::int64_t voice, const GuerreroHostMaterial& material)
+    {
+        auto value = juce::var (new juce::DynamicObject());
+        auto* fields = value.getDynamicObject();
+        fields->setProperty ("voice", (juce::int64) voice);
+        fields->setProperty ("waveformId", material.waveformId);
+        fields->setProperty ("envelopeId", material.envelopeId);
+        fields->setProperty ("mode", material.mode);
+        fields->setProperty ("sampleId", material.sampleId);
+        fields->setProperty ("refFreq", material.refFreq);
+        fields->setProperty ("pmRatio", material.pmRatio);
+        fields->setProperty ("pmIndex", material.pmIndex);
+        fields->setProperty ("pmFeedback", material.pmFeedback);
+        fields->setProperty ("pmOps", material.pmOps);
+        fields->setProperty ("pmR2", material.pmR2);
+        fields->setProperty ("pmR3", material.pmR3);
+        fields->setProperty ("pmI2", material.pmI2);
+        fields->setProperty ("pmI3", material.pmI3);
+        fields->setProperty ("pmIndexEnv", material.pmIndexEnvId);
+        return value;
+    }
+
     inline bool pieceFromVar (const juce::var& v, PieceModel& out, PieceDiagnostics& diag)
     {
         diag = PieceDiagnostics();
@@ -453,6 +496,21 @@ namespace upic
         m.sequences = std::move (newSequences);
         m.channels = std::move (newChannels);
         m.pages = std::move (newPages);
+        const auto bindings = v.getProperty ("guerreroVoiceMaterials", {});
+        if (const auto* rows = bindings.getArray())
+        {
+            for (const auto& row : *rows)
+            {
+                if (m.guerreroVoiceMaterials.size() == kMaxGuerreroVoiceMaterials)
+                    break;
+                int voice = 0, mode = 0;
+                if (! guerreroio::readIntStrict (row, "voice", voice) || voice <= 0
+                    || ! guerreroio::readIntStrict (row, "mode", mode)
+                    || mode < 0 || mode > 3)
+                    continue;
+                m.guerreroVoiceMaterials.emplace (voice, voiceMaterialFromVar (row));
+            }
+        }
         m.sampleSlots = std::move (newSlots);
         m.nextChannelId = 1;
         for (auto& c : m.channels) m.nextChannelId = juce::jmax (m.nextChannelId, c.id + 1);
@@ -600,6 +658,13 @@ namespace upic
         }
         o->setProperty("samples", sa);
         o->setProperty("pages", pa);
+        if (! m.guerreroVoiceMaterials.empty())
+        {
+            juce::Array<juce::var> bindings;
+            for (const auto& [voice, material] : m.guerreroVoiceMaterials)
+                bindings.add (voiceMaterialToVar (voice, material));
+            o->setProperty ("guerreroVoiceMaterials", bindings);
+        }
         // WP9: the workspace layout (omitted when there is none, so an old
         // piece is written exactly as it was).
         if (m.workspacePages.size() >= 2)

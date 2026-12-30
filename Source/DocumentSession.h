@@ -379,7 +379,7 @@ namespace upic
         // The size of a piece, in the words the memory bound counts.
         static juce::int64 estimateModelBytes (const upic::PieceModel& m)
         {
-            juce::int64 bytes = 0;
+            juce::int64 bytes = (juce::int64) (m.guerreroVoiceMaterials.size() * sizeof (GuerreroHostMaterial));
             for (const auto& p : m.pages)
             {
                 bytes += (juce::int64) p.arcs.size() * 64;

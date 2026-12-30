@@ -10,6 +10,7 @@
 
 #if GUERRERO_INTEGRATION
 #include "guerrero/core/CompositionIO.h"
+#include "guerrero/geometry/Station3D.h"
 #endif
 
 #include <iostream>
@@ -434,13 +435,72 @@ static int checkLabWorkspace (const juce::String&)
                                 && component.labPlaybackPositionForTest() > 0.0;
         labAudio.togglePlayback();
         const bool labStopped = ! component.labPlaybackActiveForTest();
+        const auto auditionRevision = doc.revision();
+        guerrero::Composition audition;
+        audition.events = { note };
+        audition.events.front().duration = guerrero::RationalBeatTime (4, 1);
+        const auto auditionError = labAudio.onAuditionRequested
+            ? labAudio.onAuditionRequested (audition, guerrero::OfflineRenderTimbre::Bands)
+            : juce::String ("Missing audition callback.");
+        audio.clear();
+        component.getNextAudioBlock (info);
+        const bool auditionOk = auditionError.isEmpty() && component.labPlaybackActiveForTest()
+            && std::abs (component.labPlaybackLengthForTest() - 2.5) < 0.001
+            && audio.getMagnitude (0, 0, 256) > 0.0f && doc.revision() == auditionRevision;
+        labAudio.stopPlayback();
         const bool noPrivateEngine = ! labAudio.isStandalonePlayback();
         std::cout << "audio: lab-playback=" << (labStarted ? "host" : "FAIL")
                   << " audible=" << (labAudible ? "yes" : "FAIL")
                   << " stopped=" << (labStopped ? "yes" : "FAIL")
+                  << " audition=" << (auditionOk ? "host" : "FAIL")
                   << " private-engine=" << (noPrivateEngine ? "no" : "FAIL")
                   << '\n';
-        ok = ok && labStarted && labAudible && labStopped && noPrivateEngine;
+        ok = ok && labStarted && labAudible && labStopped && auditionOk && noPrivateEngine;
+
+        const auto projectedNotes = component.projectGuerreroEventsForTest();
+        const auto treeSelected = lab.compositionTreeForTest().selectPathForTest (
+            {"Curves and threads", "Notes without a source curve", "Note 20"});
+        const bool linkedArc = projectedNotes == 1 && treeSelected && component.selectedArcCountForTest() == 1;
+        std::cout << "composition tree: projected note selection=" << (linkedArc ? "ok" : "FAIL") << '\n';
+        ok = ok && linkedArc;
+
+        guerrero::station::StationModel trajectory;
+        std::string stationError;
+        const auto stationExported = guerrero::station::exportPassage (c.events, {}, trajectory, stationError);
+        guerrero::station::ProjectionOptions region;
+        region.minBeat = 2.0;
+        region.maxBeat = 6.0;
+        region.compressOutOfRange = true;
+        const auto expected = guerrero::station::projectBack (trajectory, region);
+        juce::TemporaryFile stationFile (".station3d");
+        const auto priorCount = doc.composition().events.size();
+        const auto priorUndo = doc.undoCount();
+        bool importOk = stationExported && expected.success
+            && stationFile.getFile().replaceWithText (juce::String (guerrero::station::saveStationModel (trajectory, &region)))
+            && component.importGuerreroStationForTest (stationFile.getFile())
+            && doc.composition().events.size() == priorCount + expected.events.size()
+            && doc.composition().events.back().startTime == expected.events.back().startTime
+            && doc.composition().events.back().duration == expected.events.back().duration
+            && doc.undoCount() == priorUndo + 1;
+        const auto savedImport = guerrero::saveComposition (doc.composition());
+        const auto reopened = guerrero::loadComposition (savedImport.text);
+        importOk = importOk && savedImport.success && reopened.success
+            && reopened.composition.stationImports.size() == 1
+            && reopened.composition.stationImports.front().eventSources
+                == std::vector<std::pair<guerrero::EventId, guerrero::EventId>> {{doc.composition().events.back().id, note.id}}
+            && lab.compositionTreeForTest().selectPathForTest (
+                {"Station imports", stationFile.getFile().getFileName()})
+            && lab.scoreViewForTest().selectedEventCount() == 1;
+        region.compressOutOfRange = false;
+        importOk = importOk
+            && stationFile.getFile().replaceWithText (juce::String (guerrero::station::saveStationModel (trajectory, &region)))
+            && ! component.importGuerreroStationForTest (stationFile.getFile())
+            && doc.undoCount() == priorUndo + 1;
+        lab.undoDocument();
+        importOk = importOk && doc.composition().stationImports.empty()
+            && doc.composition().events.size() == priorCount;
+        std::cout << "station file import: " << (importOk ? "projection, tree, reload, refusal and undo" : "FAIL") << '\n';
+        ok = ok && importOk;
     }
 
     std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"
@@ -611,7 +671,9 @@ public:
             auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
 
             setUsingNativeTitleBar(true);
-            setContentOwned(new MainComponent(), true);
+            auto content = std::make_unique<MainComponent>();
+            content->startStandaloneOscInput();
+            setContentOwned(content.release(), true);
             setResizable(true, true);
             setResizeLimits(460, 360, 100000, 100000); // dp — layout reflows below this
 

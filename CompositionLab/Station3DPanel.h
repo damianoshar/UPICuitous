@@ -26,7 +26,7 @@ class Station3DPanel : public juce::Component
 public:
     Station3DPanel();
 
-    void setComposition (guerrero::Composition* composition);
+    void setComposition (guerrero::Composition* composition, bool reopen = false);
     void importCurrentSelection();
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
     bool hasPreview() const noexcept { return previewActive; }
@@ -48,13 +48,17 @@ public:
     void applyPlastic();
     void applyToroidal();
     void applyPerspectiveExtra();
-    void importGeometryFile();
+    void importGeometryFile (bool openMusic = false);
     void loadGeometryPoints (const std::vector<guerrero::geometry::Point3>& points,
-                             const juce::String& source);
-    void exportGeometryFile();
+                             const juce::String& source,
+                             const std::vector<guerrero::VoiceId>& pointVoices = {},
+                             const std::vector<guerrero::MaterialId>& pointMaterials = {});
+    void exportGeometryFile (bool openMusic = false);
 
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
+    std::function<bool (std::shared_ptr<const guerrero::station::Workspace>, std::string&)> onWorkspaceChange;
+    std::function<void (const std::vector<guerrero::MusicalEvent>&)> onCopyForPaste;
     std::function<void()> onUndoRequested;
 
     // Headless checks drive the same controls the UI uses.
@@ -98,9 +102,13 @@ public:
     double getNumberForTest (const juce::String& key) const;
     bool importSelectionForTest() { importPassage(); return hasModel; }
     bool importObjectForTest (const juce::File& file) { return loadGeometryFile (file); }
+    bool exportObjectForTest (const juce::File& file) { return writeGeometryFile (file); }
     void previewBackForTest() { previewBack(); }
     void flushPreviewForTest() { previewScheduler.flush(); }
     void sendToDocumentForTest() { sendToDocument(); }
+    bool copyForPasteForTest() { return copyForPaste(); }
+    bool keepWorkspaceForTest() { return keepWorkspace(); }
+    void removeWorkspaceForTest() { removeWorkspace(); }
     void pressUndoForTest() { undo(); }
     void cancelPreviewForTest() { cancelPreview(); }
     juce::String statusTextForTest() const { return status.getText(); }
@@ -112,6 +120,7 @@ private:
     void importPassage();
     void loadFile (bool collOnly = false);
     bool loadGeometryFile (const juce::File& file);
+    bool writeGeometryFile (const juce::File& file);
     void saveFile (bool coll = false);
     bool applyTransform();
     bool refreshModelFromTransform (std::string& error);
@@ -130,6 +139,11 @@ private:
     void notifyPreviewChanged();
     void previewBack();
     void sendToDocument();
+    bool copyForPaste();
+    bool keepWorkspace();
+    void removeWorkspace();
+    void restoreWorkspace();
+    void setProjection (const guerrero::station::ProjectionOptions& projection);
     void cancelPreview();
     void undo();
     void updateInfo();
@@ -223,11 +237,14 @@ private:
     juce::TextButton resetButton {"Reset transform"};
     juce::TextButton previewButton {"Preview back"};
     juce::TextButton sendButton {"Send to document"};
+    juce::TextButton copyForPasteButton {"Copy for paste"};
+    juce::TextButton keepWorkspaceButton {"Keep with score"};
     juce::TextButton undoButton {"Undo"};
     juce::TextButton cancelButton {"Cancel"};
     juce::Label status;
 
     guerrero::Composition* composition = nullptr;
+    std::shared_ptr<const guerrero::station::Workspace> savedWorkspace;
     guerrero::station::StationModel baseModel;
     guerrero::station::StationModel model;
     bool hasModel = false;

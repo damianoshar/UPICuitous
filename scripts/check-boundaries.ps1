@@ -21,6 +21,7 @@
       B10 the composition lab UI module lists all its files in upic_lab_ui
       B11 the lab UI module includes only its own headers, the shared
           presentation headers, the engine and JUCE
+      B12 the Lab check command table matches the standalone entry point
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
@@ -59,12 +60,14 @@
         .\scripts\check-boundaries.ps1 -SelfTest   # the checker's tests only
         .\scripts\check-boundaries.ps1 -Quiet      # only the summary lines
         .\scripts\check-boundaries.ps1 -Summary    # also write "N rules, M violations" to stdout
+        .\scripts\check-boundaries.ps1 -UpdateLabChecks # regenerate the Lab command table
 #>
 [CmdletBinding()]
 param(
     [switch] $SelfTest,
     [switch] $Quiet,
-    [switch] $Summary
+    [switch] $Summary,
+    [switch] $UpdateLabChecks
 )
 
 $ErrorActionPreference = "Stop"
@@ -496,7 +499,7 @@ function Get-SourceCppFiles([string] $repoRoot) {
     # Recurse: the selftests live in Source/SelfTests. The .vs directory is
     # an editor cache, not part of the tree.
     foreach ($f in (Get-ChildItem $dir -Recurse -File -Filter "*.cpp" |
-                    Where-Object { $_.FullName -notmatch '[\\/]\.' } |
+                    Where-Object { $_.FullName.Substring($dir.Length) -notmatch '[\\/]\.' } |
                     Sort-Object FullName)) {
         $rel = $f.FullName.Substring($dir.Length + 1) -replace '\\', '/'
         $out += "Source/" + $rel
@@ -1360,6 +1363,42 @@ $rootCmakeText = if (Test-Path $rootCmakePath) { [IO.File]::ReadAllText($rootCma
 $violations += Find-LabUiManifestViolations $labModuleFiles $rootCmakeText
 $violations += Find-LabIncludeViolations $labFiles $labContents $labUiRule
 
+# B12: list each headless check once, with its fixture requirement from the
+# validation immediately inside the dispatch branch.
+$labMain = [IO.File]::ReadAllText((Join-Path $root $labUiRule.EntryPoint))
+$labCheckPattern = 'args\.(?:indexOf|contains)\s*\("(?<flag>--(?:[a-z0-9-]+-)?check)"\)(?:;\s*if\s*\([^\r\n]+\)\s*\{\s*(?<fixture>if\s*\(! requireCheckFixture\s*\())?'
+$labChecks = @([regex]::Matches($labMain, $labCheckPattern) |
+    Sort-Object { $_.Groups['flag'].Value })
+$labCheckTable = @'
+# CompositionLab headless checks
+
+This command table is generated from `CompositionLab/Main.cpp`. To refresh it,
+run `./scripts/check-boundaries.ps1 -UpdateLabChecks` from the application
+repository root. The boundary check verifies the table in CI.
+
+Run the standalone CompositionLab executable with a check flag. For checks
+that require a fixture, pass an absolute path to a Lab composition JSON file.
+Fixtures are available in `docs/fixtures/`. Missing fixture arguments print
+usage and exit with code 2.
+
+| Flag | Required argument |
+| --- | --- |
+'@
+$labCheckRows = foreach ($labCheck in $labChecks) {
+    $argument = if ($labCheck.Groups['fixture'].Success) { '`<fixture.json>`' } else { 'None' }
+    '| `{0}` | {1} |' -f $labCheck.Groups['flag'].Value, $argument
+}
+$labCheckTable = (@($labCheckTable) + @($labCheckRows)) -join "`n"
+$labCheckTable = ($labCheckTable -replace "`r`n", "`n") + "`n"
+$labCheckDoc = Join-Path $root 'docs/compositionlab-checks.md'
+if ($UpdateLabChecks -and $labChecks.Count -gt 0) {
+    [IO.File]::WriteAllText($labCheckDoc, $labCheckTable)
+}
+if ($labChecks.Count -eq 0 -or !(Test-Path $labCheckDoc) -or
+    ([IO.File]::ReadAllText($labCheckDoc) -replace "`r`n", "`n") -cne $labCheckTable) {
+    $violations += 'B12 docs/compositionlab-checks.md is out of date. Run scripts/check-boundaries.ps1 -UpdateLabChecks.'
+}
+
 if ($violations.Count -gt 0) {
     Write-Host "dependency-boundary violations:" -ForegroundColor Red
     foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
@@ -1406,6 +1445,8 @@ $ruleLines += , @{ Ids = @("B10")
                    Text = "B10 the lab UI module lists all $($labModuleFiles.Count) composition laboratory files in upic_lab_ui" }
 $ruleLines += , @{ Ids = @("B11")
                    Text = "B11 the lab UI module includes only its own headers, the shared presentation headers, the engine and JUCE" }
+$ruleLines += , @{ Ids = @("B12")
+                   Text = "B12 the Lab command table lists all $($labChecks.Count) headless checks and their required arguments" }
 
 foreach ($r in $ruleLines) { Write-Host "    $($r.Text)" }
 

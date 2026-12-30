@@ -600,6 +600,16 @@ namespace upic
             o->setProperty ("documentRevision", u64ToString (b.documentRevision));
             o->setProperty ("projection", b.projection);
             o->setProperty ("frozen", b.frozen);
+            if (b.pageId > 0 && b.pageDurationSec > 0.0)
+            {
+                o->setProperty ("pageId", b.pageId);
+                o->setProperty ("pageDuration", b.pageDurationSec);
+            }
+            if (b.projection == (int) GuerreroProjectionKind::events && b.sourceEventId != 0)
+            {
+                o->setProperty ("sourceEvent", u64ToString (b.sourceEventId));
+                o->setProperty ("sourceIsSecondLayer", b.sourceIsSecondLayer);
+            }
             return juce::var (o);
         }
 
@@ -625,6 +635,25 @@ namespace upic
             // An identity of zero means "the identity could not be computed".
             // Such an arc is not bound: nothing can be said about it.
             if (identity == 0) return b;
+
+            const auto source = readU64 (v, "sourceEvent", b.sourceEventId);
+            const auto layer = readBoolStrict (v, "sourceIsSecondLayer", b.sourceIsSecondLayer);
+            if (source == ReadStatus::Invalid || layer == BoolRead::Invalid
+                || ((source == ReadStatus::Ok) != (layer == BoolRead::Ok))
+                || (source == ReadStatus::Ok
+                    && (kind != (int) GuerreroProjectionKind::events || b.sourceEventId == 0)))
+                return {};
+
+            // Keep the document link in legacy files and when page metadata
+            // cannot be trusted. Re-baking supplies verified page metadata.
+            int pageId = 0;
+            double pageDuration = 0.0;
+            if (readIntStrict (v, "pageId", pageId) && pageId > 0
+                && readFiniteDoubleStrict (v, "pageDuration", pageDuration) && pageDuration > 0.0)
+            {
+                b.pageId = pageId;
+                b.pageDurationSec = pageDuration;
+            }
 
             b.bound = true;
             b.documentIdentity = identity;

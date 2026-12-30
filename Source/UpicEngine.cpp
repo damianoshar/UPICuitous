@@ -205,6 +205,15 @@ void UpicEngine::setLiveReverse(const float* ringA, const float* ringB, int size
         revActive = active;
     }
 
+upic::LiveInputView UpicEngine::liveInputView (bool reverse) const noexcept
+{
+    if (reverse && revActive && revRingA != nullptr && revRingSize >= 64)
+        return {revRingA, revRingB, revRingSize, revWriteEnd, true};
+    if (liveActive)
+        return {liveRingA, liveRingB, liveRingSize, liveWriteEnd, false};
+    return {};
+}
+
 void UpicEngine::setLivePitchMode(int mode)
 { livePitchMode.store(juce::jlimit(0, 2, mode)); }
 
@@ -230,7 +239,7 @@ void UpicEngine::addToMix (int n, float v)
         scratch[(size_t) n] += v;
 }
 
-void UpicEngine::render(const upic::Page& page, double playhead, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, float* left, float* right, int numSamples, float masterGain, double rate, bool freeze, const upic::PageLutSet* luts, const std::vector<upic::Envelope>* ampTables, const std::vector<upic::ArcRenderOverride>* overrides, const std::vector<upic::ChannelMix>* mix)
+void UpicEngine::render(const upic::Page& page, double playhead, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, float* left, float* right, int numSamples, float masterGain, double rate, bool freeze, const upic::PageLutSet* luts, const std::vector<upic::Envelope>* ampTables, const std::vector<upic::ArcRenderOverride>* overrides, const std::vector<upic::ChannelMix>* mix, float* const* routedOutputs, int routedChannelCount)
 {
         if (numSamples <= 0) return;
         if (! freeze && std::abs(rate) < 1e-6) return; // stopped transport: silence
@@ -463,7 +472,6 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
             //     serial chain: mod_top -> ... -> mod_1 -> carrier. ----
             if (arc.mode == 3)
             {
-                const int ops = (arc.pmOps == 4) ? 4 : 2;
                 const upic::Envelope* idxEnv = (arc.pmIndexEnv > 0)
                     ? findEnv (envs, arc.pmIndexEnv) : e;
                 // v1.33.4 (M21): the PM voice comes from the pool - no map
@@ -471,18 +479,10 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 PmSlot* pslot = pmSlotFor (pmVoices, arc.id);
                 if (pslot == nullptr) pslot = acquirePmSlot (arc.id);
                 if (pslot == nullptr) continue; // the pool is full (impossible in practice)
-                PmVoice& v = pslot->voice;
-                if (! v.prepared) { v.prepare (sampleRate); v.prepared = true; v.ops = ops; }
-                const double fb = juce::jlimit (0.0, 1.0, arc.pmFeedback);
-                // per-stage ratios (ops>=2: carrier uses pmRatio for stage 1)
-                const double r[4] = { 1.0,
-                                      juce::jlimit (0.1,32.0,arc.pmRatio),
-                                      juce::jlimit (0.1,32.0,arc.pmR2),
-                                      juce::jlimit (0.1,32.0,arc.pmR3), } ;
-                const double id[4] = { 0.0,
-                                      juce::jlimit (0.0,20.0,arc.pmIndex),
-                                      juce::jlimit (0.0,20.0,arc.pmI2),
-                                      juce::jlimit (0.0,20.0,arc.pmI3), } ;
+                auto& voice = pslot->voice;
+                const auto settings = upic::phase_modulation::voiceSettings (
+                    arc.pmOps, arc.pmFeedback, arc.pmRatio, arc.pmR2, arc.pmR3,
+                    arc.pmIndex, arc.pmI2, arc.pmI3);
                 const upic::Waveform* carW = findWave (waves, waveformId);
 
                 // v1.33.4 (U6-C): the cursors. The loop walks the samples in
@@ -513,31 +513,7 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                     const float idxE = (idxEnv != nullptr ? idxEnv->valueAt (arc.lifeAt (t), iec) : 1.0f);
                     const float edge = edgeFade (t, arcStart, arcEnd);
 
-                    // advance topology (serial): top modulator ... -> carrier
-                    // phases indexed 0=carrier, 1..ops-1 modulators
-                    const int top = ops - 1;
-                    double phTop = v.ph[top] + 2.0 * juce::MathConstants<double>::pi * fb * v.prev[top];
-                    float modTop = std::sin ((float) phTop);
-                    v.prev[top] = modTop;
-                    v.ph[top] += 2.0 * juce::MathConstants<double>::pi * (cFreq * r[top]) * invSr;
-                    float carry = modTop;
-                    for (int k = top - 1; k >= 1; --k)
-                    {
-                        float m = std::sin ((float) (v.ph[k] + (double) id[k+1] * (double) idxE * carry));
-                        carry = m;
-                        v.ph[k] += 2.0 * juce::MathConstants<double>::pi * (cFreq * r[k]) * invSr;
-                    }
-                    const float carPhaseMod = (float) (v.ph[0] + (double) id[1] * (double) idxE * carry);
-                    const float carPhase01 = (carPhaseMod >= 0.0f)
-                        ? (carPhaseMod / (float)(2.0*juce::MathConstants<double>::pi) - std::floor (carPhaseMod / (float)(2.0*juce::MathConstants<double>::pi)))
-                        : 0.0f;
-                    const float osc = (carW != nullptr) ? carW->valueAt (carPhase01) : std::sin (carPhaseMod);
-
-                    v.ph[0] += 2.0 * juce::MathConstants<double>::pi * cFreq * invSr;
-                    for (int k = 0; k < ops; ++k)
-                        while (v.ph[k] >= 2.0 * juce::MathConstants<double>::pi) v.ph[k] -= 2.0 * juce::MathConstants<double>::pi;
-
-                    // 2-op legacy single-mod path unused when ops==2? keep for compat:
+                    const float osc = voice.nextSample (settings, cFreq, invSr, idxE, carW);
 
                     addToMix (n, osc * env * edge * (float) arc.intensity * arc.intensityAt (t, pc) * g);
                 }
@@ -615,13 +591,14 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
         }
 
         // soft clip + master gain, accumulate into output (buffer was zeroed by caller)
+        const bool routeToHost = routedOutputs != nullptr && routedChannelCount > 2;
         if (! chanRoutingActive)
         {
             for (int n = 0; n < numSamples; ++n)
             {
                 const float out = (float) std::tanh(scratch[(size_t) n] * 0.6) * masterGain * 0.9f;
                 left[n] += out;
-                if (right != nullptr) right[n] += out;
+                if (! routeToHost && right != nullptr) right[n] += out;
             }
         }
         else
@@ -653,7 +630,44 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 weights[mixCount] = g;
                 ++mixCount;
             }
-            for (int n = 0; n < numSamples; ++n)
+            if (routeToHost)
+            {
+                // Output 1 carries Main and any mixer channels beyond the
+                // negotiated layout. Each available mixer channel has its
+                // own output in bank order, independent of its saved ID.
+                std::array<const float*, upic::limits::kMaxChannels> source {};
+                std::array<float, upic::limits::kMaxChannels> gain {};
+                for (int ci = 0; ci < mixCount; ++ci)
+                {
+                    const int output = mixBuckets[ci] - 1;
+                    if (output >= routedChannelCount)
+                        continue;
+                    source[(size_t) output] = chanBuf.data() + mixBuckets[ci] * chanStride;
+                    gain[(size_t) output] = weights[ci];
+                }
+                for (int n = 0; n < numSamples; ++n)
+                {
+                    float main = anySolo ? 0.0f : chanBuf[(size_t) n];
+                    if (source[0] != nullptr)
+                        main += source[0][n] * gain[0];
+                    for (int ci = 0; ci < mixCount; ++ci)
+                        if (mixBuckets[ci] > routedChannelCount)
+                            main += chanBuf[(size_t) mixBuckets[ci] * (size_t) chanStride + (size_t) n]
+                                  * weights[ci];
+                    left[n] += (float) std::tanh(main * 0.6) * masterGain * 0.9f;
+                }
+                for (int output = 1; output < routedChannelCount; ++output)
+                {
+                    if (source[(size_t) output] == nullptr)
+                        continue;
+                    const auto* samples = source[(size_t) output];
+                    const float weight = gain[(size_t) output];
+                    auto* dest = routedOutputs[output];
+                    for (int n = 0; n < numSamples; ++n)
+                        dest[n] += (float) std::tanh(samples[n] * weight * 0.6) * masterGain * 0.9f;
+                }
+            }
+            else for (int n = 0; n < numSamples; ++n)
             {
                 float acc = anySolo ? 0.0f : chanBuf[(size_t) n];
                 for (int ci = 0; ci < mixCount; ++ci)
@@ -1246,16 +1260,8 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
         // the arc reads the reversed ring when it asks for it - or when the
         // global transport is reversing (v1.30: global reverse forces the
         // live input backwards too, independent of the per-arc Rev box)
-        const bool globalReverse = rate < 0.0;
-        const bool useRev = (globalReverse || arc.reversed) && revActive
-                            && revRingA != nullptr && revRingSize >= 64;
-        const float* ringA = useRev ? revRingA : liveRingA;
-        const float* ringB = useRev ? revRingB : liveRingB;
-        const int ringSize = useRev ? revRingSize : liveRingSize;
-        const long long ringEnd = useRev ? revWriteEnd : liveWriteEnd;
-        const bool ringActive = useRev ? revActive : liveActive;
-
-        if (! ringActive || ringA == nullptr || ringSize < 64) return;
+        const auto input = liveInputView (rate < 0.0 || arc.reversed);
+        if (! input.available()) return;
         const double arcStart = arc.startTime(), arcEnd = arc.endTime();
         const double ref = juce::jmax(1.0, arc.refFreq);
 
@@ -1271,7 +1277,7 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
             // when the arc really plays through the vocoder
             ls.prepare(sampleRate, mode == 2);
             ls.setMode((upic::LiveShifter::Mode) mode);
-            ls.reset(ringEnd);
+            ls.reset(input.writeEnd);
         }
         auto& ls = slot->shifter;
         ls.setMode((upic::LiveShifter::Mode) mode); // the arc's own mode wins
@@ -1319,9 +1325,9 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
             // head would see the same frame for the whole block (a
             // staircase) - the vocoder re-synthesises that as a buzz at the
             // block rate. The per-sample frame keeps the read continuous.
-            const std::int64_t frameNow = ringEnd - (std::int64_t) (i1 - n) - 1;
+            const std::int64_t frameNow = input.writeEnd - (std::int64_t) (i1 - n) - 1;
 
-            const float v = ls.next(ringA, ringB, ringSize, frameNow, ratio);
+            const float v = ls.next(input.left, input.right, input.size, frameNow, ratio);
 
             addToMix (n, v * env * edge * arc.intensity * arc.intensityAt(t) * g);
         }
@@ -1473,8 +1479,8 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
     {
         return a.pmOps == b.pmOps && a.pmRatio == b.pmRatio && a.pmIndex == b.pmIndex
             && a.pmIndexEnv == b.pmIndexEnv && a.pmFeedback == b.pmFeedback
-            && a.pmR2 == b.pmR2 && a.pmR3 == b.pmR3 && a.pmR4 == b.pmR4
-            && a.pmI2 == b.pmI2 && a.pmI3 == b.pmI3 && a.pmI4 == b.pmI4;
+            && a.pmR2 == b.pmR2 && a.pmR3 == b.pmR3
+            && a.pmI2 == b.pmI2 && a.pmI3 == b.pmI3;
     };
     std::vector<upic::Arc> pmVoices;   // one representative per PM voice
     int liveArcs = 0;

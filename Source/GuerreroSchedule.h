@@ -55,6 +55,7 @@ namespace upic
         std::int64_t eventId = 0;
         double frequencyHz = 0.0;
         float velocity = 1.0f;
+        bool secondLayer = false;
     };
 
     struct GuerreroScheduleOptions
@@ -67,7 +68,7 @@ namespace upic
         // becoming 120 BPM in one place and something else elsewhere.
         std::optional<double> fallbackBpm;
 
-        // Two commands per sounded event. The builder refuses a stream over
+        // Two commands per sounded pitch. The builder refuses a stream over
         // this limit rather than truncating it.
         std::size_t maxCommands = 100000;
     };

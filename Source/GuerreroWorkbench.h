@@ -24,7 +24,6 @@
 #include "guerrero/core/RhythmicRealization.h"
 
 #include <functional>
-#include <map>
 
 namespace upic
 {
@@ -96,7 +95,7 @@ namespace upic
         // M6: the document row. The Guerrero file commands and the document
         // history live here now - the app's File menu keeps only the entry that
         // opens the workbench - and they call the host's existing commands.
-        std::function<void()> onLoadDocument, onSaveDocument;
+        std::function<void()> onLoadDocument, onSaveDocument, onImportStation;
         std::function<void()> onUndoDocument, onRedoDocument;
         std::function<void()> onFreezeProjection;   // toggles, the label follows Status::frozen
         std::function<void()> onAdoptArcs;
@@ -105,10 +104,10 @@ namespace upic
 
         // Trigger one action: 0 threads, 1 form, 2 events, 3 re-bake,
         // 4 export, 5 load, 6 save, 7 undo, 8 redo, 9 freeze/unfreeze,
-        // 10 adopt. Returns false when no action is bound.
+        // 10 adopt, 11 import Station. Returns false when no action is bound.
         bool triggerAction (int index);
 
-        static constexpr int kActionCount = 11;
+        static constexpr int kActionCount = 12;
 
         // The action bar's button, for the self-test's text and enable checks.
         juce::TextButton& actionButton (int index);
@@ -301,8 +300,7 @@ namespace upic
         // M4 doors: Form, textures and provenance.
         //--------------------------------------------------------------------------
 
-        // Preview the formal plan (transient: the plan's weights are not V7
-        // data) from the total and the weights.
+        // Preview the formal plan from the total and the transient weights.
         juce::String planSections (int totalMeasures, const juce::String& weights);
 
         // Replace a section's name/window/references from
@@ -313,7 +311,7 @@ namespace upic
         juce::String oleadaScheduleText() const;
 
         // Parse and validate a schedule against the accepted policy and the
-        // form's total. Transient: the schedule is not V7 data.
+        // form's total. Transient: the schedule is not saved with the score.
         juce::String validateSchedule (const juce::String& scheduleText, int totalMeasures);
 
         // The versioned generation-provenance record for the schedule (JSON).
@@ -352,8 +350,8 @@ namespace upic
         bool realiseSelectedThreadToEvents (juce::String& error);
 
         // Per-line material kind: 0 counterpoint A, 1 held B, 2 repeated C.
-        // Transient composer data (the provenance sidecar carries it; V7 does not).
-        bool setMaterialAssignment (int threadIndex, int kind);
+        // Saved with the thread. For C, zero derives repeats from rhythmic units.
+        bool setMaterialAssignment (int threadIndex, int kind, int repeats = 0);
         juce::String materialAssignmentText() const;
         juce::String previewAssignedMaterial (int threadIndex);
 
@@ -400,6 +398,7 @@ namespace upic
         void layoutLayers (juce::Rectangle<int> area);
         void updatePlaceholder();
         void loadKnotsForCurve (int curveIndex);
+        void loadMaterialAssignment();
         void loadEventForm (int index);
         void loadMassForm (int index);
         void loadSectionForm (int index);
@@ -496,8 +495,6 @@ namespace upic
         juce::TextButton addEventButton, editEventButton, deleteEventButton,
                         realiseEventsButton, assignButton;
         juce::Label eventResult, materialResult;
-        std::vector<guerrero::MusicalEvent> lastPreviewEvents;
-        std::map<guerrero::ThreadId, guerrero::MaterialType> materialAssignments;
 
         // Rhythm (structured grid/yacente/policy controls)
         juce::ComboBox threadBox;
@@ -531,7 +528,7 @@ namespace upic
         juce::TextButton actionThreads, actionForm, actionEvents, actionRebake, actionExport;
 
         // The document row (M6): the Guerrero file commands and the history
-        juce::TextButton actionLoad, actionSave, actionUndo, actionRedo,
+        juce::TextButton actionLoad, actionSave, actionImportStation, actionUndo, actionRedo,
                          actionFreeze, actionAdopt;
 
         // Form, textures and provenance (M4) - structured form controls

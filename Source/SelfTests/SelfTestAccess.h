@@ -51,6 +51,12 @@ struct SelfTestAccess
         juce::ignoreUnused (mc);
 #endif
     }
+#if GUERRERO_INTEGRATION
+    static const upic::GuerreroScheduleSnapshot* currentGuerreroSchedule (const MainComponent& mc)
+    {
+        return mc.guerreroScheduleLive;
+    }
+#endif
     static bool envelopeEditorVisible (const MainComponent& mc)    { return mc.envEd.isVisible(); }
     static bool arcListPanelVisible (const MainComponent& mc)      { return mc.arcListPanel.isVisible(); }
     static bool workspaceSplitterVisible (const MainComponent& mc) { return mc.workspaceSplitter.isVisible(); }
@@ -1264,6 +1270,11 @@ struct SelfTestAccess
     static int oscMulticastPort (const MainComponent& mc)           { return mc.osc.getMulticastPort(); }
     static juce::String oscMulticastGroup (const MainComponent& mc) { return mc.osc.getMulticastGroup(); }
     static bool oscEnabled (const MainComponent& mc)                { return mc.osc.isEnabled(); }
+    static void useEphemeralOscPort (MainComponent& mc)
+    {
+        mc.osc.setPort (0);
+        mc.osc.setMulticastEnabled (false);
+    }
     static void mixDrawingTone (MainComponent& mc, float* buffer, int samples)
     {
         mc.audioRuntime.mixDrawingTone (buffer, nullptr, samples, 48000.0, 1.0f, true);

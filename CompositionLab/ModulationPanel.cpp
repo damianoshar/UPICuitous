@@ -1,5 +1,7 @@
+#include "guerrero/core/EventHash.h"
 #include "ModulationPanel.h"
 
+#include "CompositionLabDocument.h"
 #include "ScoreColours.h"
 
 #include <algorithm>
@@ -58,6 +60,8 @@ ModulationPanel::ModulationPanel()
                               (int) guerrero::ModulationKind::SplineResample + 1);
     operationField.addOption ("Reverse pitch",
                               (int) guerrero::ModulationKind::ReversePitch + 1);
+    operationField.addOption ("Invert pitch along axis",
+                              (int) guerrero::ModulationKind::InvertPitchAlongAxis + 1);
     operationField.setSelectedId (1);
     operationField.onChange = [this]
     {
@@ -76,12 +80,17 @@ ModulationPanel::ModulationPanel()
     centreField.setCaptionWidth (170);
     centreField.setValue (72.0);
     addAndMakeVisible (centreField);
+    endCentreField.setCaptionWidth (170);
+    endCentreField.setValue (72.0);
+    endCentreField.setTooltip ("Pitch axis at the end of the selected beat range. "
+                               "If no range is entered, use the end of the matching passage.");
+    addChildComponent (endCentreField);
 
     materialField.setCaptionWidth (170);
     materialField.setValue (0.0);
     addAndMakeVisible (materialField);
 
-    for (auto* field : { &amountField, &centreField, &materialField })
+    for (auto* field : { &amountField, &centreField, &endCentreField, &materialField })
     {
         field->onValueChanged = [this] { requestPreview(); };
         field->onValidationError = [this] (const juce::String& message)
@@ -197,6 +206,11 @@ ModulationPanel::ModulationPanel()
         };
     }
 
+    replayButton.setTooltip ("Choose a recorded modulation and the score saved before it was applied");
+    replayButton.onClick = [this] { chooseSavedModulation(); };
+    replayButton.setEnabled (false);
+    addAndMakeVisible (replayButton);
+
     applyButton.setTooltip ("Apply the previewed modulation as one undo step");
     applyButton.onClick = [this] { apply(); };
     cancelButton.setTooltip ("Cancel a pending preview and clear the preview overlay");
@@ -221,9 +235,13 @@ ModulationPanel::ModulationPanel()
 void ModulationPanel::setComposition (guerrero::Composition* newComposition)
 {
     composition = newComposition;
+    ++documentContext;
+    replayButton.setEnabled (composition != nullptr && ! composition->modulations.empty());
     const bool hadPreview = previewActive || previewScheduler.isPending();
     previewScheduler.cancel();
     previewActive = false;
+    showingReplay = false;
+    applyButton.setEnabled (true);
     previewResult = {};
     if (hadPreview)
         notifyPreviewChanged();
@@ -247,6 +265,8 @@ void ModulationPanel::discardPreview()
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
     previewActive = false;
+    showingReplay = false;
+    applyButton.setEnabled (true);
     previewResult = {};
     if (pending && status.getText().startsWith ("Preview updating"))
         status.setText ("Preview cancelled.", juce::dontSendNotification);
@@ -321,7 +341,13 @@ void ModulationPanel::updateFields()
         amountField.setStep (1.0);
         amountField.setDecimals (0);
     }
-    centreField.setFieldEnabled (kind == guerrero::ModulationKind::InvertPitch);
+    const bool tilted = kind == guerrero::ModulationKind::InvertPitchAlongAxis;
+    amountField.setVisible (! tilted);
+    centreField.setCaption (tilted ? "Axis start pitch" : "Invert centre");
+    centreField.setFieldEnabled (kind == guerrero::ModulationKind::InvertPitch || tilted);
+    endCentreField.setVisible (tilted);
+    endCentreField.setFieldEnabled (tilted);
+    resized();
     materialField.setFieldEnabled (kind == guerrero::ModulationKind::ReassignMaterial);
     paletteField.setFieldEnabled (kind == guerrero::ModulationKind::CycleMaterial);
     const bool random = kind == guerrero::ModulationKind::RandomWeightedPitch;
@@ -416,6 +442,11 @@ bool ModulationPanel::prepareOperation (guerrero::ModulationSpec& spec,
         error = centreField.getValidationError();
         return false;
     }
+    if (endCentreField.isEnabled() && ! endCentreField.commit())
+    {
+        error = endCentreField.getValidationError();
+        return false;
+    }
     if (materialField.isEnabled() && ! materialField.commit())
     {
         error = materialField.getValidationError();
@@ -450,6 +481,11 @@ bool ModulationPanel::prepareOperation (guerrero::ModulationSpec& spec,
     spec.material = (guerrero::MaterialId) std::llround (materialField.getValue());
     if (spec.kind == guerrero::ModulationKind::InvertPitch)
         spec.amount = (int) std::llround (centreField.getValue());
+    else if (spec.kind == guerrero::ModulationKind::InvertPitchAlongAxis)
+    {
+        spec.amount = (int) std::llround (centreField.getValue());
+        spec.scale = endCentreField.getValue();
+    }
     else if (spec.kind == guerrero::ModulationKind::RandomWeightedPitch)
     {
         spec.amount = (int) std::llround (amountField.getValue());
@@ -509,21 +545,27 @@ void ModulationPanel::refreshPreviewNow()
 
     previewResult = std::move (result);
     previewActive = true;
-    status.setText ("Preview: would change "
+    showingReplay = false;
+    applyButton.setEnabled (true);
+    auto message = "Preview: would change "
                         + juce::String ((int) previewResult.provenance.changedEvents)
-                        + " of "
-                        + juce::String ((int) previewResult.provenance.sourceEvents)
-                        + " events (" + juce::String (previewResult.provenance.operation)
+                        + " input events after selecting "
+                        + juce::String ((int) previewResult.provenance.selectedEvents)
+                        + " (" + juce::String (previewResult.provenance.operation)
                         + "), hash "
                         + juce::String (static_cast<juce::int64> (
-                              previewResult.provenance.outputHash))
-                        + " - not applied",
-                    juce::dontSendNotification);
+                              previewResult.provenance.outputHash));
+    if (! previewResult.provenance.detachedRhythmicSequences.empty())
+        message << ". Applying detaches rhythmic provenance from "
+                << (int) previewResult.provenance.detachedRhythmicSequences.size() << " sequences.";
+    status.setText (message, juce::dontSendNotification);
     notifyPreviewChanged();
 }
 
 void ModulationPanel::apply()
 {
+    if (showingReplay)
+        return;
     previewScheduler.cancel();
     if (composition == nullptr)
     {
@@ -550,49 +592,117 @@ void ModulationPanel::apply()
         return;
     }
 
-    composition->events = result.events;
-
-    guerrero::ModulationRecord record;
+    auto record = guerrero::makeModulationRecord (composition->events, selection, spec, result.provenance);
     record.id = 1;
     for (const auto& existing : composition->modulations)
         record.id = std::max (record.id, existing.id + 1);
     record.name = "modulation " + std::to_string (record.id);
-    record.operation = result.provenance.operation;
-    record.sourceEvents = (std::uint32_t) result.provenance.sourceEvents;
-    record.changedEvents = (std::uint32_t) result.provenance.changedEvents;
-    record.resultEvents = (std::uint32_t) result.provenance.resultEvents;
-    record.amount = result.provenance.amount;
-    record.scale = result.provenance.scale;
-    record.material = result.provenance.material;
-    record.voices = selection.voices;
-    record.materials = selection.materials;
-    record.outputHash = result.provenance.outputHash;
-    record.palette = result.provenance.palette;
-    record.seed = result.provenance.seed;
-    record.resampleSteps = result.provenance.resampleSteps;
-    record.splineKind = result.provenance.splineKind;
-    record.tension = result.provenance.tension;
-    composition->modulations.push_back (record);
+    composition->events = result.events;
+    composition->modulations.push_back (std::move (record));
+    replayButton.setEnabled (true);
 
     previewActive = false;
     previewResult = {};
-    status.setText ("Applied: changed "
+    auto message = "Applied: selected " + juce::String ((int) result.provenance.selectedEvents)
+                        + ", changed "
                         + juce::String ((int) result.provenance.changedEvents)
                         + " events (" + juce::String (result.provenance.operation)
                         + "), " + juce::String ((int) result.provenance.resultEvents)
                         + " total, hash "
                         + juce::String (static_cast<juce::int64> (
-                              result.provenance.outputHash)),
-                    juce::dontSendNotification);
+                              result.provenance.outputHash));
+    if (! result.provenance.detachedRhythmicSequences.empty())
+        message << ". Detached rhythmic provenance from "
+                << (int) result.provenance.detachedRhythmicSequences.size() << " sequences.";
+    status.setText (message, juce::dontSendNotification);
     notifyPreviewChanged();
     if (onDocumentChanged)
         onDocumentChanged ("Modulate");
+}
+
+void ModulationPanel::chooseSavedModulation()
+{
+    if (composition == nullptr || composition->modulations.empty() || replayFileChooser != nullptr)
+        return;
+
+    juce::PopupMenu menu;
+    std::vector<std::uint32_t> ids;
+    for (const auto& record : composition->modulations)
+    {
+        ids.push_back (record.id);
+        menu.addItem ((int) ids.size(), juce::String (record.name) + " · " + juce::String (record.operation));
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&replayButton),
+        [safe = juce::Component::SafePointer<ModulationPanel> (this), context = documentContext,
+         ids = std::move (ids)] (int item)
+        {
+            if (safe != nullptr && safe->documentContext == context && item > 0 && (size_t) item <= ids.size())
+                safe->chooseOriginalScore (ids[(size_t) item - 1]);
+        });
+}
+
+void ModulationPanel::chooseOriginalScore (std::uint32_t recordId)
+{
+    replayFileChooser = std::make_unique<juce::FileChooser> ("Open the score saved before this modulation",
+                                                             juce::File {}, "*.json");
+    replayFileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [safe = juce::Component::SafePointer<ModulationPanel> (this), context = documentContext, recordId]
+        (const juce::FileChooser& chooser)
+        {
+            if (safe == nullptr)
+                return;
+            const auto file = chooser.getResult();
+            safe->replayFileChooser.reset();
+            if (safe->documentContext == context && file != juce::File {})
+                safe->replay (recordId, file);
+        });
+}
+
+bool ModulationPanel::replay (std::uint32_t recordId, const juce::File& originalScore)
+{
+    if (composition == nullptr)
+        return false;
+
+    const auto record = std::find_if (composition->modulations.begin(), composition->modulations.end(),
+        [recordId] (const auto& entry) { return entry.id == recordId; });
+    if (record == composition->modulations.end())
+        return false;
+
+    guerrero::Composition original;
+    juce::String error;
+    if (! loadDocumentFile (originalScore, original, error))
+    {
+        status.setText ("Replay refused: " + error, juce::dontSendNotification);
+        return false;
+    }
+    auto result = guerrero::replayModulation (original.events, *record);
+    if (! result.success)
+    {
+        status.setText ("Replay refused: " + juce::String (result.error), juce::dontSendNotification);
+        return false;
+    }
+
+    const auto differences = guerrero::changedEventIds (composition->events, result.events).size();
+    previewScheduler.cancel();
+    previewResult = std::move (result);
+    previewActive = true;
+    showingReplay = true;
+    applyButton.setEnabled (false);
+    status.setText ("Replay matched the saved output. "
+                    + (differences == 0 ? juce::String ("The current score matches.")
+                                       : "The current score differs at " + juce::String ((int) differences)
+                                           + (differences == 1 ? " event ID." : " event IDs.")),
+                    juce::dontSendNotification);
+    notifyPreviewChanged();
+    return true;
 }
 
 void ModulationPanel::cancelPreview()
 {
     previewScheduler.cancel();
     previewActive = false;
+    showingReplay = false;
+    applyButton.setEnabled (true);
     previewResult = {};
     status.setText ("Preview cancelled.", juce::dontSendNotification);
     notifyPreviewChanged();
@@ -611,14 +721,28 @@ void ModulationPanel::undo()
 //==============================================================================
 // Headless test hooks: drive the same fields/callbacks the UI uses.
 
+juce::StringArray ModulationPanel::enabledOperationFieldsForTest() const
+{
+    juce::StringArray fields;
+    for (const auto* field : {&amountField, &centreField, &endCentreField, &materialField, &seedField,
+                              &weightField, &resampleStepsField, &tensionField})
+        if (field->isEnabled())
+            fields.add (field->getCaption());
+    if (paletteField.isEnabled())
+        fields.add ("Material palette");
+    if (splineField.isEnabled())
+        fields.add ("Spline");
+    fields.sort (false);
+    return fields;
+}
+
 bool ModulationPanel::setOperationForTest (int kindIndex)
 {
     const int operationCount = operationField.getComboBox().getNumItems();
     if (kindIndex < 0 || kindIndex >= operationCount)
         return false;
     operationField.setSelectedId (kindIndex + 1, false);
-    updateFields();
-    requestPreview();
+    operationField.onChange();
     previewScheduler.flush();
     return true;
 }
@@ -634,6 +758,14 @@ bool ModulationPanel::setAmountForTest (double value, bool flush)
 bool ModulationPanel::setCentreForTest (double value, bool flush)
 {
     centreField.setValue (value, true);
+    if (flush)
+        previewScheduler.flush();
+    return true;
+}
+
+bool ModulationPanel::setEndCentreForTest (double value, bool flush)
+{
+    endCentreField.setValue (value, true);
     if (flush)
         previewScheduler.flush();
     return true;
@@ -751,7 +883,10 @@ bool ModulationPanel::setTensionForTest (double tension, bool flush)
 void ModulationPanel::resized()
 {
     auto area = getLocalBounds().reduced (8);
-    title.setBounds (area.removeFromTop (22));
+    auto heading = area.removeFromTop (26);
+    replayButton.setBounds (heading.removeFromRight (170));
+    heading.removeFromRight (6);
+    title.setBounds (heading);
     area.removeFromTop (4);
     operationField.setBounds (area.removeFromTop (26)
                                   .removeFromLeft (juce::jmin (
@@ -759,9 +894,12 @@ void ModulationPanel::resized()
                                       operationField.getPreferredWidth())));
     area.removeFromTop (6);
 
-    amountField.setBounds (area.removeFromTop (24));
+    const auto firstValue = area.removeFromTop (24);
     area.removeFromTop (2);
-    centreField.setBounds (area.removeFromTop (24));
+    const auto secondValue = area.removeFromTop (24);
+    amountField.setBounds (firstValue);
+    centreField.setBounds (endCentreField.isVisible() ? firstValue : secondValue);
+    endCentreField.setBounds (secondValue);
     area.removeFromTop (2);
     materialField.setBounds (area.removeFromTop (24));
 

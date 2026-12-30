@@ -11,11 +11,16 @@
 #include "SampleCodec.h"
 #include "PerformanceCodec.h"
 #include "TuningCodec.h"
+#if GUERRERO_INTEGRATION
+#include "GuerreroProvenanceIO.h"
+#include "guerrero/core/CompositionIO.h"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <sstream>
 #include <iterator>
+#include <set>
 
 //==============================================================================
 // The piece: the model it is saved as, the load, the save, the
@@ -43,6 +48,9 @@ upic::PieceModel MainComponent::capturePieceModel() const
         m.nextChannelId = nextChannelId;
         m.sampleSlots = sampleSlots;
         m.pages = pages;
+#if GUERRERO_INTEGRATION
+        m.guerreroVoiceMaterials = guerreroVoiceMaterials;
+#endif
         m.currentPage = currentPage;
     }
     m.seqPages = seqPages;
@@ -129,6 +137,9 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         document.selection().channel = channels.empty() ? -1 : channels.front().id;
         document.selection().sequence = sequences.empty() ? -1 : sequences.front().id;
         pages = m.pages;
+#if GUERRERO_INTEGRATION
+        guerreroVoiceMaterials = m.guerreroVoiceMaterials;
+#endif
         // P0.1f: every page of the piece carries an identity of its own. A
         // piece that was built by hand (or by an older version) may have
         // pages without one; they get the first free id.
@@ -257,6 +268,12 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
     // v1.18: the next audio block must already render the loaded piece (the
     // timer alone would be up to 33 ms late - and a host may not run it).
     publishModelSnapshot();
+#if GUERRERO_INTEGRATION
+    publishGuerreroSchedule();
+#if UPIC_LAB_WORKSPACE
+    refreshLabVoiceMaterial();
+#endif
+#endif
     // v1.33.4 (H13): the piece was over one of the format's caps, so part of
     // it did not make it in. Say so instead of losing the music silently.
     if (! diag.notLoaded.isEmpty())
@@ -276,6 +293,124 @@ juce::String MainComponent::pieceStateText()
     // JSON is built from the copy, so the lock is only held for the capture.
     return juce::JSON::toString(pieceToVar(), false);
 }
+
+#if GUERRERO_INTEGRATION
+namespace
+{
+    upic::DocumentWriteResult writePieceWithGuerrero (const juce::URL& url,
+                                                       const upic::PieceModel& model,
+                                                       juce::int64 maxBytes,
+                                                       const guerrero::Composition* score,
+                                                       std::uint64_t identity)
+    {
+        if (score == nullptr)
+            return upic::writeDocument (url, model, maxBytes);
+
+        const auto saved = guerrero::saveComposition (*score);
+        if (! saved.success)
+            return {false, "Could not save Guerrero composition: " + juce::String (saved.error)};
+        if (identity == 0 || saved.text.size() > guerrero::kMaxCompositionDocumentBytes)
+            return {false, "The Guerrero composition has no valid identity or exceeds its file limit"};
+
+        const auto text = juce::String::fromUTF8 (saved.text.data(), (int) saved.text.size());
+        auto metadata = juce::var (new juce::DynamicObject());
+        auto* fields = metadata.getDynamicObject();
+        fields->setProperty ("identity", upic::guerreroio::u64ToString (identity));
+
+        if (upic::isPlainFileURL (url))
+        {
+            const auto file = url.getLocalFile();
+            const auto name = "guerrero-" + juce::String::toHexString (file.getFileName().hashCode64())
+                            + "-" + juce::String::toHexString (text.hashCode64()) + ".json";
+            const auto sidecar = file.getSiblingFile (name);
+            fields->setProperty ("file", name);
+
+            // Prepare the sidecar after checking the piece's size, before
+            // changing which version the piece references.
+            return upic::writeDocument (url, model, maxBytes, metadata, [&] (juce::String& error)
+            {
+                if (sidecar.isSymbolicLink() || sidecar == file)
+                {
+                    error = "Invalid Guerrero sidecar: " + name;
+                    return false;
+                }
+                if (sidecar.exists())
+                {
+                    if (sidecar.existsAsFile() && sidecar.getSize() == (juce::int64) saved.text.size()
+                        && sidecar.loadFileAsString() == text)
+                        return true;
+                    error = "A different file already occupies the Guerrero sidecar: " + name;
+                    return false;
+                }
+                if (upic::writePickedBytes (juce::URL (sidecar), saved.text.data(), saved.text.size(), error))
+                    return true;
+                error = "Could not save Guerrero composition: " + error;
+                return false;
+            });
+        }
+
+        // Document providers allow access to the chosen document only.
+        fields->setProperty ("score", text);
+        return upic::writeDocument (url, model, maxBytes, metadata);
+    }
+
+    bool readPieceGuerrero (const juce::URL& url, const juce::var& metadata,
+                           upic::GuerreroDocument& result, juce::String& message)
+    {
+        const auto name = metadata.getProperty ("file", {});
+        const auto inlineScore = metadata.getProperty ("score", {});
+        std::uint64_t expected = 0;
+        if (! metadata.isObject()
+            || upic::guerreroio::readU64 (metadata, "identity", expected) != upic::guerreroio::ReadStatus::Ok
+            || expected == 0 || name.isVoid() == inlineScore.isVoid())
+        {
+            message = "Invalid Guerrero composition reference in this piece";
+            return false;
+        }
+
+        juce::String source, error;
+        if (name.isString())
+        {
+            source = name.toString();
+            if (! upic::isPlainFileURL (url) || source.length() > 80
+                || ! source.startsWith ("guerrero-") || ! source.endsWith (".json")
+                || ! source.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789-."))
+            {
+                message = "Invalid Guerrero sidecar name in this piece";
+                return false;
+            }
+            const auto file = url.getLocalFile().getSiblingFile (source);
+            if (file.isSymbolicLink() || ! result.loadFromURL (juce::URL (file), error))
+            {
+                message = "Could not load Guerrero sidecar " + source;
+                if (error.isNotEmpty())
+                    message += " — " + error;
+                return false;
+            }
+        }
+        else if (! name.isVoid() || ! inlineScore.isString()
+                 || (std::size_t) inlineScore.toString().getNumBytesAsUTF8() > guerrero::kMaxCompositionDocumentBytes
+                 || ! result.loadFromText (inlineScore.toString(), error))
+        {
+            message = "Invalid Guerrero composition in this piece";
+            if (error.isNotEmpty())
+                message += " — " + error;
+            return false;
+        }
+
+        if (result.identity() != expected)
+        {
+            message = source.isNotEmpty() ? "Guerrero sidecar does not match this piece: " + source
+                                          : "The embedded Guerrero composition does not match this piece";
+            return false;
+        }
+
+        message = source.isNotEmpty() ? "Loaded Guerrero composition from " + source
+                                      : "Loaded the piece's Guerrero composition";
+        return true;
+    }
+}
+#endif
 
 void MainComponent::saveFile (std::function<void (bool)> onDone)
 {
@@ -317,28 +452,53 @@ void MainComponent::saveFile (std::function<void (bool)> onDone)
             // still open would not be seen, and the app would forget that
             // the piece on the disk is older than the one on the screen.
             const juce::uint64 savedEpoch = sp->document.epoch();
+#if GUERRERO_INTEGRATION
+            const auto scoreIdentity = sp->guerreroDocument.identity();
+            const auto score = sp->guerreroDocument.hasDocument()
+                ? std::make_shared<const guerrero::Composition> (sp->guerreroDocument.composition())
+                : nullptr;
+#endif
             sp->startJob ("Saving the piece",
-                [model, url, maxBytes] (Job& job)
+                [model, url, maxBytes
+#if GUERRERO_INTEGRATION
+                 , score, scoreIdentity
+#endif
+                ] (Job& job)
                 {
                     // R4.2: the file adapter writes the piece (Source/
                     // DocumentRepository.h) - the JSON is built from the
                     // captured model on this worker thread, the size is
                     // measured, and the destination is only touched when
                     // the whole piece is on disk.
+#if GUERRERO_INTEGRATION
+                    const auto written = writePieceWithGuerrero (url, *model, maxBytes, score.get(), scoreIdentity);
+#else
                     const auto written = upic::writeDocument (url, *model, maxBytes);
+#endif
                     job.ok = written.ok;
                     job.message = written.ok ? ("Saved " + upic::pickedFileName (url))
                                              : written.error;
                 },
-                [sp, onDone, savedEpoch] (Job& job)
+                [sp, onDone, savedEpoch
+#if GUERRERO_INTEGRATION
+                 , scoreIdentity
+#endif
+                ] (Job& job)
                 {
                     sp->flash (job.message);
                     // v1.33.4 (L15): the piece is on the disk now, so there
                     // is nothing to ask about when the app closes - unless
                     // the model moved on while the worker was writing.
-                    if (job.ok && sp->document.epoch() == savedEpoch)
+                    const bool samePiece = job.ok && sp->document.epoch() == savedEpoch;
+                    bool savedCurrent = samePiece;
+#if GUERRERO_INTEGRATION
+                    if (samePiece)
+                        sp->savedPieceGuerreroIdentity = scoreIdentity;
+                    savedCurrent = samePiece && sp->guerreroDocument.identity() == scoreIdentity;
+#endif
+                    if (savedCurrent)
                         sp->markPieceSaved();
-                    if (onDone) onDone (job.ok);
+                    if (onDone) onDone (savedCurrent);
                 });
         });
 }
@@ -372,7 +532,12 @@ bool MainComponent::savePieceToURL (const juce::URL& url, juce::int64 maxBytes)
     // window's own save path runs this on a worker thread; this one is the
     // synchronous form the selftest drives.
     const auto model = capturePieceModel();
+#if GUERRERO_INTEGRATION
+    const auto* score = guerreroDocument.hasDocument() ? &guerreroDocument.composition() : nullptr;
+    const auto written = writePieceWithGuerrero (url, model, maxBytes, score, guerreroDocument.identity());
+#else
     const auto written = upic::writeDocument (url, model, maxBytes);
+#endif
     if (! written.ok)
     {
         flash (written.error);
@@ -380,6 +545,9 @@ bool MainComponent::savePieceToURL (const juce::URL& url, juce::int64 maxBytes)
     }
 
     flash ("Saved " + upic::pickedFileName (url));
+#if GUERRERO_INTEGRATION
+    savedPieceGuerreroIdentity = guerreroDocument.identity();
+#endif
     // v1.33.4 (L15): the piece is on the disk now, so there is nothing to
     // ask about when the app closes.
     markPieceSaved();
@@ -465,6 +633,9 @@ bool MainComponent::loadFromURL (const juce::URL& url, bool reportToUser)
             report ("This file is not a UPIC piece - the current piece was kept");
             return false;
         }
+#if GUERRERO_INTEGRATION
+        restorePieceGuerrero (url, read.document);
+#endif
     }
     catch (const std::exception& e)
     {
@@ -478,6 +649,68 @@ bool MainComponent::loadFromURL (const juce::URL& url, bool reportToUser)
     }
     return true;
 }
+
+#if GUERRERO_INTEGRATION
+void MainComponent::restorePieceGuerrero (const juce::URL& url, const juce::var& piece)
+{
+    upic::GuerreroDocument loaded;
+    juce::String message;
+    bool ok = false;
+    if (piece.hasProperty ("guerreroComposition"))
+    {
+        ok = readPieceGuerrero (url, piece.getProperty ("guerreroComposition", {}), loaded, message);
+    }
+    else
+    {
+        std::set<std::uint64_t> legacyIdentities;
+        for (const auto& page : pages)
+            for (const auto& arc : page.arcs)
+                if (arc.documentBinding.bound
+                    && arc.documentBinding.projection != (int) upic::GuerreroProjectionKind::adopted)
+                    legacyIdentities.insert (arc.documentBinding.documentIdentity);
+
+        if (! legacyIdentities.empty())
+        {
+            message = "This piece has Guerrero projections but no matching composition";
+            if (legacyIdentities.size() == 1)
+            {
+                const auto expected = *legacyIdentities.begin();
+                const auto autosave = guerreroAutosaveFile();
+                juce::String error;
+                if (guerreroDocument.hasDocument() && guerreroDocument.identity() == expected)
+                {
+                    loaded.setComposition (guerreroDocument.composition());
+                    ok = true;
+                }
+                else if (guerreroAutosaveEnabled() && autosave.existsAsFile()
+                         && loaded.loadFromURL (juce::URL (autosave), error)
+                         && loaded.identity() == expected)
+                {
+                    ok = true;
+                }
+                if (ok)
+                    message = "Recovered a matching Guerrero composition. Save the piece to attach it.";
+            }
+        }
+    }
+
+    if (ok)
+        guerreroDocument = std::move (loaded);
+    else
+        guerreroDocument.clear();
+
+    // A verified legacy recovery can be attached by the normal Save command.
+    savedPieceGuerreroIdentity = piece.hasProperty ("guerreroComposition")
+        ? guerreroDocument.identity() : 0;
+    guerreroAutosaveTimeMs = 0;
+    guerreroAutosaveError.clear();
+    publishGuerreroSchedule();
+    refreshGuerreroWorkbench();
+    refreshLabWorkspaceFromDocument (true);
+    if (message.isNotEmpty())
+        flash (message);
+}
+#endif
 
 //==============================================================================
 // M4: the Scala tuning import.

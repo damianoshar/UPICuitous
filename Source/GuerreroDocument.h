@@ -7,12 +7,8 @@
 // The Guerrero `Composition` is the authoritative musical document: envelopes,
 // seeds, threads, exact events, masses, formal sections and provenance. This
 // wrapper owns that document on the message thread and loads/saves it through
-// the engine's V7 JSON codec.
-//
-// It is deliberately NOT embedded in `.upic.json` yet: the proposals keep the
-// canonical document independent of the host projection, and a failed load
-// must leave the previous document untouched. Projection of the loaded
-// composition into arcs/events is the next P0 step, not this one.
+// the engine's composition JSON codec. Native piece files reference a sibling
+// composition file. Document-provider saves carry the score in the piece.
 //
 // The class is only compiled when the Guerrero engine is integrated. A build
 // without the engine has no canonical document and no menu entries for it.

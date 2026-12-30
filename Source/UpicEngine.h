@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "LivePitch.h"
+#include "PhaseModulation.h"
 #include <map>
 #include <algorithm>
 #include <atomic>
@@ -158,6 +159,8 @@ public:
     void setLivePitchMode(int mode);
 
     int getLivePitchMode() const;
+    int getLiveGrainMs() const noexcept { return liveGrainMs.load (std::memory_order_relaxed); }
+    upic::LiveInputView liveInputView (bool reverse) const noexcept;
 
     // Sample pitch algorithm for mode-1 voices (safe from the message
     // thread): 0 = varispeed (default - the slot plays back faster/slower
@@ -199,7 +202,8 @@ public:
                 const upic::PageLutSet* luts = nullptr,
                 const std::vector<upic::Envelope>* ampTables = nullptr,
                 const std::vector<upic::ArcRenderOverride>* overrides = nullptr,
-                const std::vector<upic::ChannelMix>* mix = nullptr);
+                const std::vector<upic::ChannelMix>* mix = nullptr,
+                float* const* routedOutputs = nullptr, int routedChannelCount = 0);
 
     // v1.33.4 (H8): the offline render, in blocks.
     //
@@ -353,9 +357,8 @@ private:
     static constexpr int kPrebuiltVoices = 64;
 
     struct PhaseSlot { int id = -1; double phase = 0.0; };
-    struct PmVoice { double carPhase = 0.0, modPhase = 0.0, prevModOut = 0.0; double ph[4] = {}; double prev[4] = {}; int ops = 2; bool prepared = false; void prepare(double){} };
     struct SampleSlot { int id = -1; upic::SampleVoice voice; };
-    struct PmSlot { int id = -1; PmVoice voice; };
+    struct PmSlot { int id = -1; upic::phase_modulation::VoiceState voice; };
     struct LiveSlot { int id = -1; upic::LiveShifter shifter; };
 
     std::vector<PhaseSlot> phases;

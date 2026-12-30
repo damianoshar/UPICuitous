@@ -39,8 +39,10 @@ public:
 
     // Headless checks drive the same controls the UI uses.
     bool setOperationForTest (int kindIndex);
+    juce::StringArray enabledOperationFieldsForTest() const;
     bool setAmountForTest (double value, bool flush = true);
     bool setCentreForTest (double value, bool flush = true);
+    bool setEndCentreForTest (double value, bool flush = true);
     bool setMaterialForTest (double value, bool flush = true);
     bool setVoicesForTest (const juce::StringArray& items, bool flush = true);
     bool setMaterialsForTest (const juce::StringArray& items, bool flush = true);
@@ -57,6 +59,10 @@ public:
     void flushPreviewForTest() { previewScheduler.flush(); }
     bool isPreviewPendingForTest() const { return previewScheduler.isPending(); }
     void applyForTest() { apply(); }
+    bool replayForTest (std::uint32_t recordId, const juce::File& originalScore)
+    {
+        return replay (recordId, originalScore);
+    }
     void cancelPreviewForTest() { cancelPreview(); }
     void pressUndoForTest() { undo(); }
     juce::String statusTextForTest() const { return status.getText(); }
@@ -77,6 +83,9 @@ private:
     bool readSelection (guerrero::EventSelection& selection,
                         juce::String& error);
     void apply();
+    void chooseSavedModulation();
+    void chooseOriginalScore (std::uint32_t recordId);
+    bool replay (std::uint32_t recordId, const juce::File& originalScore);
     void cancelPreview();
     void undo();
 
@@ -86,6 +95,8 @@ private:
                                                     1.0, 2, "q.t."};
     compositionlab::ui::LabNumberField centreField {"Invert centre", 0.0, 240.0,
                                                     1.0, 0, "q.t."};
+    compositionlab::ui::LabNumberField endCentreField {"Axis end pitch", 0.0, 127.0,
+                                                       1.0, 0, "q.t."};
     compositionlab::ui::LabNumberField materialField {"Material", 0.0, 1000000.0,
                                                       1.0, 0};
 
@@ -110,6 +121,7 @@ private:
                                                 1.0, 2, "beats"};
 
     juce::TextButton applyButton {"Apply to document"};
+    juce::TextButton replayButton {"Replay saved modulation"};
     juce::TextButton cancelButton {"Cancel"};
     juce::TextButton undoButton {"Undo"};
     juce::Label status;
@@ -117,6 +129,9 @@ private:
     guerrero::Composition* composition = nullptr;
     guerrero::ModulationResult previewResult;
     bool previewActive = false;
+    bool showingReplay = false;
+    std::uint64_t documentContext = 0;
+    std::unique_ptr<juce::FileChooser> replayFileChooser;
     compositionlab::ui::LabPreviewScheduler previewScheduler;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ModulationPanel)

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace upic
 {
@@ -305,7 +306,8 @@ GuerreroProjectionResult projectCompositionForm (
 GuerreroProjectionResult projectCompositionEvents (
     const guerrero::Composition& composition,
     double pageSeconds,
-    std::optional<double> fallbackBpm)
+    std::optional<double> fallbackBpm,
+    std::size_t maxArcs)
 {
     GuerreroProjectionResult result;
 
@@ -320,31 +322,64 @@ GuerreroProjectionResult projectCompositionEvents (
         return result;
     }
 
+    // Score events only store a fixed dynamic level. A linked curve can
+    // retain a changing amplitude profile that the event arc does not carry.
+    std::unordered_set<guerrero::CurveId> changingAmplitude;
+    auto collectContours = [&changingAmplitude] (const auto& curves)
+    {
+        for (const auto& curve : curves)
+            if (curve.knots.size() >= 2
+                && std::any_of (curve.knots.begin() + 1, curve.knots.end(), [&curve] (const auto& knot)
+                {
+                    return std::abs (knot.amplitude - curve.knots.front().amplitude) > 1e-9;
+                }))
+                changingAmplitude.insert (curve.id);
+    };
+    collectContours (composition.envelopes);
+    collectContours (composition.seeds);
+    collectContours (composition.threads);
+
     double furthest = 0.0;
     std::string conversionError;
 
-    auto projectEvent = [&] (const guerrero::MusicalEvent& event)
+    auto projectEvent = [&] (const guerrero::MusicalEvent& event, bool secondLayer)
     {
+        auto report = [&] (const char* kind, std::string detail)
+        {
+            result.lossItems.push_back ({ event.id, secondLayer, kind, std::move (detail) });
+        };
+
         if (event.isGraceNote())
+        {
+            report ("grace", "Grace note omitted");
             return;
+        }
         if (! event.pitch.has_value())
         {
             ++result.rests;
+            report ("rest", "Rest omitted");
             return;
         }
+
+        const auto toneCount = 1 + event.chord.size();
+        auto skip = [&] (const char* kind, const std::string& reason)
+        {
+            result.skipped += toneCount;
+            report (kind, std::to_string (toneCount) + " tone(s) omitted: " + reason);
+        };
 
         if (! event.startTime.isValid()
             || ! event.duration.isValid()
             || ! (event.duration > guerrero::RationalBeatTime (0, 1)))
         {
-            ++result.skipped;
+            skip ("time", "Invalid start or duration");
             return;
         }
 
         const auto end = event.startTime + event.duration;
         if (! end.isValid() || ! (end > event.startTime))
         {
-            ++result.skipped;
+            skip ("time", "Unrepresentable end time");
             return;
         }
 
@@ -355,41 +390,78 @@ GuerreroProjectionResult projectCompositionEvents (
             || ! beatsToSeconds (end.toDouble(), composition,
                                  fallbackBpm, endSeconds, conversionError))
         {
-            ++result.skipped;
+            skip ("time", conversionError);
             return;
         }
 
-        const double frequency = event.pitch->toHz (440.0);
         furthest = std::max (furthest, endSeconds);
-
-        if (startSeconds < 0.0 || endSeconds > pageSeconds
-            || endSeconds <= startSeconds
-            || ! std::isfinite (frequency)
-            || frequency < kMinFreq || frequency > kMaxFreq)
+        if (startSeconds < 0.0 || endSeconds > pageSeconds || endSeconds <= startSeconds)
         {
-            ++result.skipped;
+            skip ("time", "Outside the page time range");
             return;
         }
+
+        auto pitchFits = [] (const guerrero::QuarterTonePitch& pitch)
+        {
+            const double frequency = pitch.toHz (440.0);
+            return std::isfinite (frequency) && frequency >= kMinFreq && frequency <= kMaxFreq;
+        };
+        if (! pitchFits (*event.pitch)
+            || ! std::all_of (event.chord.begin(), event.chord.end(), pitchFits))
+        {
+            skip ("frequency", "A pitch is outside the UPIC frequency range");
+            return;
+        }
+
+        if (toneCount > maxArcs - result.arcs.size())
+        {
+            result.capacitySkipped += toneCount;
+            skip ("capacity", "Page arc limit");
+            return;
+        }
+
+        if (event.articulation != 0)
+            report ("articulation", "Articulation omitted");
+        if (event.flags != 0)
+            report ("flags", "Event flags omitted");
+        if (event.notationFlags != 0)
+            report ("notation", "Written notation flags omitted");
+        if (event.sourceCurveId != guerrero::kInvalidId
+            && changingAmplitude.count (event.sourceCurveId) != 0)
+            report ("contour", "Linked source curve amplitude contour omitted");
 
         const float pressure = (float) std::clamp (event.dynamics, 0.0, 1.0);
-        GuerreroImportArc arc;
-        arc.points.push_back ({ startSeconds, frequency, pressure });
-        arc.points.push_back ({ endSeconds, frequency, pressure });
-        arc.intensity = pressure;
-        result.arcs.push_back (std::move (arc));
-        ++result.projectedNotes;
+        auto projectTone = [&] (const guerrero::QuarterTonePitch& pitch)
+        {
+            const double frequency = pitch.toHz (440.0);
+            GuerreroImportArc arc;
+            arc.points.push_back ({ startSeconds, frequency, pressure });
+            arc.points.push_back ({ endSeconds, frequency, pressure });
+            arc.intensity = pressure;
+            arc.documentBinding.sourceEventId = event.id;
+            arc.documentBinding.sourceIsSecondLayer = secondLayer;
+            result.arcs.push_back (std::move (arc));
+        };
+
+        projectTone (*event.pitch);
+        for (const auto& pitch : event.chord)
+            projectTone (pitch);
+        result.projectedNotes += toneCount;
     };
 
     // M42: the lab's second layer is part of the document, so it is projected
     // alongside the main events (same page, same identities/undo transaction).
     for (const auto& event : composition.events)
-        projectEvent (event);
+        projectEvent (event, false);
     for (const auto& event : composition.secondLayer)
-        projectEvent (event);
+        projectEvent (event, true);
 
     if (result.arcs.empty())
     {
-        if (! conversionError.empty())
+        if (result.capacitySkipped > 0)
+            result.error = std::to_string (result.capacitySkipped)
+                         + " tone(s) did not fit under the page arc limit";
+        else if (! conversionError.empty())
             result.error = conversionError;
         else if (result.rests > 0)
             result.error = "the composition has no pitched events to project";

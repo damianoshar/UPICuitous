@@ -690,8 +690,8 @@ void upic::runCommandChecks (SelfTest& t)
             a.pitchMode = 2; a.reversed = true; a.waveUse = 1;
             a.modRate = 5.0; a.modDepth = 0.3;
             a.pmRatio = 2.0; a.pmIndex = 0.5; a.pmIndexEnv = 1; a.pmFeedback = 0.25;
-            a.pmOps = 3; a.pmR2 = 1.5; a.pmR3 = 2.5; a.pmR4 = 3.5;
-            a.pmI2 = 0.2; a.pmI3 = 0.3; a.pmI4 = 0.4;
+            a.pmOps = 3; a.pmR2 = 1.5; a.pmR3 = 2.5;
+            a.pmI2 = 0.2; a.pmI3 = 0.3;
             a.stepDivisions = 8; a.interp = 1; a.amplitudeTableId = 2;
             a.modulatorArcId = 7; a.modTarget = 2; a.modArcDepth = 0.6; a.modAlign = 1;
             a.channelId = 1; a.space = 2;
@@ -792,6 +792,17 @@ void upic::runCommandChecks (SelfTest& t)
 
             m.workspacePages = { 0, 1 };
             m.workspaceSplit = 0.4;
+
+            // The Lab assigns a material per voice; the piece carries it, so an
+            // undo step has to be able to tell that one moved. Every field is
+            // set to a value the default differs from, so a row that flips one
+            // cannot pass by accident.
+            upic::GuerreroHostMaterial vm;
+            vm.waveformId = 2; vm.envelopeId = 3; vm.mode = 3; vm.sampleId = 4;
+            vm.refFreq = 233.0; vm.pmRatio = 2.5; vm.pmIndex = 1.25;
+            vm.pmR2 = 1.75; vm.pmR3 = 2.75; vm.pmI2 = 0.25; vm.pmI3 = 0.75;
+            vm.pmFeedback = 0.35; vm.pmOps = 4; vm.pmIndexEnvId = 5;
+            m.guerreroVoiceMaterials[7] = vm;
             return m;
         };
 
@@ -846,6 +857,34 @@ void upic::runCommandChecks (SelfTest& t)
         sees ("the live pitch mode",       [] (upic::PieceModel& m) { m.livePitchMode = 3; });
         sees ("the workspace's pages",     [] (upic::PieceModel& m) { m.workspacePages = { 1 }; });
         sees ("the workspace's split",     [] (upic::PieceModel& m) { m.workspaceSplit = 0.7; });
+
+        // --- a voice's material ----------------------------------------------------
+        // The Lab's per-voice material assignment. It arrived with the merge from
+        // origin/main and sat OUTSIDE the piece comparison: the dispatcher compares
+        // the captures when a command closes, found them equal, and demoted the step,
+        // so undoing a cleared assignment restored something else entirely. These
+        // rows are what keeps every field of it inside the undo story.
+        sees ("a voice material assignment",  [] (upic::PieceModel& m) { m.guerreroVoiceMaterials.clear(); });
+        sees ("which voice a material is on", [] (upic::PieceModel& m)
+              {
+                  auto entry = m.guerreroVoiceMaterials.extract (7);
+                  entry.key() = 8;
+                  m.guerreroVoiceMaterials.insert (std::move (entry));
+              });
+        sees ("a voice material's waveform",  [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].waveformId = 9; });
+        sees ("a voice material's envelope",  [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].envelopeId = 9; });
+        sees ("a voice material's mode",      [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].mode = 1; });
+        sees ("a voice material's sample",    [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].sampleId = 7; });
+        sees ("a voice material's reference frequency", [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].refFreq = 640.0; });
+        sees ("a voice material's first ratio",  [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmRatio = 4.0; });
+        sees ("a voice material's first index",  [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmIndex = 3.5; });
+        sees ("a voice material's second ratio", [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmR2 = 4.5; });
+        sees ("a voice material's third ratio",  [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmR3 = 5.5; });
+        sees ("a voice material's second index", [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmI2 = 0.6; });
+        sees ("a voice material's third index",  [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmI3 = 0.8; });
+        sees ("a voice material's feedback",     [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmFeedback = 0.5; });
+        sees ("a voice material's operator count", [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmOps = 2; });
+        sees ("a voice material's index envelope", [] (upic::PieceModel& m) { m.guerreroVoiceMaterials[7].pmIndexEnvId = 9; });
 
         // --- the waveform --------------------------------------------------------
         sees ("a waveform's id",           [] (upic::PieceModel& m) { m.waveforms[0].id = 9; });
@@ -1014,10 +1053,8 @@ void upic::runCommandChecks (SelfTest& t)
         sees ("an arc's operator count",   [] (upic::PieceModel& m) { m.pages[0].arcs[0].pmOps = 4; });
         sees ("an arc's second ratio",     [] (upic::PieceModel& m) { m.pages[0].arcs[0].pmR2 = 4.0; });
         sees ("an arc's third ratio",      [] (upic::PieceModel& m) { m.pages[0].arcs[0].pmR3 = 1.0; });
-        sees ("an arc's fourth ratio",     [] (upic::PieceModel& m) { m.pages[0].arcs[0].pmR4 = 1.0; });
         sees ("an arc's second index",     [] (upic::PieceModel& m) { m.pages[0].arcs[0].pmI2 = 0.9; });
         sees ("an arc's third index",      [] (upic::PieceModel& m) { m.pages[0].arcs[0].pmI3 = 0.1; });
-        sees ("an arc's fourth index",     [] (upic::PieceModel& m) { m.pages[0].arcs[0].pmI4 = 0.6; });
         sees ("an arc's step divisions",   [] (upic::PieceModel& m) { m.pages[0].arcs[0].stepDivisions = 16; });
         sees ("an arc's interpolation",    [] (upic::PieceModel& m) { m.pages[0].arcs[0].interp = 2; });
         sees ("an arc's amplitude table",  [] (upic::PieceModel& m) { m.pages[0].arcs[0].amplitudeTableId = 3; });
