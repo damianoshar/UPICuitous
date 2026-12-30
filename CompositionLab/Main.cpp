@@ -13258,6 +13258,27 @@ private:
         const auto selectionHash = panel.previewHashForTest();
         juce::TemporaryFile ifsRecipe (".json");
         scoreOk = scoreOk && panel.saveGeneratorSettingsForTest (ifsRecipe.getFile())
+            && panel.setParameterList ("ifsMaps", {"1,0,1,0,1,5,0,0.01,0,0,0,0"});
+        const auto* spatial = panel.previewEvents();
+        bool spatialOk = scoreOk && spatial && spatial->size() == 3
+            && spatial->front().startTime == RationalBeatTime (2, 5)
+            && spatial->front().pitch == QuarterTonePitch {62} && spatial->front().chord.empty()
+            && std::abs (spatial->front().dynamics - 0.60) < 1e-10
+            && spatial->at (1).pitch == QuarterTonePitch {66}
+            && std::abs (spatial->at (1).dynamics - 0.64) < 1e-10
+            && spatial->back().isGraceNote() && spatial->back().pitch == QuarterTonePitch {70};
+        const auto spatialHash = panel.previewHashForTest();
+        juce::TemporaryFile spatialRecipe (".json");
+        spatialOk = spatialOk && panel.saveGeneratorSettingsForTest (spatialRecipe.getFile())
+            && panel.setParameterNumber ("ifsScoreDepth", 2)
+            && panel.previewEvents() && panel.previewEvents()->size() == 3
+            && panel.previewEvents()->front().startTime == RationalBeatTime (1, 1)
+            && panel.previewEvents()->front().pitch == QuarterTonePitch {65}
+            && panel.loadGeneratorSettingsForTest (spatialRecipe.getFile())
+            && panel.previewHashForTest() == spatialHash;
+        if (! spatialOk)
+            std::cout << "FAIL 3D IFS score timing, pitch, dynamics or replay " << panel.statusTextForTest() << '\n';
+        scoreOk = spatialOk && panel.loadGeneratorSettingsForTest (ifsRecipe.getFile())
             && panel.setParameterNumber ("ifsScoreDepth", 2)
             && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 11
             && panel.setParameterNumber ("ifsScoreDepth", 8)

@@ -5034,7 +5034,9 @@ void GeneratorLabPanel::rebuildForGenerator()
             }
             if (spec.key == "ifsMaps")
             {
+                row.list->setInputRestrictions (512, "");
                 row.browse = std::make_unique<juce::TextButton> ("Draw map...");
+                row.browse->setTooltip ("Draw a 2D score map. Enter 3D maps as nine matrix values followed by X,Y,Z offsets.");
                 row.browse->onClick = [this] { showIfsMapEditor(); };
                 content.addAndMakeVisible (*row.browse);
             }
@@ -5932,6 +5934,8 @@ void GeneratorLabPanel::showIfsMapEditor()
             if (juce::isPositiveAndBelow (replace, maps.size()))
             {
                 const auto fields = splitListItems (maps[replace], ',');
+                if (fields.size() == 12 || fields.size() == 13)
+                    return "Draw map edits only 2D maps. Append a map or choose a 2D row.";
                 if (fields.size() == 7)
                     row << "," << fields[6];
                 maps.set (replace, row);
