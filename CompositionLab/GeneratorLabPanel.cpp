@@ -2677,22 +2677,16 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
+        for (size_t i = 0; i < bands.size(); ++i)
+        {
+            const auto row = bands[i].getBounds();
+            g.setColour (juce::Colour (bandColours[i]));
+            g.fillRect (row.getX() + 24, row.getBottom() - 3, 18, 3);
+        }
         g.setColour (juce::Colour (0xff171b24));
         g.fillRect (plot);
         const bool pitchView = chartView.getSelectedId() == 2;
         const auto mapping = pitchMapping();
-        const auto axisX = [this, pitchView] (double value)
-        {
-            const auto unit = pitchView ? value / 127.0 : std::log (value / 100.0) / std::log (20.0);
-            return plot.getX() + plot.getWidth() * static_cast<float> (unit);
-        };
-        const auto lineX = [&] (const Line& line) -> std::optional<float>
-        {
-            if (! pitchView)
-                return axisX (line.wavelengthNm);
-            const auto pitch = mapping.map (line);
-            return pitch ? std::optional<float> (axisX (pitch->value)) : std::nullopt;
-        };
         g.setFont (12.0f);
         const auto ticks = pitchView ? std::array<int, 5> {0, 32, 64, 96, 127}
                                      : std::array<int, 5> {100, 200, 400, 800, 2000};
@@ -2709,7 +2703,7 @@ public:
         {
             if (! visible (line))
                 continue;
-            const auto x = lineX (line);
+            const auto x = lineX (line, mapping);
             if (! x)
                 continue;
             const auto strength = fraction (line);
@@ -2718,11 +2712,7 @@ public:
             if (known && chartColour.getSelectedId() == 1)
                 ink = juce::Colour (0xff418ee0).interpolatedWith (juce::Colour (0xffff8c43), strength);
             else if (known && chartColour.getSelectedId() == 2)
-            {
-                constexpr std::array<juce::uint32, bandNames.size()> palette {
-                    0xffeeeeee, 0xffe6d653, 0xff57d37a, 0xff5eb5ff, 0xff777eff, 0xffe66fd9, 0xffff6666};
-                ink = juce::Colour (palette[bandFor (line)]);
-            }
+                ink = juce::Colour (bandColours[bandFor (line)]);
             g.setColour (ink);
             const auto height = known ? juce::jmax (3.0f, strength * (plot.getHeight() - 3.0f)) : 8.0f;
             g.fillRect (*x - 1.0f, plot.getBottom() - height, 2.0f, height);
@@ -2731,13 +2721,67 @@ public:
         for (const auto* box : {&intervalFirst, &intervalSecond})
             if (const auto id = box->getSelectedId(); id > 0)
             {
-                if (const auto x = lineX (lines[(size_t) id - 1]))
+                if (const auto x = lineX (lines[(size_t) id - 1], mapping))
                     g.fillRect (*x - 3.0f, plot.getY(), 6.0f, 3.0f);
             }
     }
 
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        if (! event.mods.isLeftButtonDown() || ! plot.contains (event.position))
+            return;
+        const auto mapping = pitchMapping();
+        int picked = 0;
+        float distance = 7.0f;
+        for (size_t i = 0; i < lines.size(); ++i)
+        {
+            const auto& line = lines[i];
+            if (! visible (line))
+                continue;
+            if (const auto x = lineX (line, mapping))
+            {
+                const auto offset = std::abs (event.position.x - *x);
+                if (offset < distance)
+                {
+                    distance = offset;
+                    picked = (int) i + 1;
+                }
+            }
+        }
+        if (picked == 0)
+            return;
+        const auto first = intervalFirst.getSelectedId();
+        const auto second = intervalSecond.getSelectedId();
+        if (first != 0 && second != 0)
+        {
+            intervalFirst.setSelectedId (picked, juce::dontSendNotification);
+            intervalSecond.setSelectedId (0, juce::dontSendNotification);
+        }
+        else if (first == 0 && picked != second)
+            intervalFirst.setSelectedId (picked, juce::dontSendNotification);
+        else if (second == 0 && picked != first)
+            intervalSecond.setSelectedId (picked, juce::dontSendNotification);
+        updateInterval();
+    }
+
 private:
     static constexpr std::array<const char*, 7> bandNames {"ppp", "pp", "p", "mf", "f", "ff", "fff"};
+    static constexpr std::array<juce::uint32, bandNames.size()> bandColours {
+        0xffeeeeee, 0xffe6d653, 0xff57d37a, 0xff5eb5ff, 0xff777eff, 0xffe66fd9, 0xffff6666};
+
+    float axisX (double value) const
+    {
+        const auto unit = chartView.getSelectedId() == 2 ? value / 127.0 : std::log (value / 100.0) / std::log (20.0);
+        return plot.getX() + plot.getWidth() * static_cast<float> (unit);
+    }
+
+    std::optional<float> lineX (const Line& line, const PitchMapping& mapping) const
+    {
+        if (chartView.getSelectedId() != 2)
+            return axisX (line.wavelengthNm);
+        const auto pitch = mapping.map (line);
+        return pitch ? std::optional<float> (axisX (pitch->value)) : std::nullopt;
+    }
 
     float fraction (const Line& line) const
     {

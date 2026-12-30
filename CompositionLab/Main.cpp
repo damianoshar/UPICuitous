@@ -1489,12 +1489,29 @@ public:
                     };
                     const bool viewsOk = different (wavelength, mapped) && different (mapped, bandsImage)
                         && table->getText() == full && panel->previewHashForTest() == hydrogen;
-                    firstLine->setSelectedId (1, juce::sendNotificationSync);
-                    secondLine->setSelectedId (4, juce::sendNotificationSync);
+                    const auto swatches = display.createComponentSnapshot (display.getLocalBounds());
+                    const bool swatchesOk = swatches.getPixelAt (softest->getX() + 25, softest->getBottom() - 2)
+                            == juce::Colour (0xffeeeeee)
+                        && swatches.getPixelAt (loudest->getX() + 25, loudest->getBottom() - 2) == juce::Colour (0xffff6666);
+                    spectrumView->setSelectedId (1, juce::sendNotificationSync);
+                    const auto clickWavelength = [&] (double wavelengthNm)
+                    {
+                        const auto x = chartArea.getX() + (float) (chartArea.getWidth() * std::log (wavelengthNm / 100.0) / std::log (20.0));
+                        const juce::Point<float> point {x, (float) chartArea.getCentreY()};
+                        const auto now = juce::Time::getCurrentTime();
+                        const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                        display.mouseDown ({mouse, point, juce::ModifierKeys::leftButtonModifier,
+                            1, 0, 0, 0, 0, &display, &display, now, point, now, 1, false});
+                    };
+                    clickWavelength (410.2);
+                    clickWavelength (656.3);
+                    const bool pickedInterval = firstLine->getSelectedId() == 1 && secondLine->getSelectedId() == 4;
                     const auto measured = interval->getText();
+                    spectrumView->setSelectedId (2, juce::sendNotificationSync);
                     filter->setValue (100, juce::sendNotificationSync);
                     const auto strongest = table->getText();
-                    chartOk = viewsOk && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
+                    chartOk = viewsOk && swatchesOk && pickedInterval
+                              && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
                               && measured.contains ("1.59995:1") && measured.contains ("813.63 cents")
                               && secondLine->getSelectedId() == 4 && firstLine->getSelectedId() == 0
                               && interval->getText().contains ("Select two lines")
