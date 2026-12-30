@@ -4156,6 +4156,23 @@ GeneratorLabPanel::GeneratorLabPanel()
     grammarModelsButton.onClick = [this] { showGrammarModels(); };
     grammarModelsButton.setTooltip ("Add, load or remove grammar models for this Lab session");
     addChildComponent (grammarModelsButton);
+    previousGrammarModelButton.setTitle ("Previous grammar model");
+    previousGrammarModelButton.setTooltip ("Load previous grammar model");
+    previousGrammarModelButton.onClick = [this]
+    {
+        if (previousGrammarModelButton.isEnabled())
+            loadGrammarModel (grammarModelIndex.value_or (grammarModels.size()) - 1);
+    };
+    nextGrammarModelButton.setTitle ("Next grammar model");
+    nextGrammarModelButton.setTooltip ("Load next grammar model");
+    nextGrammarModelButton.onClick = [this]
+    {
+        if (nextGrammarModelButton.isEnabled())
+            loadGrammarModel (grammarModelIndex ? *grammarModelIndex + 1 : 0);
+    };
+    addChildComponent (previousGrammarModelButton);
+    addChildComponent (nextGrammarModelButton);
+    updateGrammarModelNavigation();
     lSystemWorkButton.onClick = [this] { showLSystemWork(); };
     addChildComponent (lSystemWorkButton);
     lSystemCopyButton.onClick = [this] { copyScorePreviewForPaste ("L-system"); };
@@ -4649,6 +4666,8 @@ void GeneratorLabPanel::rebuildForGenerator()
     reserveRulesButton.setVisible (lSystem);
     restoreRulesButton.setVisible (lSystem);
     grammarModelsButton.setVisible (lSystem);
+    previousGrammarModelButton.setVisible (lSystem);
+    nextGrammarModelButton.setVisible (lSystem);
     lSystemWorkButton.setVisible (lSystem);
     lSystemCopyButton.setVisible (lSystem);
     captureGraftButton.setVisible (lSystem);
@@ -5327,8 +5346,11 @@ void GeneratorLabPanel::resized()
         restoreRulesButton.setBounds (growthRow.removeFromLeft (128));
         auto modelRow = area.removeFromTop (28).reduced (0, 1);
         const auto sideWidth = juce::jmin (112, modelRow.getWidth() / 3);
-        grammarModelsButton.setBounds (modelRow.removeFromLeft (sideWidth).reduced (2, 0));
-        saveGrammarButton.setBounds (modelRow.removeFromLeft (juce::jmin (154, modelRow.getWidth())).reduced (2, 0));
+        const auto labelWidth = juce::jmax (0, modelRow.getWidth() - 52);
+        grammarModelsButton.setBounds (modelRow.removeFromLeft (juce::jmin (100, labelWidth / 3)).reduced (2, 0));
+        previousGrammarModelButton.setBounds (modelRow.removeFromLeft (26).reduced (2, 0));
+        nextGrammarModelButton.setBounds (modelRow.removeFromLeft (26).reduced (2, 0));
+        saveGrammarButton.setBounds (modelRow.removeFromLeft (juce::jmin (154, 2 * labelWidth / 5)).reduced (2, 0));
         lSystemCopyButton.setBounds (modelRow.removeFromLeft (juce::jmin (114, modelRow.getWidth())).reduced (2, 0));
         auto graftRow = area.removeFromTop (28).reduced (0, 1);
         captureGraftButton.setBounds (graftRow.removeFromLeft (sideWidth).reduced (2, 0));
@@ -5957,6 +5979,8 @@ bool GeneratorLabPanel::addGrammarModel()
                             "localRulesX", "localRulesY", "localRulesZ"})
         model.emplace (key, std::move (params.at (key)));
     grammarModels.push_back (std::move (model));
+    grammarModelIndex = grammarModels.size() - 1;
+    updateGrammarModelNavigation();
     grammarReport.setText ("Added model " + juce::String ((int) grammarModels.size()) + ".",
                            juce::dontSendNotification);
     return true;
@@ -5967,6 +5991,8 @@ bool GeneratorLabPanel::loadGrammarModel (size_t index)
     if (selectedId() != "l-system" || index >= grammarModels.size())
         return false;
     applyRules (grammarModels[index], true);
+    grammarModelIndex = index;
+    updateGrammarModelNavigation();
     grammarReport.setColour (juce::Label::textColourId, juce::Colour (0xff95d4ad));
     grammarReport.setText ("Loaded model " + juce::String ((int) index + 1) + ".",
                            juce::dontSendNotification);
@@ -5978,10 +6004,22 @@ bool GeneratorLabPanel::removeGrammarModel (size_t index)
     if (selectedId() != "l-system" || index >= grammarModels.size())
         return false;
     grammarModels.erase (grammarModels.begin() + (std::ptrdiff_t) index);
+    if (grammarModelIndex == index)
+        grammarModelIndex.reset();
+    else if (grammarModelIndex && index < *grammarModelIndex)
+        --*grammarModelIndex;
+    updateGrammarModelNavigation();
     grammarReport.setColour (juce::Label::textColourId, juce::Colour (0xff95d4ad));
     grammarReport.setText ("Removed model " + juce::String ((int) index + 1) + ".",
                            juce::dontSendNotification);
     return true;
+}
+
+void GeneratorLabPanel::updateGrammarModelNavigation()
+{
+    const auto count = grammarModels.size();
+    previousGrammarModelButton.setEnabled (grammarModelIndex.value_or (count) > 0);
+    nextGrammarModelButton.setEnabled ((grammarModelIndex ? *grammarModelIndex + 1 : 0) < count);
 }
 
 bool GeneratorLabPanel::collectExpandedGrammar (std::string& text)

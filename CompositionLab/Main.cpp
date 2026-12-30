@@ -3090,7 +3090,13 @@ public:
         if (args.contains ("--lsystem-models-check"))
         {
             GeneratorLabPanel panel;
+            panel.setSize (390, 650);
             panel.selectGenerator ("l-system");
+            auto* previous = findLabButton (panel, "<");
+            auto* next = findLabButton (panel, ">");
+            const bool emptyNavigation = previous != nullptr && next != nullptr
+                && ! previous->isEnabled() && ! next->isEnabled()
+                && ! previous->getBounds().isEmpty() && ! next->getBounds().isEmpty();
             const juce::TemporaryFile destination (".txt");
             const auto file = destination.getFile();
             const auto defaultHash = panel.previewHashForTest();
@@ -3127,16 +3133,27 @@ public:
                  && panel.setParameterNumber ("durationBeats", 9)
                  && panel.loadGrammarModelForTest (0)
                  && panel.getParameterNumberForTest ("durationBeats") == 9
+                 && panel.getParameterNumberForTest ("iterations") == 2;
+            const bool navigationOk = ok && emptyNavigation && ! previous->isEnabled() && next->isEnabled();
+            if (navigationOk)
+                next->onClick();
+            const bool reachedLast = navigationOk && previous->isEnabled() && ! next->isEnabled()
+                && panel.getParameterNumberForTest ("iterations") == 1;
+            if (reachedLast)
+                previous->onClick();
+            ok = reachedLast && ! previous->isEnabled() && next->isEnabled()
                  && panel.getParameterNumberForTest ("iterations") == 2
                  && panel.removeGrammarModelForTest (0)
                  && panel.writeExpandedGrammarForTest (file)
                  && file.loadFileAsString() == "?45?+FF"
+                 && previous->isEnabled() && next->isEnabled()
                  && panel.loadGrammarModelForTest (0)
+                 && ! previous->isEnabled() && ! next->isEnabled()
                  && ! panel.loadGrammarModelForTest (1)
                  && panel.writeExpandedGrammarForTest (file)
                  && file.loadFileAsString() == "FF";
             ok = ok && presetsOk;
-            std::cout << (ok ? "L-system models: Campos Example 1, grammar reset, session models and text export"
+            std::cout << (ok ? "L-system models: Campos Example 1, grammar reset, session model navigation and text export"
                              : "FAIL L-system models or expanded text export") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

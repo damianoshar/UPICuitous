@@ -193,6 +193,7 @@ private:
     bool addGrammarModel();
     bool loadGrammarModel (size_t index);
     bool removeGrammarModel (size_t index);
+    void updateGrammarModelNavigation();
     void chooseExpandedGrammarFile();
     bool collectExpandedGrammar (std::string& text);
     bool writeExpandedGrammar (const juce::File& file, const std::string& text);
@@ -249,6 +250,7 @@ private:
     guerrero::generator::GeneratorParams suspendedFractalViewport;
     std::string fractalControlMode;
     std::vector<guerrero::generator::GeneratorParams> grammarModels;
+    std::optional<size_t> grammarModelIndex;
     struct TerritoryEdit
     {
         TerritoryEdits before, after;
@@ -284,6 +286,8 @@ private:
     juce::TextButton reserveRulesButton {"Reserve rules"};
     juce::TextButton restoreRulesButton {"Return to reserved"};
     juce::TextButton grammarModelsButton {"Models..."};
+    juce::TextButton previousGrammarModelButton {"<"};
+    juce::TextButton nextGrammarModelButton {">"};
     juce::TextButton lSystemWorkButton {"Work L-system..."};
     juce::TextButton lSystemCopyButton {"Copy for paste"};
     juce::TextButton captureGraftButton {"From Campos..."};
