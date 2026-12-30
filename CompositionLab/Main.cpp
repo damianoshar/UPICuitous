@@ -11733,17 +11733,40 @@ private:
             && imported.stationImports.front().eventSources.front().second == 1;
         options.joinCoincidentPitches = false;
         const bool legacy = loadStationModel (saveStationModel (model, &options), opened, error, &reopened)
-            && reopened && ! reopened->joinCoincidentPitches
+            && reopened && ! reopened->joinCoincidentPitches && reopened->onsetGridTicks == 1
             && projectBack (opened, *reopened).outputHash == plain.outputHash;
+
+        StationModel offGrid {{
+            {{1.13, 60, 0.4}, 1, 7, {1, 20}, 1},
+            {{1.29, 64, 0.4}, 1, 7, {1, 20}, 2},
+            {{1.60, 67, 0.4}, 1, 7, {1, 20}, 3}
+        }};
+        options.minBeat = 1.12;
+        options.maxBeat = 1.62;
+        options.onsetGridTicks = 240;
+        options.joinCoincidentPitches = true;
+        const auto snapped = projectBack (offGrid, options);
+        const bool snappedToGrid = snapped.success && snapped.events.size() == 2
+            && snapped.events[0].startTime == RationalBeatTime (5, 4)
+            && snapped.events[0].duration == RationalBeatTime (1, 20)
+            && snapped.events[0].chord == std::vector<QuarterTonePitch> {{64}}
+            && snapped.events[1].startTime == RationalBeatTime (3, 2);
+        const bool reloadedGrid = loadStationModel (saveStationModel (offGrid, &options), opened, error, &reopened)
+            && reopened && reopened->onsetGridTicks == 240
+            && projectBack (opened, *reopened).outputHash == snapped.outputHash;
+        options.maxBeat = 1.20;
+        const auto emptyGrid = projectBack (offGrid, options);
+        const bool refusesEmptyGrid = ! emptyGrid.success && emptyGrid.error.find ("no onset grid line") != std::string::npos;
 
         upic::GuerreroDocument document;
         document.setComposition (Composition {});
         auto lab = std::make_unique<CompositionLabComponent>();
         lab->setDocument (&document);
         auto& station = lab->stationPanelForTest();
-        station.loadGeometryPoints ({{1.0001, 60, 0.4}, {1.0003, 64, 0.4}}, "Joined projection fixture");
+        station.loadGeometryPoints ({{1.01, 60, 0.4}, {1.08, 64, 0.4}}, "Joined projection fixture");
         const bool staged = station.setToggleForTest ("compress", false)
             && station.setToggleForTest ("joinCoincidentPitches", true)
+            && station.setNumberForTest ("onsetGridTicks", 240)
             && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 5);
         const auto& score = document.composition();
         const bool pasted = staged && score.events.size() == 1
@@ -11753,14 +11776,17 @@ private:
         const auto saved = saveComposition (score);
         const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
         const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
-            && restored.composition.stationWorkspace->projection.joinCoincidentPitches;
-        const bool ok = compatible && overflow && stationFile && fileImport && legacy && pasted && workspace;
+            && restored.composition.stationWorkspace->projection.joinCoincidentPitches
+            && restored.composition.stationWorkspace->projection.onsetGridTicks == 240;
+        const bool ok = compatible && overflow && stationFile && fileImport && legacy && pasted && workspace
+            && snappedToGrid && reloadedGrid && refusesEmptyGrid;
         if (ok)
             std::cout << "Station chords: tick collisions, distinct attributes, overflow, paste and settings reload\n";
         if (! ok)
             std::cout << "FAIL Station chord projection: grouping=" << compatible << " capacity=" << overflow
                       << " file=" << stationFile << " import=" << fileImport << " legacy=" << legacy << " paste=" << pasted
-                      << " workspace=" << workspace << '\n';
+                      << " workspace=" << workspace << " grid=" << snappedToGrid
+                      << " grid reload=" << reloadedGrid << " empty grid=" << refusesEmptyGrid << '\n';
         return ok;
     }
 

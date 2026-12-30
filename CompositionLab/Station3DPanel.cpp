@@ -303,8 +303,11 @@ Station3DPanel::Station3DPanel()
     pitchMinField.setValue (0.0);
     pitchMaxField.setCaptionWidth (150);
     pitchMaxField.setValue (127.0);
+    onsetGridField.setCaptionWidth (150);
+    onsetGridField.setValue (1.0);
+    onsetGridField.setTooltip ("Snap projected onsets to multiples of this step. 960 ticks = one beat, 240 = a sixteenth note.");
     for (auto* field : { &beatMinField, &beatMaxField, &pitchMinField,
-                         &pitchMaxField })
+                         &pitchMaxField, &onsetGridField })
     {
         field->onValueChanged = [this]
         {
@@ -1064,7 +1067,7 @@ void Station3DPanel::updateInfo()
 bool Station3DPanel::commitProjectionFields (std::string& error)
 {
     compositionlab::ui::LabNumberField* fields[] = {
-        &beatMinField, &beatMaxField, &pitchMinField, &pitchMaxField};
+        &beatMinField, &beatMaxField, &pitchMinField, &pitchMaxField, &onsetGridField};
     for (auto* field : fields)
     {
         if (! field->commit())
@@ -1087,6 +1090,7 @@ Station3DPanel::projectionOptions() const
     options.compressOutOfRange = compressToggle.getToggleState();
     options.scaleDurations = scaleDurationsToggle.getToggleState();
     options.joinCoincidentPitches = joinChordsToggle.getToggleState();
+    options.onsetGridTicks = static_cast<std::uint32_t> (std::llround (onsetGridField.getValue()));
     return options;
 }
 
@@ -1223,6 +1227,7 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     beatMaxField.setValue (p.maxBeat);
     pitchMinField.setValue (p.minPitch);
     pitchMaxField.setValue (p.maxPitch);
+    onsetGridField.setValue (p.onsetGridTicks);
     compressToggle.setToggleState (p.compressOutOfRange, juce::dontSendNotification);
     scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
     joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
@@ -1626,6 +1631,7 @@ bool Station3DPanel::setNumberForTest (const juce::String& key, double value,
     else if (key == "beatMax") field = &beatMaxField;
     else if (key == "pitchMin") field = &pitchMinField;
     else if (key == "pitchMax") field = &pitchMaxField;
+    else if (key == "onsetGridTicks") field = &onsetGridField;
     else if (key == "perspective") field = &perspectiveField;
     else if (key == "fromBeat") field = &fromField;
     else if (key == "toBeat") field = &toField;
@@ -1878,7 +1884,8 @@ void Station3DPanel::resized()
     fieldRow (beatMinField);
     fieldRow (beatMaxField);
     fieldRow (pitchMinField);
-    pitchMaxField.setBounds (area.removeFromTop (24));
+    fieldRow (pitchMaxField);
+    onsetGridField.setBounds (area.removeFromTop (24));
     area.removeFromTop (2);
 
     auto toggles = area.removeFromTop (22);

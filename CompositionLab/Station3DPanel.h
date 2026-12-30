@@ -240,6 +240,8 @@ private:
                                                       1.0, 0, "q.t."};
     compositionlab::ui::LabNumberField pitchMaxField {"Pitch max", 0.0, 240.0,
                                                       1.0, 0, "q.t."};
+    compositionlab::ui::LabNumberField onsetGridField {"Onset grid", 1.0,
+        guerrero::station::kMaxOnsetGridTicks, 1.0, 0, "ticks"};
     juce::ToggleButton compressToggle {"Compress out of range"};
     juce::ToggleButton scaleDurationsToggle {"Scale durations"};
     juce::ToggleButton joinChordsToggle {"Join coincident pitches"};
