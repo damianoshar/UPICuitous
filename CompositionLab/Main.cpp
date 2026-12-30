@@ -4659,6 +4659,30 @@ public:
                 workReadingOk = skip->isEnabled() && restored->previewEvents() != nullptr
                     && restored->previewEvents()->size() == 2;
                 skip->setToggleState (true, juce::sendNotificationSync);
+                auto* transfer = findLabButton (*workReading, "Transfer...");
+                if (transfer != nullptr)
+                    transfer->onClick();
+                auto* routing = dynamic_cast<juce::AlertWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                bool routingOk = false;
+                if (routing != nullptr && routing->getName() == "Matrix transfer settings")
+                {
+                    if (auto* destinations = routing->getTextEditor ("destinations"))
+                    {
+                        const auto unchanged = restored->previewHashForTest();
+                        destinations->setText ("205,205");
+                        routing->getButton ("Apply")->onClick();
+                        routingOk = routing->isCurrentlyModal() && restored->previewHashForTest() == unchanged;
+                        destinations->setText ("205,9");
+                        routing->getTextEditor ("polyphony")->setText ("2,1");
+                        routing->getComboBoxComponent ("pitch")->setSelectedId (2, juce::dontSendNotification);
+                        routing->getButton ("Apply")->onClick();
+                        routingOk = routingOk && ! routing->isCurrentlyModal();
+                    }
+                    if (routing->isCurrentlyModal())
+                        routing->exitModalState (0);
+                }
+                workReadingOk = workReadingOk && routingOk;
                 contract->setValue (0.25, true);
                 depth->setValue (0, true);
                 const auto* before = restored->previewEvents();
@@ -4666,6 +4690,7 @@ public:
                 shift->setValue (2, true);
                 send->onClick();
                 workReadingOk = workReadingOk && pitch.has_value() && transferredMatrix.events.size() == 1
+                    && transferredMatrix.events.front().voiceId == 205
                     && transferredMatrix.events.front().pitch.has_value()
                     && transferredMatrix.events.front().pitch->value == pitch->value + 2
                     && transferredMatrix.events.front().duration == RationalBeatTime (9)
@@ -4674,6 +4699,9 @@ public:
                 {
                     const auto& transferParams = transferredMatrix.generatorPassages.front().recipe.params;
                     workReadingOk = transferParams.at ("matrixSkipEmptyColumns").boolean
+                        && transferParams.at ("matrixPitchSource").text == "palette"
+                        && transferParams.at ("matrixDestinationVoices").text == "205,9"
+                        && transferParams.at ("matrixVoicePolyphony").text == "2,1"
                         && transferParams.at ("fractalContractY").number == 0.25
                         && transferParams.at ("fractalShiftY").integer == 2
                         && transferParams.at ("fractalMicrointervalDepth").number == 0;

@@ -561,6 +561,14 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+struct FractalMatrixRouting
+{
+    bool pitchByPalette = false;
+    int scanVoices = 4;
+    juce::String destinationVoices;
+    juce::String voicePolyphony;
+};
+
 class FractalMatrixView final : public juce::Component
 {
 public:
@@ -593,6 +601,7 @@ public:
         int filamentColours = 8;
         FractalModelSettings model;
         int inversePoints = 1000;
+        FractalMatrixRouting routing;
     };
     static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
     static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
@@ -895,7 +904,7 @@ public:
             const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState(),
                                      contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue(),
                                      filamentMode.getSelectedId(), (int) filamentColours.getValue(), scoreReading.model,
-                                     scoreReading.inversePoints};
+                                     scoreReading.inversePoints, scoreReading.routing};
             if (update (view, std::nullopt, std::nullopt, next))
                 scoreReading = next;
             else
@@ -905,6 +914,8 @@ public:
         skipColumns.onClick = changeReading;
         joinPitches.onClick = changeReading;
         addAndMakeVisible (readingMode);
+        addAndMakeVisible (editRouting);
+        editRouting.onClick = [this] { showRoutingEditor(); };
         addAndMakeVisible (skipColumns);
         addAndMakeVisible (joinPitches);
         filamentMode.onChange = changeReading;
@@ -1084,9 +1095,10 @@ public:
         viewMosaic.setBounds (mosaicRow.removeFromLeft (83).reduced (2, 0));
         deleteMosaic.setBounds (mosaicRow.reduced (2, 0));
         auto readingActions = area.removeFromBottom (28);
-        readingMode.setBounds (readingActions.removeFromLeft (168).reduced (2, 0));
-        skipColumns.setBounds (readingActions.removeFromLeft (156).reduced (2, 0));
-        joinPitches.setBounds (readingActions.reduced (2, 0));
+        readingMode.setBounds (readingActions.removeFromLeft (157).reduced (2, 0));
+        skipColumns.setBounds (readingActions.removeFromLeft (135).reduced (2, 0));
+        joinPitches.setBounds (readingActions.removeFromLeft (132).reduced (2, 0));
+        editRouting.setBounds (readingActions.reduced (2, 0));
         auto areas = area.removeFromBottom (28);
         preserve.setBounds (areas.removeFromLeft (93).reduced (2, 0));
         exclude.setBounds (areas.removeFromLeft (91).reduced (2, 0));
@@ -1397,6 +1409,59 @@ private:
         repaint();
     }
 
+    void showRoutingEditor()
+    {
+        auto* editor = new juce::AlertWindow ("Matrix transfer settings",
+            "Enter destination voice IDs in transfer order. For column readings, enter one pitch limit or one per destination.",
+            juce::MessageBoxIconType::NoIcon, this);
+        const auto& routing = scoreReading.routing;
+        editor->addComboBox ("pitch", {"Image height", "Palette ID"}, "Pitch source");
+        editor->getComboBoxComponent ("pitch")->setSelectedId (routing.pitchByPalette ? 2 : 1);
+        const auto reading = scoreReading.mode;
+        if (reading > 1)
+        {
+            editor->addTextEditor ("scan", juce::String (routing.scanVoices), "Scan voices (1–128)");
+            editor->addTextEditor ("destinations", routing.destinationVoices, "Destination voice IDs");
+        }
+        if (reading == 2 || reading == 3)
+            editor->addTextEditor ("polyphony", routing.voicePolyphony, "Pitches per voice");
+        editor->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        editor->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        const juce::Component::SafePointer<FractalMatrixView> safe (this);
+        const juce::Component::SafePointer<juce::AlertWindow> dialog (editor);
+        editor->getButton ("Apply")->onClick = [safe, dialog, reading]
+        {
+            if (safe == nullptr || dialog == nullptr || safe->scoreReading.mode != reading)
+                return;
+            auto next = safe->scoreReading;
+            next.routing.pitchByPalette = dialog->getComboBoxComponent ("pitch")->getSelectedId() == 2;
+            if (reading > 1)
+            {
+                const auto scan = dialog->getTextEditorContents ("scan").trim().toStdString();
+                const auto* end = scan.data() + scan.size();
+                int count = 0;
+                const auto parsed = std::from_chars (scan.data(), end, count);
+                if (parsed.ec != std::errc {} || parsed.ptr != end || count < 1 || count > 128)
+                {
+                    dialog->setMessage ("Enter a scan voice count from 1 to 128.");
+                    return;
+                }
+                next.routing.scanVoices = count;
+                next.routing.destinationVoices = dialog->getTextEditorContents ("destinations").trim();
+            }
+            if (reading == 2 || reading == 3)
+                next.routing.voicePolyphony = dialog->getTextEditorContents ("polyphony").trim();
+            if (safe->update (safe->view, std::nullopt, std::nullopt, next))
+            {
+                safe->scoreReading = std::move (next);
+                dialog->exitModalState (1);
+            }
+            else
+                dialog->setMessage ("Use distinct positive destination voice IDs and valid pitch limits.");
+        };
+        editor->enterModalState (true, nullptr, true);
+    }
+
     void applyArea (const char* mode)
     {
         auto next = view;
@@ -1558,6 +1623,7 @@ private:
     std::function<void (const guerrero::generator::GeneratedMaterial&)> openInStation;
     ScoreReading scoreReading;
     juce::ComboBox readingMode;
+    juce::TextButton editRouting {"Transfer..."};
     juce::ToggleButton skipColumns {"Skip empty columns"};
     juce::ToggleButton joinPitches {"Join repeated pitches"};
     compositionlab::ui::LabNumberField contractPitch {"Contract Y", 0, 1, 0.01, 2};
@@ -6368,7 +6434,10 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             choiceId ("filamentMode", FractalMatrixView::filamentModes), (int) parameters.at ("filamentColours").integer,
             {parameters.at ("fractalModelShiftX").number, parameters.at ("fractalModelShiftY").number,
              (int) parameters.at ("fractalModelSteps").integer, (int) parameters.at ("fractalDurationBreaks").integer,
-             parameters.at ("fractalModelColourByOrigin").boolean}, (int) parameters.at ("inversePoints").integer};
+             parameters.at ("fractalModelColourByOrigin").boolean}, (int) parameters.at ("inversePoints").integer,
+            {parameters.at ("matrixPitchSource").text == "palette", (int) parameters.at ("matrixScanVoices").integer,
+             juce::String (parameters.at ("matrixDestinationVoices").text),
+             juce::String (parameters.at ("matrixVoicePolyphony").text)}};
     };
     const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
@@ -6435,6 +6504,10 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->setParameterNumber ("fractalMicrointervalDepth", settings.microintervalDepth, false);
                 safe->setParameterChoice ("filamentMode", filaments[(size_t) settings.filamentMode - 1], false);
                 safe->setParameterNumber ("filamentColours", settings.filamentColours, false);
+                safe->setParameterChoice ("matrixPitchSource", settings.routing.pitchByPalette ? "palette" : "height", false);
+                safe->setParameterNumber ("matrixScanVoices", settings.routing.scanVoices, false);
+                safe->setParameterList ("matrixDestinationVoices", splitListItems (settings.routing.destinationVoices, ','), false);
+                safe->setParameterText ("matrixVoicePolyphony", settings.routing.voicePolyphony, false);
                 if (next.mode == "score-model")
                 {
                     safe->setParameterNumber ("fractalModelShiftX", settings.model.shiftX, false);
