@@ -18,17 +18,6 @@ juce::Colour voiceColour (int voice)
     return palette[((voice % 6) + 6) % 6];
 }
 
-juce::Colour materialColour (int material)
-{
-    static const juce::Colour palette[8] = {
-        juce::Colour (0xff7fb0d0), juce::Colour (0xff8fd0a0),
-        juce::Colour (0xffd0b080), juce::Colour (0xffd080b0),
-        juce::Colour (0xffb0d080), juce::Colour (0xffc090d0),
-        juce::Colour (0xffe0d070), juce::Colour (0xff70d0d0)
-    };
-    return palette[((material % 8) + 8) % 8];
-}
-
 juce::Colour dynamicsColour (float depth)
 {
     const float t = juce::jlimit (0.0f, 1.0f, depth);
@@ -389,7 +378,7 @@ void Station3DView::paint (juce::Graphics& g)
                        });
             const auto colour = tracerMode == TracerMode::Voice
                                     ? voiceColour (entry.first)
-                                    : materialColour (entry.first);
+                                    : compositionlab::materialColour (entry.first);
             juce::Path path;
             const auto first = projectedPoint (
                 frame, model->points[(size_t) entry.second.front()].position);
@@ -412,7 +401,7 @@ void Station3DView::paint (juce::Graphics& g)
         const float radius = 2.0f + 3.5f * depth;
         juce::Colour colour;
         if (colourMode == ColourMode::Material)
-            colour = materialColour ((int) point.materialId);
+            colour = compositionlab::materialColour ((int) point.materialId);
         else if (colourMode == ColourMode::Dynamics)
             colour = dynamicsColour (depth);
         else

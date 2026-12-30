@@ -5746,6 +5746,30 @@ public:
             ok = ok && rowPitchOk;
             GeneratorLabPanel rgbPanel;
             rgbPanel.selectGenerator ("fractal-scape");
+            auto* camposRgb = findLabButton (rgbPanel, "Campos RGB");
+            if (camposRgb != nullptr)
+                camposRgb->onClick();
+            const auto swatches = rgbPanel.getParameterListForTest ("matrixRgbPalette");
+            juce::TemporaryFile camposSettings (".json");
+            bool presetOk = swatches.size() == 127 && swatches[0] == "1,254,0,0"
+                && swatches[126] == "127,233,204,131"
+                && rgbPanel.setParameterBoolean ("matrixMaterials", true)
+                && rgbPanel.previewEvents() != nullptr && ! rgbPanel.previewEvents()->empty();
+            std::set<int> used;
+            if (presetOk)
+                for (const auto& event : *rgbPanel.previewEvents())
+                    used.insert ((int) event.materialId);
+            const auto presetHash = rgbPanel.previewHashForTest();
+            presetOk = presetOk && used.size() > 6 && *used.begin() >= 1 && *used.rbegin() <= 127
+                && rgbPanel.saveGeneratorSettingsForTest (camposSettings.getFile())
+                && rgbPanel.setParameterList ("matrixRgbPalette", {})
+                && rgbPanel.previewHashForTest() != presetHash
+                && rgbPanel.loadGeneratorSettingsForTest (camposSettings.getFile())
+                && rgbPanel.getParameterListForTest ("matrixRgbPalette") == swatches
+                && rgbPanel.previewHashForTest() == presetHash;
+            if (! presetOk)
+                std::cout << "FAIL Campos RGB palette loading, material transfer or recipe\n";
+            ok = ok && presetOk;
             bool rgbOk = rgbPanel.setParameterList ("matrixRgbPalette", {"11,0,0,0", "99,255,255,255"})
                 && rgbPanel.setParameterBoolean ("matrixMaterials", true)
                 && rgbPanel.setParameterNumber ("matrixPalette", 99)
@@ -8348,6 +8372,15 @@ public:
                            != colour (ScoreColourMode::Material, 1)
                 && colour (ScoreColourMode::Material, 0, 60, 1, 0.5, 1.0, false)
                        == fallback;
+
+            std::set<juce::uint32> swatchColours;
+            for (int id = 1; id <= 127; ++id)
+                swatchColours.insert (colour (ScoreColourMode::Material, id).getARGB());
+            ok = ok && swatchColours.size() == 126
+                && colour (ScoreColourMode::Material, 1).getARGB() == 0xfffe0000u
+                && colour (ScoreColourMode::Material, 7).getARGB() == 0xffe0a4e8u
+                && colour (ScoreColourMode::Material, 127).getARGB() == 0xffe9cc83u
+                && colour (ScoreColourMode::Material, 76) == colour (ScoreColourMode::Material, 106);
 
             const auto low = colour (ScoreColourMode::Pitch, 1, 60);
             const auto high = colour (ScoreColourMode::Pitch, 1, 84);

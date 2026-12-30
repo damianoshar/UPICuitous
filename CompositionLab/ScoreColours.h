@@ -27,7 +27,8 @@ constexpr bool usesDynamicsColour (ScoreColourMode mode) noexcept
     return mode == ScoreColourMode::Dynamics || mode == ScoreColourMode::DynamicsMono;
 }
 
-// The six-colour material palette used by the score and the palette picker.
+// Numbered swatches shared by the score, generators and station.
+constexpr int kCamposMaterialCount = 127;
 juce::Colour materialColour (int material);
 juce::Colour instrumentColour (std::uint32_t instrument);
 juce::Colour dynamicsColour (double level);

@@ -28,6 +28,18 @@ struct ParamMeta
 
 constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
 
+juce::StringArray camposRgbSwatches()
+{
+    juce::StringArray rows;
+    for (int id = 1; id <= compositionlab::kCamposMaterialCount; ++id)
+    {
+        const auto colour = compositionlab::materialColour (id);
+        rows.add (juce::String (id) + "," + juce::String ((int) colour.getRed())
+                  + "," + juce::String ((int) colour.getGreen()) + "," + juce::String ((int) colour.getBlue()));
+    }
+    return rows;
+}
+
 ParamMeta paramMeta (const std::string& key)
 {
     if (key == "lowPitch") return {"Low pitch", "q.t."};
@@ -4999,6 +5011,34 @@ void GeneratorLabPanel::rebuildForGenerator()
                     requestPreview();
             };
             content.addAndMakeVisible (*row.list);
+            if (spec.key == "matrixRgbPalette")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Campos RGB");
+                row.browse->setTooltip ("Load 127 sampled Campos colours or choose how to replace existing swatches");
+                row.browse->onClick = [this, list = row.list.get(), button = row.browse.get()]
+                {
+                    const auto previous = list->getItems();
+                    if (previous.isEmpty())
+                    {
+                        setParameterList ("matrixRgbPalette", camposRgbSwatches());
+                        return;
+                    }
+                    juce::PopupMenu menu;
+                    menu.addItem (1, "Replace swatches with Campos RGB", previous != camposRgbSwatches());
+                    menu.addItem (2, "Clear RGB swatches");
+                    const juce::Component::SafePointer<GeneratorLabPanel> safe (this);
+                    const juce::Component::SafePointer<compositionlab::ui::LabListField> field (list);
+                    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button),
+                        [safe, field, previous] (int choice)
+                        {
+                            if (choice == 0 || ! safe || ! field || field->getItems() != previous)
+                                return;
+                            safe->setParameterList ("matrixRgbPalette", choice == 1 ? camposRgbSwatches()
+                                                                                   : juce::StringArray {});
+                        });
+                };
+                content.addAndMakeVisible (*row.browse);
+            }
             const auto graft = std::find (graftKeys.begin(), graftKeys.end(), spec.key);
             if (graft != graftKeys.end())
             {
