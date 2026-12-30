@@ -25,6 +25,7 @@
 #include <JuceHeader.h>
 
 #include "Arc.h"
+#include "AdditiveVoice.h"
 #include "GuerreroProvenanceIO.h"
 
 namespace upic
@@ -45,6 +46,16 @@ namespace upic
         o->setProperty("pmFeedback", a.pmFeedback);
         o->setProperty ("pmOps", a.pmOps); o->setProperty ("pmR2", a.pmR2); o->setProperty ("pmR3", a.pmR3);
         o->setProperty ("pmI2", a.pmI2); o->setProperty ("pmI3", a.pmI3);
+        // U9f: the additive bank. Written only when the arc carries one, so a piece
+        // with no bank stays byte-for-byte as compact as it was before mode 5.
+        if (a.addCount > 0 || a.addOddOnly || ! a.addNormalise)
+        {
+            o->setProperty ("addCount", a.addCount);
+            o->setProperty ("addRatioBase", a.addRatioBase);
+            o->setProperty ("addRolloff", a.addRolloff);
+            if (a.addOddOnly) o->setProperty ("addOddOnly", true);
+            if (! a.addNormalise) o->setProperty ("addNormalise", false);
+        }
         o->setProperty("sampleId", a.sampleId);
         o->setProperty("refFreq", a.refFreq);
         // v1.31 (U1): the polyagogy settings travel with the piece
@@ -96,8 +107,26 @@ namespace upic
         a.envelopeId = (int) v.getProperty("envelopeId", 0);
         a.intensity = limits::clampIntensity((float)(double) v.getProperty("intensity", 0.8));
         a.muted = (bool) v.getProperty("muted", false);
-        // absent in old / Python-written files -> oscillator mode, as before
-        a.mode = juce::jlimit(0, 3, (int) v.getProperty("mode", 0));
+        // absent in old / Python-written files -> oscillator mode, as before.
+        // U9f: the ceiling moves to 5 with the additive bank, and the row
+        // "an impossible mode is clamped to the last one" moves with it - a bound
+        // raised without that row is a bound the suite no longer reads.
+        a.mode = juce::jlimit(0, 5, (int) v.getProperty("mode", 0));
+        // 4 is the gap: GENDYN lives on the host material's mode, never on an arc,
+        // and the engine has no mode-4 branch. A file that says 4 used to read as PM
+        // through the old ceiling, and it still does - otherwise the raise to 5 would
+        // quietly turn those arcs into oscillators.
+        if (a.mode == 4) a.mode = 3;
+        // The bank's own numbers come through the same door the header uses: the
+        // count stops at Pape's figure, the base at the ratio ceiling, and a
+        // negative rolloff is not a filter, it is a file that meant something else.
+        a.addCount     = juce::jlimit (0, additive::kMaxPartials,
+                                       (int) v.getProperty ("addCount", 0));
+        a.addRatioBase = limits::clampFinite ((double) v.getProperty ("addRatioBase", 1.0),
+                                              additive::kRatioMin, additive::kRatioMax);
+        a.addRolloff   = limits::clampFinite ((double) v.getProperty ("addRolloff", 0.5), 0.0, 8.0);
+        a.addOddOnly   = (bool) v.getProperty ("addOddOnly", false);
+        a.addNormalise = (bool) v.getProperty ("addNormalise", true);
         a.pmRatio    = limits::clampFinite((double) v.getProperty("pmRatio", 2.0), 0.25, 16.0);
         a.pmIndex    = limits::clampFinite((double) v.getProperty("pmIndex", 1.5), 0.0, 100.0);
         a.pmIndexEnv = (int)    v.getProperty("pmIndexEnv", 0);

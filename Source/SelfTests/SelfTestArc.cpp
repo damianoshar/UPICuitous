@@ -7,6 +7,7 @@
 
 #include "../Arc.h"
 #include "../ArcCodec.h"
+#include "../AdditiveVoice.h"   // the bank's own ceiling, quoted not repeated
 #include "../PieceLimits.h"
 #include "../UpicConstants.h"
 
@@ -417,12 +418,31 @@ void upic::runArcChecks (upic::SelfTest& t)
     {
         const upic::Arc a = decode (juce::JSON::parse (
             "{\"id\":1,\"mode\":99,\"intensity\":5,\"sampleId\":0,\"pmOps\":9,"
+            "\"addCount\":999,\"addRatioBase\":1e300,\"addRolloff\":-4,"
             "\"sp\":9,\"pitchMode\":9,\"waveUse\":9,\"modTarget\":9,"
             "\"modAlign\":9,\"channelId\":-5,\"ampTable\":-9,\"mod\":-9,"
             "\"sd\":200,\"refFreq\":1e300,"
             "\"points\":[{\"t\":-5,\"f\":1e300,\"i\":5}]}"));
-        check (a.mode == 3,
+        check (a.mode == 5,
                "an impossible mode is clamped to the last one");
+        // The gap below the new mode is not a mode: a file that carries 4 keeps the
+        // reading it had before the bank existed, because the engine has no branch
+        // for 4 and would fall through to the oscillator.
+        check (decode (juce::JSON::parse ("{\"mode\":4}")).mode == 3,
+               "a file in the gap below the bank is read as the mode beside it");
+        // The bank's ceiling is the one the voice is written against, so the row
+        // reads the constant rather than repeating 64 - a second literal here would
+        // pass while the two drifted apart.
+        check (a.addCount == upic::additive::kMaxPartials
+               && a.addRatioBase == upic::additive::kRatioMax
+               && a.addRolloff == 0.0,
+               "an impossible bank is clamped to the ceiling the voice owns",
+               juce::String (a.addCount) + ", " + juce::String (a.addRatioBase, 2)
+               + ", " + juce::String (a.addRolloff, 2));
+        // Normalise is the one bank switch whose absent value is true, so a file that
+        // never heard of the bank must not silently become an unbounded one.
+        check (a.addNormalise && ! a.addOddOnly,
+               "a file that omits the bank's switches keeps the bank inside full scale");
         check (a.intensity == 1.0f,
                "an out-of-range intensity is clamped");
         check (a.sampleId == 1,
@@ -491,6 +511,51 @@ void upic::runArcChecks (upic::SelfTest& t)
                "the channel and the frequency space keep their short keys");
         check (full.hasProperty ("pitchMode") && full.hasProperty ("reversed"),
                "the per-arc overrides keep their keys");
+
+        // U9f: the bank travels under its own names, and only when the arc has one.
+        // A default arc is the common case in every fixture and every hand-drawn
+        // piece, so writing five keys for it would grow every file the host has.
+        check (! plain.hasProperty ("addCount") && ! plain.hasProperty ("addRatioBase")
+               && ! plain.hasProperty ("addRolloff") && ! plain.hasProperty ("addOddOnly")
+               && ! plain.hasProperty ("addNormalise"),
+               "a default arc does not write the bank");
+
+        upic::Arc banked;
+        banked.mode = 5; banked.addCount = 24; banked.addRatioBase = 2.76;
+        banked.addRolloff = 1.25; banked.addOddOnly = true; banked.addNormalise = false;
+        const auto bankVar = encode (banked);
+        check (bankVar.hasProperty ("addCount") && bankVar.hasProperty ("addRatioBase")
+               && bankVar.hasProperty ("addRolloff"),
+               "a tuned bank writes its width, its base and its rolloff");
+        // Both halves of the rule, because the block's gate and the switches' gates are
+        // different conditions. A writer that emitted the switches every time it
+        // emitted the numbers would pass the first half alone.
+        const bool offDefaultWritten = bankVar.hasProperty ("addOddOnly")
+                                       && bankVar.hasProperty ("addNormalise");
+        upic::Arc switched;
+        switched.mode = 5; switched.addCount = 12;
+        const auto switchedVar = encode (switched);
+        const bool atDefaultOmitted = switchedVar.hasProperty ("addCount")
+                                      && ! switchedVar.hasProperty ("addOddOnly")
+                                      && ! switchedVar.hasProperty ("addNormalise");
+        check (offDefaultWritten && atDefaultOmitted,
+               "a bank writes a switch only when it is off the default",
+               juce::String (offDefaultWritten ? "both written " : "block written ")
+               + (atDefaultOmitted ? "and neither at default" : "and a default switch kept"));
+        const upic::Arc back = decode (bankVar);
+        check (back.mode == 5 && back.addCount == 24 && back.addOddOnly
+               && ! back.addNormalise
+               && std::abs (back.addRatioBase - 2.76) < 1e-9
+               && std::abs (back.addRolloff - 1.25) < 1e-9,
+               "a tuned bank is written, read back and the same voice",
+               juce::String (back.addCount) + " partials at "
+               + juce::String (back.addRatioBase, 3));
+        const upic::Arc again = decode (encode (back));
+        check (again.addCount == back.addCount && again.addOddOnly == back.addOddOnly
+               && again.addNormalise == back.addNormalise
+               && std::abs (again.addRatioBase - back.addRatioBase) < 1e-9
+               && std::abs (again.addRolloff - back.addRolloff) < 1e-9,
+               "a bank survives a second save unchanged");
 
         upic::Arc plainPoint;
         plainPoint.points = { { 0.0, 440.0, 1.0f } };
