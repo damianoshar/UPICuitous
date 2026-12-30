@@ -2391,6 +2391,25 @@ public:
                 && contourDocument.identity() == priorMatrixIdentity;
             if (sendOk)
             {
+                auto* pitchRanges = findLabButton (*sendDialog->getContentComponent(), "Pitch ranges...");
+                if (pitchRanges != nullptr)
+                    pitchRanges->onClick();
+                auto* ranges = dynamic_cast<juce::AlertWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                bool rangesOk = false;
+                if (ranges != nullptr && ranges->getName() == "Matrix pitch ranges")
+                {
+                    ranges->getTextEditor ("lowPitch")->setText ("84");
+                    ranges->getTextEditor ("highPitch")->setText ("60");
+                    ranges->getButton ("Apply")->onClick();
+                    rangesOk = ranges->isCurrentlyModal() && contourDocument.identity() == priorMatrixIdentity;
+                    ranges->getTextEditor ("lowPitch")->setText ("60");
+                    ranges->getComboBoxComponent ("imageContourQuarterTones")->setSelectedId (2, juce::dontSendNotification);
+                    ranges->getButton ("Apply")->onClick();
+                    rangesOk = rangesOk && ! ranges->isCurrentlyModal();
+                    if (ranges->isCurrentlyModal())
+                        ranges->exitModalState (0);
+                }
                 matrixTranspose->setValue (3, true);
                 sendMatrix->onClick();
                 const auto& passages = contourDocument.composition().generatorPassages;
@@ -2403,17 +2422,20 @@ public:
                     && sentNotes.size() == matrixNotes.size()
                     && std::equal (matrixNotes.begin(), matrixNotes.end(), sentNotes.begin(), [] (const auto& before, const auto& after)
                     {
-                        return before.pitch && after.pitch && after.pitch->value == std::min (127, before.pitch->value + 3)
+                        return before.pitch && after.pitch && after.pitch->value == 63
                             && before.startTime == after.startTime && before.duration == after.duration
                             && before.voiceId == after.voiceId && before.materialId == after.materialId;
                     });
                 const bool portable = passages.size() == 1 && passages.front().recipe.params.count ("path") == 0
                     && passages.front().recipe.params.count ("contourGrid") == 1
-                    && passages.front().recipe.params.at ("imageContourTranspose").integer == 3;
+                    && passages.front().recipe.params.at ("imageContourTranspose").integer == 3
+                    && passages.front().recipe.params.at ("lowPitch").integer == 60
+                    && passages.front().recipe.params.at ("highPitch").integer == 60
+                    && ! passages.front().recipe.params.at ("imageContourQuarterTones").boolean;
                 const bool replayed = portable && passages.front().recipe.outputHash != matrixHash
                     && imagePanel.replayPassageForTest (0)
                     && imagePanel.previewHashForTest() == passages.front().recipe.outputHash;
-                sendOk = committed && portable && replayed;
+                sendOk = rangesOk && committed && portable && replayed;
                 if (! sendOk)
                     std::cout << "Image matrix direct send: commit " << committed
                               << ", portable recipe " << portable << ", replay " << replayed
