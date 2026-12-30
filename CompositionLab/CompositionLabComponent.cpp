@@ -20,6 +20,7 @@
 #include <charconv>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <set>
 #include <string_view>
 #include <type_traits>
@@ -28,6 +29,114 @@ namespace {
 
 constexpr int kVoicePolyphonicItem = 1000;
 constexpr int kVoicePeakLastItem = kVoicePolyphonicItem + 5;
+
+bool readFilterId (const std::string& value, std::uint32_t minimum, std::uint32_t& id)
+{
+    const auto* end = value.data() + value.size();
+    const auto parsed = std::from_chars (value.data(), end, id);
+    return parsed.ec == std::errc {} && parsed.ptr == end && id >= minimum;
+}
+
+class ScoreVoicePicker final : public juce::Component
+{
+public:
+    using Selection = std::optional<ScoreView::IdRanges>;
+
+    ScoreVoicePicker (const std::set<guerrero::VoiceId>& available, const Selection& selection,
+                      std::function<void (Selection)> apply)
+    {
+        for (const auto voice : available)
+        {
+            auto button = std::make_unique<juce::ToggleButton> (juce::String (voice));
+            button->setTitle ("Voice " + juce::String (voice));
+            const bool enabled = ! selection || std::any_of (selection->begin(), selection->end(),
+                [voice] (const auto& range) { return range.first <= voice && voice <= range.second; });
+            button->setToggleState (enabled, juce::dontSendNotification);
+            grid.addAndMakeVisible (*button);
+            voices.emplace_back (voice, std::move (button));
+        }
+        viewport.setViewedComponent (&grid, false);
+        viewport.setScrollBarsShown (true, false);
+        for (auto* control : std::initializer_list<juce::Component*> {
+                 &viewport, &first, &last, &range, &all, &none, &applyButton, &feedback})
+            addAndMakeVisible (*control);
+        first.setName ("First voice");
+        first.setTextToShowWhenEmpty ("From", juce::Colours::grey);
+        last.setName ("Last voice");
+        last.setTextToShowWhenEmpty ("To", juce::Colours::grey);
+        range.onClick = [this]
+        {
+            guerrero::VoiceId low = 0, high = 0;
+            if (! readFilterId (first.getText().trim().toStdString(), 1, low)
+                || ! readFilterId (last.getText().trim().toStdString(), 1, high) || high < low)
+            {
+                feedback.setText ("Enter an ascending range.", juce::dontSendNotification);
+                return;
+            }
+            if (std::none_of (voices.begin(), voices.end(), [low, high] (const auto& item)
+                { return low <= item.first && item.first <= high; }))
+            {
+                feedback.setText ("No voices fall in that range.", juce::dontSendNotification);
+                return;
+            }
+            selectRange (low, high);
+        };
+        all.onClick = [this] { selectRange (1, std::numeric_limits<guerrero::VoiceId>::max()); };
+        none.onClick = [this] { selectRange (0, 0); };
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            ScoreView::IdRanges selected;
+            for (const auto& [id, button] : voices)
+                if (button->getToggleState())
+                    selected.emplace_back (id, id);
+            apply (selected.size() == voices.size() ? Selection {} : Selection {std::move (selected)});
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        setSize (540, 96 + std::min (8, ((int) voices.size() + columns - 1) / columns) * rowHeight);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (8);
+        auto buttons = area.removeFromBottom (28);
+        all.setBounds (buttons.removeFromLeft (108).reduced (2, 0));
+        none.setBounds (buttons.removeFromLeft (116).reduced (2, 0));
+        applyButton.setBounds (buttons.removeFromRight (100).reduced (2, 0));
+        auto rangeRow = area.removeFromBottom (28);
+        first.setBounds (rangeRow.removeFromLeft (98).reduced (2, 2));
+        last.setBounds (rangeRow.removeFromLeft (98).reduced (2, 2));
+        range.setBounds (rangeRow.removeFromLeft (112).reduced (2, 2));
+        feedback.setBounds (rangeRow.reduced (2, 0));
+        viewport.setBounds (area.withTrimmedBottom (8));
+        const auto height = ((int) voices.size() + columns - 1) / columns * rowHeight;
+        const auto scrollbar = height > viewport.getHeight() ? viewport.getScrollBarThickness() : 0;
+        const auto width = (viewport.getWidth() - scrollbar) / columns;
+        grid.setSize (width * columns, height);
+        for (size_t i = 0; i < voices.size(); ++i)
+            voices[i].second->setBounds ((int) i % columns * width, (int) i / columns * rowHeight, width, rowHeight);
+    }
+
+private:
+    void selectRange (guerrero::VoiceId low, guerrero::VoiceId high)
+    {
+        for (auto& [id, button] : voices)
+            button->setToggleState (low <= id && id <= high, juce::dontSendNotification);
+        feedback.setText ({}, juce::dontSendNotification);
+    }
+
+    static constexpr int columns = 6;
+    static constexpr int rowHeight = 28;
+    juce::Component grid;
+    juce::Viewport viewport;
+    std::vector<std::pair<guerrero::VoiceId, std::unique_ptr<juce::ToggleButton>>> voices;
+    juce::TextEditor first, last;
+    juce::TextButton range {"Select range"};
+    juce::TextButton all {"Select all"};
+    juce::TextButton none {"Deselect all"};
+    juce::TextButton applyButton {"Apply"};
+    juce::Label feedback;
+};
 
 void sortClipboardEvents (std::vector<guerrero::MusicalEvent>& events)
 {
@@ -657,7 +766,8 @@ CompositionLabComponent::CompositionLabComponent()
         transpose.isEnabled = hasComposition() && scoreView.hasSelection();
         menu.addItem (transpose);
         menu.addItem (4, "Score filters...", hasComposition());
-        menu.addItem (5, "Clear score filters", ! scoreView.scoreVoiceFilter().empty()
+        menu.addItem (15, "Choose voices...", hasComposition());
+        menu.addItem (5, "Clear score filters", scoreView.scoreVoiceFilter().has_value()
                       || ! scoreView.scoreMaterialFilter().empty() || ! scoreView.scoreInstrumentFilter().empty());
         auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&redrawScoreButton),
@@ -689,6 +799,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setMeasureBarBelowScore (! safe->scoreView.isMeasureBarBelowScore());
             else if (item == 14)
                 safe->scoreView.setShowPointerTime (! safe->scoreView.showsPointerTime());
+            else if (item == 15)
+                safe->showScoreVoicePicker();
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -1902,6 +2014,44 @@ juce::String CompositionLabComponent::compositionData() const
     return saved.success ? juce::String (saved.text) : juce::String();
 }
 
+void CompositionLabComponent::showScoreVoicePicker()
+{
+    if (! hasComposition())
+        return;
+    const auto& score = document->composition();
+    std::set<guerrero::VoiceId> voices;
+    for (const auto* layer : {&score.events, &score.secondLayer})
+        for (const auto& event : *layer)
+            voices.insert (event.voiceId);
+    for (const auto& grid : score.rhythmGrids)
+        voices.insert (grid.voiceId);
+    if (voices.empty())
+    {
+        status.setText ("The score has no voices to choose.", juce::dontSendNotification);
+        return;
+    }
+
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (new ScoreVoicePicker (voices, scoreView.scoreVoiceFilter(),
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document]
+        (ScoreVoicePicker::Selection selected)
+        {
+            if (safe == nullptr || safe->document != owner)
+                return;
+            auto& view = safe->scoreView;
+            const auto message = ! selected ? "Voice filter cleared."
+                               : selected->empty() ? "All voices hidden." : "Voice filter applied.";
+            view.setScoreFilters (std::move (selected), view.scoreMaterialFilter(), view.scoreInstrumentFilter());
+            safe->status.setText (message, juce::dontSendNotification);
+        }));
+    options.dialogTitle = "Choose voices";
+    options.componentToCentreAround = this;
+    options.escapeKeyTriggersCloseButton = true;
+    options.useNativeTitleBar = true;
+    options.resizable = false;
+    options.launchAsync();
+}
+
 void CompositionLabComponent::showScoreFilterEditor()
 {
     if (! hasComposition())
@@ -1916,9 +2066,12 @@ void CompositionLabComponent::showScoreFilterEditor()
     };
     auto* window = new juce::AlertWindow ("Score filters",
         "Enter IDs or inclusive ranges, such as 1, 5, 8-10. Leave a field blank to show every ID. "
+        "Enter 'none' for voices to hide them all. "
         "Use instrument ID 0 for voices without an assignment.",
         juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("voices", format (scoreView.scoreVoiceFilter()), "Voice IDs");
+    const auto& voiceFilter = scoreView.scoreVoiceFilter();
+    window->addTextEditor ("voices", ! voiceFilter ? juce::String()
+                                   : voiceFilter->empty() ? juce::String ("none") : format (*voiceFilter), "Voice IDs");
     window->addTextEditor ("materials", format (scoreView.scoreMaterialFilter()), "Material IDs");
     window->addTextEditor ("instruments", format (scoreView.scoreInstrumentFilter()), "Instrument IDs");
     window->addButton ("Apply", 1);
@@ -1941,12 +2094,6 @@ bool CompositionLabComponent::setScoreFilters (const juce::String& voiceText,
     ScoreView::IdRanges voices, materials, instruments;
     const auto parse = [] (const juce::String& text, std::uint32_t minimum, ScoreView::IdRanges& ranges)
     {
-        const auto readId = [minimum] (const std::string& value, std::uint32_t& id)
-        {
-            const auto* end = value.data() + value.size();
-            const auto parsed = std::from_chars (value.data(), end, id);
-            return parsed.ec == std::errc {} && parsed.ptr == end && id >= minimum;
-        };
         for (const auto& token : juce::StringArray::fromTokens (text, ", \t\r\n", {}))
         {
             if (token.isEmpty())
@@ -1954,10 +2101,10 @@ bool CompositionLabComponent::setScoreFilters (const juce::String& voiceText,
             const auto entry = token.toStdString();
             const auto dash = entry.find ('-');
             std::uint32_t first = 0, last = 0;
-            if (! readId (entry.substr (0, dash), first))
+            if (! readFilterId (entry.substr (0, dash), minimum, first))
                 return false;
             last = first;
-            if (dash != std::string::npos && (! readId (entry.substr (dash + 1), last) || last < first))
+            if (dash != std::string::npos && (! readFilterId (entry.substr (dash + 1), minimum, last) || last < first))
                 return false;
             ranges.emplace_back (first, last);
         }
@@ -1965,13 +2112,17 @@ bool CompositionLabComponent::setScoreFilters (const juce::String& voiceText,
         ranges.erase (std::unique (ranges.begin(), ranges.end()), ranges.end());
         return true;
     };
-    if (! parse (voiceText, 1, voices) || ! parse (materialText, 0, materials) || ! parse (instrumentText, 0, instruments))
+    const bool hideVoices = voiceText.trim().equalsIgnoreCase ("none");
+    if ((! hideVoices && ! parse (voiceText, 1, voices))
+        || ! parse (materialText, 0, materials) || ! parse (instrumentText, 0, instruments))
     {
         status.setText ("Enter valid score filter IDs or ascending ranges.", juce::dontSendNotification);
         return false;
     }
-    const bool active = ! voices.empty() || ! materials.empty() || ! instruments.empty();
-    scoreView.setScoreFilters (std::move (voices), std::move (materials), std::move (instruments));
+    const bool hasVoiceFilter = hideVoices || ! voices.empty();
+    const bool active = hasVoiceFilter || ! materials.empty() || ! instruments.empty();
+    scoreView.setScoreFilters (hasVoiceFilter ? std::optional {std::move (voices)} : std::nullopt,
+                              std::move (materials), std::move (instruments));
     status.setText (active ? "Score filters applied." : "Score filters cleared.", juce::dontSendNotification);
     return true;
 }

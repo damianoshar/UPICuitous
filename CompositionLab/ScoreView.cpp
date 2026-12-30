@@ -268,7 +268,7 @@ bool ScoreView::voiceIsVisible (guerrero::VoiceId voice) const
 {
     return inSystem (voice) && (voiceFilter < 0 || voice == (guerrero::VoiceId) voiceFilter)
         && (voicePeakFilter == 0 || std::binary_search (polyphonicVoices.begin(), polyphonicVoices.end(), voice))
-        && filterIncludes (scoreVoiceRanges, voice)
+        && (! scoreVoiceRanges || (! scoreVoiceRanges->empty() && filterIncludes (*scoreVoiceRanges, voice)))
         && (scoreInstrumentRanges.empty() || filterIncludes (scoreInstrumentRanges, instrumentForVoice (voice)));
 }
 
@@ -325,7 +325,7 @@ void ScoreView::setShowSecondLayer (bool on)
     repaint();
 }
 
-void ScoreView::setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges)
+void ScoreView::setScoreFilters (std::optional<IdRanges> voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges)
 {
     if (scoreVoiceRanges == voiceRanges && scoreMaterialRanges == materialRanges && scoreInstrumentRanges == instrumentRanges)
         return;

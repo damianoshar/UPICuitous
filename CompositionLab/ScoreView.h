@@ -100,8 +100,9 @@ public:
     // A peak of -1 selects all polyphonic voices. Zero disables peak filtering.
     void setVoiceFilter (int voice, int peak = 0);
     using IdRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
-    void setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges);
-    const IdRanges& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
+    // An absent voice filter shows all voices. An empty selection shows none.
+    void setScoreFilters (std::optional<IdRanges> voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges);
+    const std::optional<IdRanges>& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
     const IdRanges& scoreMaterialFilter() const noexcept { return scoreMaterialRanges; }
     const IdRanges& scoreInstrumentFilter() const noexcept { return scoreInstrumentRanges; }
     void setSystemVoices (std::optional<std::vector<guerrero::VoiceId>> voices);
@@ -340,7 +341,7 @@ private:
     int voiceFilter = -1;
     int voicePeakFilter = 0;
     std::vector<guerrero::VoiceId> polyphonicVoices;
-    IdRanges scoreVoiceRanges;
+    std::optional<IdRanges> scoreVoiceRanges;
     IdRanges scoreMaterialRanges;
     IdRanges scoreInstrumentRanges;
     std::optional<std::vector<guerrero::VoiceId>> systemVoices;

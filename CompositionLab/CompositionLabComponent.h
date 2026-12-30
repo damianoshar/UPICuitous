@@ -329,6 +329,7 @@ public:
     {
         voiceFilterBox.setText (name, juce::sendNotificationSync);
     }
+    void showScoreVoicePickerForTest() { showScoreVoicePicker(); }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
     bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
     bool editSelectedDynamicsForTest (std::optional<double> level,
@@ -375,6 +376,7 @@ private:
     void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();
     void showScoreFilterEditor();
+    void showScoreVoicePicker();
     bool setScoreFilters (const juce::String& voices, const juce::String& materials,
                           const juce::String& instruments);
     void showCategoryEditor (bool isFlavour);

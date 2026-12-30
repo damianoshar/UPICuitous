@@ -11038,6 +11038,69 @@ private:
             std::cout << "FAIL voice peak filter, layer visibility, refresh or document state\n";
         filterOk = filterOk && peakFilterOk;
 
+        const auto chooseVoices = [&] (const auto& choose)
+        {
+            lab->showScoreVoicePickerForTest();
+            auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+            if (dialog == nullptr || dialog->getName() != "Choose voices")
+                return false;
+            auto& content = *dialog->getContentComponent();
+            auto* apply = findLabButton (content, "Apply");
+            const auto before = filteredView.scoreVoiceFilter();
+            if (apply == nullptr || ! choose (content) || filteredView.scoreVoiceFilter() != before)
+            {
+                dialog->exitModalState (0);
+                return false;
+            }
+            apply->onClick();
+            return true;
+        };
+        bool pickerOk = chooseVoices ([] (auto& content)
+        {
+            auto* voice = findLabButton (content, "2");
+            if (voice == nullptr || ! voice->getToggleState())
+                return false;
+            voice->setToggleState (false, juce::dontSendNotification);
+            return true;
+        });
+        auto byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 2
+            && byVoices.begin()->second.count ({1, false}) == 1
+            && byVoices.begin()->second.count ({3, false}) == 1;
+        pickerOk = chooseVoices ([] (auto& content)
+        {
+            for (auto* child : content.getChildren())
+                if (auto* field = dynamic_cast<juce::TextEditor*> (child))
+                    field->setText (child->getName() == "First voice" ? "2" : "3");
+            if (auto* range = findLabButton (content, "Select range"))
+            {
+                range->onClick();
+                return true;
+            }
+            return false;
+        }) && pickerOk;
+        byVoices = filteredView.scoreMatrix();
+        pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 2
+            && byVoices.begin()->second.count ({2, true}) == 1
+            && byVoices.begin()->second.count ({3, false}) == 1;
+        for (const auto* action : {"Deselect all", "Select all"})
+        {
+            pickerOk = chooseVoices ([action] (auto& content)
+            {
+                if (auto* button = findLabButton (content, action))
+                {
+                    button->onClick();
+                    return true;
+                }
+                return false;
+            }) && pickerOk;
+            pickerOk = pickerOk && filteredView.scoreMatrix().empty() == (juce::String (action) == "Deselect all");
+        }
+        pickerOk = pickerOk && document.identity() == priorIdentity && document.undoCount() == priorUndo;
+        if (! pickerOk)
+            std::cout << "FAIL score voice picker, range or all/none selection\n";
+        filterOk = filterOk && pickerOk;
+
         auto* materialButton = findLabButton (*lab, "Set material...");
         auto expected = document.composition();
         expected.events[0].materialId = 42;
