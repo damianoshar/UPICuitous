@@ -3904,12 +3904,35 @@ public:
             auto& panel = lab->generatorPanelForTest();
             panel.selectGenerator ("l-system");
             const auto priorUndoCount = document.undoCount();
+            juce::Button* captureB = nullptr;
+            juce::Button* inspectA = nullptr;
+            juce::Button* inspectB = nullptr;
+            const auto findGraftActions = [&] (auto&& find, juce::Component& parent) -> void
+            {
+                for (auto* child : parent.getChildren())
+                {
+                    if (auto* button = dynamic_cast<juce::Button*> (child))
+                    {
+                        if (button->getTitle() == "Graft B from score") captureB = button;
+                        if (button->getTitle() == "See Graft A") inspectA = button;
+                        if (button->getTitle() == "See Graft B") inspectB = button;
+                    }
+                    find (find, *child);
+                }
+            };
+            findGraftActions (findGraftActions, panel);
             bool ok = panel.setParameterList ("rules", {})
                       && panel.setParameterText ("axiom", "B")
                       && lab->selectEventInScoreForTest (false, 0)
                       && lab->selectEventInScoreForTest (false, 1, true)
                       && lab->selectEventInScoreForTest (true, 0, true)
-                      && panel.captureGraftForTest (1);
+                      && captureB != nullptr && inspectA != nullptr && ! inspectA->isEnabled()
+                      && inspectB != nullptr && ! inspectB->isEnabled();
+            if (ok)
+            {
+                captureB->onClick();
+                ok = inspectB->isEnabled() && ! inspectA->isEnabled();
+            }
             const auto captured = panel.getParameterListForTest ("graftB");
             const auto* notes = panel.previewEvents();
             ok = ok && captured.size() == 1 && captured[0].startsWith ("score:")
@@ -4031,8 +4054,12 @@ public:
             const auto priorIdentity = document.identity();
             const auto grammarHash = panel.previewHashForTest();
             ok = ok && ! panel.seeGraftForTest (0) && panel.previewHashForTest() == grammarHash
-                 && panel.seeGraftForTest (1) && panel.previewHashForTest() == frozen
-                 && panel.getParameterListForTest ("graftB") == captured;
+                 && inspectB != nullptr && inspectB->isEnabled();
+            if (ok)
+            {
+                inspectB->onClick();
+                ok = panel.previewHashForTest() == frozen && panel.getParameterListForTest ("graftB") == captured;
+            }
             panel.sendToDocumentForTest();
             ok = ok && document.identity() == priorIdentity && document.undoCount() == priorUndoCount;
             panel.flushPreviewForTest();

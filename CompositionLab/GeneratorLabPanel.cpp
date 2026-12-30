@@ -25,6 +25,8 @@ struct ParamMeta
     juce::String unit;
 };
 
+constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
+
 ParamMeta paramMeta (const std::string& key)
 {
     if (key == "lowPitch") return {"Low pitch", "q.t."};
@@ -4045,6 +4047,8 @@ bool GeneratorLabPanel::setParameterList (const std::string& key,
         if (row.key == key && row.list != nullptr)
         {
             row.list->setItems (items);
+            if (row.browse != nullptr && std::find (graftKeys.begin(), graftKeys.end(), key) != graftKeys.end())
+                row.browse->setEnabled (! row.list->getItems().isEmpty());
             if (autoPreview && ! suppressPreview)
                 requestPreview();
             if (flush)
@@ -4392,6 +4396,28 @@ void GeneratorLabPanel::rebuildForGenerator()
                     requestPreview();
             };
             content.addAndMakeVisible (*row.list);
+            const auto graft = std::find (graftKeys.begin(), graftKeys.end(), spec.key);
+            if (graft != graftKeys.end())
+            {
+                const auto slot = (size_t) (graft - graftKeys.begin());
+                const auto label = "Graft " + juce::String::charToString ('A' + (int) slot);
+                row.capture = std::make_unique<juce::TextButton> ("From score");
+                row.capture->setTitle (label + " from score");
+                row.capture->setTooltip ("Replace this slot with the current score selection");
+                row.capture->onClick = [this, slot] { captureGraft (slot); };
+                content.addAndMakeVisible (*row.capture);
+                row.browse = std::make_unique<juce::TextButton> ("See graft");
+                row.browse->setTitle ("See " + label);
+                row.browse->setEnabled (! row.list->getItems().isEmpty());
+                row.browse->onClick = [this, slot] { seeGraft (slot); };
+                content.addAndMakeVisible (*row.browse);
+                row.list->onItemsChanged = [this, list = row.list.get(), preview = row.browse.get()]
+                {
+                    preview->setEnabled (! list->getItems().isEmpty());
+                    if (autoPreview && ! suppressPreview)
+                        requestPreview();
+                };
+            }
             if (spec.key == "cantorInitiator" || spec.key == "cantorGenerator"
                 || spec.key == "cantorDynamicsInitiator" || spec.key == "cantorDynamicsGenerator")
             {
@@ -5051,7 +5077,6 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
 
 namespace
 {
-constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
 void isolateGraft (guerrero::generator::GeneratorParams& params, size_t slot)
 {
     using guerrero::generator::GeneratorParam;
