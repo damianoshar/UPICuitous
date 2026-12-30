@@ -1565,12 +1565,25 @@ public:
                         && previous != nullptr && next != nullptr;
                     if (stepOk)
                     {
+                        stepOk = selectedAuditionLine->getNumItems() == 1
+                            && selectedAuditionLine->getText() == "410.2 nm"
+                            && ! previous->isEnabled() && ! next->isEnabled();
+                        auto* unique = findLabButton (chart, "Unique pitches in audition");
+                        if (unique != nullptr)
+                        {
+                            unique->setToggleState (false, juce::sendNotificationSync);
+                            stepOk = stepOk && selectedAuditionLine->getNumItems() == 4 && next->isEnabled();
+                            unique->setToggleState (true, juce::sendNotificationSync);
+                            stepOk = stepOk && selectedAuditionLine->getNumItems() == 1 && ! next->isEnabled();
+                        }
+                        else
+                            stepOk = false;
                         contractor->setValue (1, true);
                         selectedAuditionLine->setSelectedItemIndex (0, juce::sendNotificationSync);
                         listenToLine->onClick();
                         const auto firstNote = spectra.generate ({
                             {"wavelengths", GeneratorParam::makeText ("410.2")}}, 0);
-                        stepOk = ! previous->isEnabled() && next->isEnabled() && firstNote.success
+                        stepOk = stepOk && ! previous->isEnabled() && next->isEnabled() && firstNote.success
                             && heard.events.size() == 1 && heard.events.front().pitch == firstNote.material.events.front().pitch;
                         next->onClick();
                         const auto secondNote = spectra.generate ({

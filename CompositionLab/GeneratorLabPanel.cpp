@@ -8,6 +8,7 @@
 #include "guerrero/image/Pgm.h"
 
 #include <algorithm>
+#include <bitset>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -2472,8 +2473,8 @@ public:
         uniqueSend.setEnabled (sendVisible != nullptr);
         addAndMakeVisible (uniqueSend);
         uniqueAudition.setToggleState (eliminateRepeated, juce::dontSendNotification);
-        uniqueAudition.setTooltip ("Merge repeated mapped pitches in the audition.");
-        uniqueAudition.onClick = [this] { stopListening(); };
+        uniqueAudition.setTooltip ("Audition each mapped pitch once, using its first eligible wavelength.");
+        uniqueAudition.onClick = [this] { updateAudition(); };
         addAndMakeVisible (uniqueAudition);
         auditionThresholdLabel.setText ("Audition minimum (%)", juce::dontSendNotification);
         addAndMakeVisible (auditionThresholdLabel);
@@ -2685,9 +2686,9 @@ private:
 
     std::vector<Line> auditionLines() const
     {
-        auto selected = visibleLines();
-        selected.erase (std::remove_if (selected.begin(), selected.end(), [this] (const auto& line)
-                        { return ! passesMinimum (line, auditionThreshold.getValue()); }), selected.end());
+        std::vector<Line> selected;
+        for (int i = 0; i < auditionLine.getNumItems(); ++i)
+            selected.push_back (lines[(size_t) auditionLine.getItemId (i) - 1]);
         return selected;
     }
 
@@ -2711,9 +2712,22 @@ private:
         stopListening();
         const auto prior = auditionLine.getSelectedId();
         auditionLine.clear (juce::dontSendNotification);
+        const auto mapping = pitchMapping();
+        std::bitset<128> seen;
         for (size_t i = 0; i < lines.size(); ++i)
-            if (visible (lines[i]) && passesMinimum (lines[i], auditionThreshold.getValue()))
-                auditionLine.addItem (wavelengthLabel (lines[i]), (int) i + 1);
+        {
+            const auto& line = lines[i];
+            if (! visible (line) || ! passesMinimum (line, auditionThreshold.getValue()))
+                continue;
+            if (uniqueAudition.getToggleState())
+            {
+                const auto pitch = mapping.map (line);
+                if (! pitch || seen.test ((size_t) pitch->value))
+                    continue;
+                seen.set ((size_t) pitch->value);
+            }
+            auditionLine.addItem (wavelengthLabel (line), (int) i + 1);
+        }
         auditionLine.setSelectedId (prior, juce::dontSendNotification);
         if (auditionLine.getSelectedId() == 0 && auditionLine.getNumItems() > 0)
             auditionLine.setSelectedItemIndex (0, juce::dontSendNotification);
