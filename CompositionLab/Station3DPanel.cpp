@@ -253,6 +253,16 @@ Station3DPanel::Station3DPanel()
                               compositionlab::ui::labTextColour());
     addAndMakeVisible (transformTitle);
 
+    rotationStepField.setCaptionWidth (150);
+    rotationStepField.setValue (5.0);
+    rotationStepField.setTooltip ("Set the angle added or subtracted by each rotation button");
+    rotationStepField.onValueChanged = [this]
+    {
+        for (auto* field : {&rotXField, &rotYField, &rotZField})
+            field->setStep (rotationStepField.getValue());
+    };
+    addAndMakeVisible (rotationStepField);
+
     for (auto* field : { &rotXField, &rotYField, &rotZField, &scaleField,
                          &moveXField, &moveYField, &moveZField })
     {
@@ -1945,6 +1955,7 @@ bool Station3DPanel::setNumberForTest (const juce::String& key, double value,
 {
     compositionlab::ui::LabNumberField* field = nullptr;
     if (key == "rotX") field = &rotXField;
+    else if (key == "rotationStep") field = &rotationStepField;
     else if (key == "rotY") field = &rotYField;
     else if (key == "rotZ") field = &rotZField;
     else if (key == "scale") field = &scaleField;
@@ -2186,6 +2197,7 @@ void Station3DPanel::resized()
         field.setBounds (area.removeFromTop (24));
         area.removeFromTop (2);
     };
+    fieldRow (rotationStepField);
     fieldRow (rotXField);
     fieldRow (rotYField);
     fieldRow (rotZField);

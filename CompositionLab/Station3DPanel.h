@@ -24,7 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
-    static constexpr int minimumContentHeight = 1470;
+    static constexpr int minimumContentHeight = 1500;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -229,6 +229,7 @@ private:
     juce::TextButton resetViewButton {"Reset view"};
 
     juce::Label transformTitle;
+    compositionlab::ui::LabNumberField rotationStepField {"Rotation step", 0.01, 360.0, 1.0, 2, "deg"};
     compositionlab::ui::LabNumberField rotXField {"Rot X", -360.0, 360.0, 5.0,
                                                   2, "deg"};
     compositionlab::ui::LabNumberField rotYField {"Rot Y", -360.0, 360.0, 5.0,

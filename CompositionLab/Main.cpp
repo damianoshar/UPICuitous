@@ -11657,6 +11657,29 @@ private:
                    && document.identity() == identity,
                "pinching the Station viewport zooms without editing the score");
 
+        const auto stepRotation = [&station] (const juce::String& caption, const juce::String& key)
+        {
+            for (auto* child : station.getChildren())
+                if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                    field != nullptr && field->getCaption() == caption)
+                {
+                    auto* plus = findLabButton (*field, "+");
+                    auto* minus = findLabButton (*field, "-");
+                    const auto before = station.getNumberForTest (key);
+                    if (plus == nullptr || minus == nullptr)
+                        return false;
+                    plus->onClick();
+                    const auto increased = station.getNumberForTest (key);
+                    minus->onClick();
+                    return increased == before + 12.5 && station.getNumberForTest (key) == before;
+                }
+            return false;
+        };
+        check (station.setNumberForTest ("rotationStep", 12.5, false)
+                   && stepRotation ("Rot X", "rotX") && stepRotation ("Rot Y", "rotY")
+                   && stepRotation ("Rot Z", "rotZ") && document.identity() == identity,
+               "the Station rotation buttons use the configured increment on each axis");
+
         auto* rotateAxis = findLabButton (station, "Rotate about axis...");
         const bool hasAxisButton = rotateAxis != nullptr && ! rotateAxis->getBounds().isEmpty();
         if (hasAxisButton)
