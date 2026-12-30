@@ -251,6 +251,7 @@ public:
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
     bool setScreenColourForTest (const juce::String& text) { return setScreenColour (text); }
+    bool setInstrumentColoursForTest (const juce::String& text) { return setInstrumentColours (text); }
     bool setFirstMeasureForTest (const juce::String& text) { return setFirstMeasure (text); }
     bool setTempoMapForTest (const juce::String& text) { return setTempoMap (text); }
     bool loadTempoFileForTest (const juce::File& file) { return loadTempoFile (file); }
@@ -377,6 +378,8 @@ private:
     void showPolyphonyReview();
     void showScreenColourEditor();
     bool setScreenColour (const juce::String& value);
+    void showInstrumentColourEditor();
+    bool setInstrumentColours (const juce::String& text);
     void showPitchInformation();
     void showTextReport (const juce::String& title, const juce::String& text);
     void showInstrumentEditor();

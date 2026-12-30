@@ -8230,6 +8230,29 @@ public:
             if (! overviewOk)
                 std::cout << "FAIL duration overview paint, time alignment or event selection\n";
             ok = ok && overviewOk;
+
+            const auto customColour = juce::Colour (0xff3452a0u);
+            const bool customApplied = lab->setInstrumentColoursForTest ("12:#3452A0, 900:000000")
+                && document.identity() != identity && document.undoCount() == undoCount + 1
+                && coloured.eventColourForTest (events.front()) == customColour
+                && coloured.eventColourForTest (events[1]) == customColour
+                && coloured.eventColourForTest (events.back()) == juce::Colours::black;
+            const auto paletteIdentity = document.identity();
+            const bool badPaletteRefused = ! lab->setInstrumentColoursForTest ("12:#123456, 12:#abcdef")
+                && ! lab->setInstrumentColoursForTest ("12:#abcd") && document.identity() == paletteIdentity;
+            const bool paletteReloaded = document.saveToText (text, error) && reopened.loadFromText (text, error)
+                && reopened.identity() == paletteIdentity
+                && reopened.composition().instrumentColours == document.composition().instrumentColours;
+            const bool paletteCleared = lab->setInstrumentColoursForTest ("")
+                && document.composition().instrumentColours.empty() && document.identity() == identity
+                && coloured.eventColourForTest (events.front()) == instrumentColour (12)
+                && document.undo() && document.identity() == paletteIdentity
+                && document.undo() && document.identity() == identity;
+            const bool paletteOk = customApplied && badPaletteRefused && paletteReloaded && paletteCleared;
+            if (! paletteOk)
+                std::cout << "FAIL custom instrument colours: applied=" << customApplied << " refused=" << badPaletteRefused
+                          << " reloaded=" << paletteReloaded << " cleared=" << paletteCleared << '\n';
+            ok = ok && paletteOk;
             const bool undone = document.undo() && document.identity() == before
                 && document.composition().voiceInstruments.empty();
             const bool instrumentOk = assigned && grouped && refused && reloaded && undone;
@@ -8239,7 +8262,7 @@ public:
                           << " reloaded=" << reloaded << " undone=" << undone << '\n';
             ok = ok && instrumentOk;
 
-            std::cout << (ok ? "score colours: palettes, dynamics, filters, instrument save and redraw shortcuts"
+            std::cout << (ok ? "score colours: palettes, dynamics, filters, custom instrument colours and redraw shortcuts"
                              : "FAIL the score colour mappings")
                       << std::endl;
             if (! ok)

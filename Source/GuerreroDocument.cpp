@@ -435,6 +435,17 @@ namespace upic
                 }
             }
 
+            if (! c.instrumentColours.empty())
+            {
+                h.text ("instrumentColours");
+                h.integer ((std::uint64_t) c.instrumentColours.size());
+                for (const auto& [instrument, rgb] : c.instrumentColours)
+                {
+                    h.integer ((std::uint64_t) instrument);
+                    h.integer ((std::uint64_t) rgb);
+                }
+            }
+
             if (c.stationWorkspace)
             {
                 const auto& station = *c.stationWorkspace;

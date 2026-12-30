@@ -37,6 +37,14 @@ bool readFilterId (const std::string& value, std::uint32_t minimum, std::uint32_
     return parsed.ec == std::errc {} && parsed.ptr == end && id >= minimum;
 }
 
+std::optional<std::uint32_t> readRgb (const juce::String& text)
+{
+    const auto hex = text.startsWithChar ('#') ? text.substring (1) : text;
+    if (hex.length() != 6 || ! hex.containsOnly ("0123456789ABCDEFabcdef"))
+        return std::nullopt;
+    return static_cast<std::uint32_t> (hex.getHexValue32());
+}
+
 class ScoreVoicePicker final : public juce::Component
 {
 public:
@@ -781,6 +789,7 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addSubMenu ("Scroll selection", scrollMenu, hasSelection);
         menu.addItem (4, "Score filters...", hasComposition());
         menu.addItem (15, "Choose voices...", hasComposition());
+        menu.addItem (24, "Instrument colours...", hasComposition());
         menu.addItem (5, "Clear score filters", scoreView.scoreVoiceFilter().has_value()
                       || ! scoreView.scoreMaterialFilter().empty() || ! scoreView.scoreInstrumentFilter().empty());
         auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
@@ -819,6 +828,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->editSelectedDurations (item == 16 || item == 18, item >= 18);
             else if (item >= 20 && item <= 23)
                 safe->scrollSelectedNotes (item == 21 || item == 23, item >= 22);
+            else if (item == 24)
+                safe->showInstrumentColourEditor();
             else if (item == 1 || item == 2)
                 safe->redrawScore (item == 2);
         });
@@ -2212,6 +2223,70 @@ bool CompositionLabComponent::setVoiceInstruments (const juce::String& text)
     return true;
 }
 
+void CompositionLabComponent::showInstrumentColourEditor()
+{
+    if (! hasComposition())
+        return;
+    juce::StringArray entries;
+    for (const auto& [instrument, rgb] : document->composition().instrumentColours)
+        entries.add (juce::String (instrument) + ":#" + juce::Colour (0xff000000u | rgb).toDisplayString (false));
+    auto* window = new juce::AlertWindow ("Instrument colours",
+        "Enter instrument IDs and hex colours, such as 12:#3452A0. Separate entries with commas or line breaks. "
+        "Delete an entry to restore its default colour.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("colours", entries.joinIntoString (", "), "Colours");
+    window->getTextEditor ("colours")->setMultiLine (true);
+    window->addButton ("Apply", 1);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
+         revision = document->revision()] (int choice)
+        {
+            if (choice == 1 && safe != nullptr && dialog != nullptr && safe->document == owner
+                && owner->revision() == revision)
+                safe->setInstrumentColours (dialog->getTextEditorContents ("colours"));
+        }), true);
+}
+
+bool CompositionLabComponent::setInstrumentColours (const juce::String& text)
+{
+    if (! hasComposition())
+        return false;
+    std::map<std::uint32_t, std::uint32_t> colours;
+    for (const auto& token : juce::StringArray::fromTokens (text, ", \t\r\n", {}))
+    {
+        if (token.isEmpty())
+            continue;
+        std::uint32_t instrument = 0;
+        const auto separator = token.indexOfChar (':');
+        const auto rgb = separator > 0 ? readRgb (token.substring (separator + 1)) : std::nullopt;
+        if (! rgb || ! readFilterId (token.substring (0, separator).toStdString(), 1, instrument)
+            || ! colours.emplace (instrument, *rgb).second)
+        {
+            status.setText ("Enter one hex colour per positive instrument ID. Check " + token + ".",
+                            juce::dontSendNotification);
+            return false;
+        }
+    }
+    if (colours.size() > guerrero::limits::kMaxVoicesPerComposition)
+    {
+        status.setText ("Too many instrument colours.", juce::dontSendNotification);
+        return false;
+    }
+    auto& current = document->composition().instrumentColours;
+    if (current != colours)
+    {
+        current = std::move (colours);
+        if (! recordDocumentChange ("Set instrument colours"))
+            return false;
+        refreshAfterEdit();
+    }
+    setScoreColourMode (static_cast<int> (compositionlab::ScoreColourMode::Instrument) + 1);
+    status.setText ("Instrument colours applied.", juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::showCompositionData()
 {
     const auto data = compositionData();
@@ -2249,13 +2324,13 @@ bool CompositionLabComponent::setScreenColour (const juce::String& value)
         scoreView.setPlotTint (std::nullopt);
         return true;
     }
-    const auto hex = text.startsWithChar ('#') ? text.substring (1) : text;
-    if (hex.length() != 6 || ! hex.containsOnly ("0123456789ABCDEFabcdef"))
+    const auto rgb = readRgb (text);
+    if (! rgb)
     {
         status.setText ("Enter a six-digit hex colour for the score grid.", juce::dontSendNotification);
         return false;
     }
-    scoreView.setPlotTint (juce::Colour ((juce::uint32) hex.getHexValue32()).withAlpha (1.0f));
+    scoreView.setPlotTint (juce::Colour (0xff000000u | *rgb));
     return true;
 }
 

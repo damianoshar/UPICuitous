@@ -1820,6 +1820,9 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
             dynamics = level->second;
     const auto instrument = colourMode == compositionlab::ScoreColourMode::Instrument
         ? instrumentForVoice (event.voiceId) : 0;
+    if (instrument != 0 && composition != nullptr)
+        if (const auto colour = composition->instrumentColours.find (instrument); colour != composition->instrumentColours.end())
+            return juce::Colour (0xff000000u | colour->second);
     return compositionlab::scoreEventColour (
         colourMode, (int) event.materialId,
         event.pitch.has_value() ? (int) event.pitch->value : -1,
