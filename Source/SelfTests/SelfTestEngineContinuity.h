@@ -13,6 +13,7 @@
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
+#include "SelfTestAccess.h"
 #include <cstdint>
 #include <cstring>
 #include "../AllocCounter.h"
@@ -234,6 +235,85 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 maxDiff = juce::jmax(maxDiff, (double) std::abs(ref[(size_t) i] - split[(size_t) i]));
             check(maxDiff < 1e-4, "engine reset keeps the oscillator phase (no click)",
                   "max diff " + juce::String(maxDiff, 6));
+        }
+
+        // U13: a voice is stamped with an arc's id and given back only in bulk, so the next
+        // page's arc can wear that id again. The reset a page join runs is what makes that
+        // safe - not the piece format's arc cap - and noteOffArc reaching every sounding pool
+        // is what would make it safe to release one arc at a time. Neither was tested.
+        {
+            auto waves = upic::defaultWaveforms();
+            auto envs = upic::defaultEnvelopes();
+            auto mkArc = [] (int id, int mode) {
+                upic::Arc a; a.id = id; a.mode = mode; a.intensity = 1.0f; a.refFreq = 220.0;
+                a.points = { { 0.0, 220.0 }, { 0.45, 220.0 } };
+                if (mode == 3) a.pmIndex = 3.0;
+                if (mode == 5) a.addCount = 8;
+                return a;
+            };
+            // one arc in each sounding pool: sample, phase modulation, additive bank, live
+            auto poolPage = [&mkArc] (int sampleId) {
+                upic::Page pg; pg.durationSec = 0.5;
+                pg.arcs.push_back (mkArc (31, 1)); pg.arcs.back().sampleId = sampleId;
+                pg.arcs.push_back (mkArc (32, 3));
+                pg.arcs.push_back (mkArc (33, 5));
+                pg.arcs.push_back (mkArc (34, 2));
+                return pg;
+            };
+            auto playPage = [&] (UpicEngine& e, const upic::Page& pg, std::vector<float>& out) {
+                out.assign ((size_t) total, 0.0f);
+                int pos = 0;
+                while (pos < total)
+                {
+                    const int n = juce::jmin (256, total - pos);
+                    e.setLiveInput (ring.data(), nullptr, ringSize, write0 + pos, true);
+                    e.render (pg, (double) pos / sr, waves, envs, slots,
+                              out.data() + pos, nullptr, n, 0.8f);
+                    pos += n;
+                }
+            };
+
+            // Page B asks the sample arc for the ramp material where page A had the sine, so
+            // an arc that inherited page A's voice would come out sounding like the sine.
+            std::vector<float> afterJoin, fresh;
+            {
+                UpicEngine e; e.prepare ((double) sr, 8192);
+                std::vector<float> heard;
+                playPage (e, poolPage (1), heard);
+                e.reset();
+                playPage (e, poolPage (2), afterJoin);
+            }
+            {
+                UpicEngine e; e.prepare ((double) sr, 8192);
+                playPage (e, poolPage (2), fresh);
+            }
+            double joinDiff = 0.0;
+            for (int i = 0; i < total; ++i)
+                joinDiff = juce::jmax (joinDiff, (double) std::abs (afterJoin[(size_t) i]
+                                                                 - fresh[(size_t) i]));
+            check (joinDiff < 1e-6, "U13 a page join leaves the next page no voice to inherit",
+                   "max diff " + juce::String (joinDiff, 8));
+
+            // Each id has to hand back its own slot and nothing else's. Before the PM pool
+            // had a release by id this opened on the PM arc freeing nothing.
+            {
+                UpicEngine e; e.prepare ((double) sr, 8192);
+                std::vector<float> heard;
+                playPage (e, poolPage (1), heard);
+                const int held = SelfTestAccess::activeVoiceCount (e);
+                const int ids[4] = { 31, 32, 33, 34 };
+                int stuck = 0;
+                for (const int id : ids)
+                {
+                    const int before = SelfTestAccess::activeVoiceCount (e);
+                    e.noteOffArc (id);
+                    if (SelfTestAccess::activeVoiceCount (e) != before - 1) ++stuck;
+                }
+                check (held == 4 && stuck == 0 && SelfTestAccess::activeVoiceCount (e) == 0,
+                       "U13 noteOffArc gives back the voice of every pool it names",
+                       juce::String (held) + " held, " + juce::String (stuck)
+                           + " pool(s) kept their voice");
+            }
         }
     }
 

@@ -78,6 +78,7 @@ public:
     // they re-anchor at the freeze position.
     void copyOscillatorPhasesFrom(const UpicEngine& other);
 
+    // Give one arc its voices back in every sounding pool, leaving the other arcs alone.
     void noteOffArc(int arcId);
 
     void setScrubPreview(bool on);
@@ -344,8 +345,12 @@ private:
     // (the message thread), and a reset only marks the slots free, so the
     // audio thread neither allocates nor frees.
     //
-    // The cap is the piece format's arc cap (H13, U6 option A): a page
-    // cannot hold more arcs than that, so the pool cannot run out.
+    // A slot is taken by the first free entry and stamped with the arc's id, so occupancy
+    // counts the distinct ids seen since the pools were last emptied, not the arcs sounding
+    // now. One page cannot outgrow the pool because the transport resets at every page join,
+    // loop wrap and stop - not because of the arc cap: ids are page-local and never recycled
+    // (Page.h nextArcId), and the piece format lets them reach limits::kMaxItemId, which is
+    // far past kPoolCapacity.
     // WP10: the page cap is 4000 arcs, so the pool holds 4096.
     static constexpr int kPoolCapacity = 4096; // >= kMaxArcsPerPage (4000)
     static_assert (kPoolCapacity >= upic::limits::kMaxArcsPerPage,
@@ -451,6 +456,12 @@ private:
     // already there. Nothing in them allocates: the pool's storage was
     // reserved in prepare() (the message thread), and a slot keeps its
     // buffers when it is released.
+    //
+    // A released slot is not empty, so handing one to a new arc has to drop the
+    // previous tenant's voice: the PM pool clears its phases and the bank pool
+    // invalidates its shape stamp, which is what forces the bank to re-seed.
+    // The sample and live pools keep their vocoder memory and re-anchor at the
+    // call site instead, where the arc's own position is known.
 
     static PhaseSlot* phaseSlotFor (std::vector<PhaseSlot>& pool, int id);
 
@@ -480,16 +491,21 @@ private:
 
     void releasePmSlots();
 
-    // Unlike the PM pool, the bank pool is released by arc id as well: a voice
-    // that is not freed when its arc stops holds its slot until the next reset,
-    // and noteOffArc is where a stopped arc gives its voice back.
+    void releasePmSlot (int id);
+
+    // A voice that is not freed when its arc stops holds its slot until the next reset, so
+    // every sounding pool has a release by id, PM included. noteOffArc is the one place
+    // that uses them, and nothing calls noteOffArc yet: a stopped arc's sample voice has a
+    // read position and a vocoder tail, and the bank pool keeps free-running state across a
+    // stop on purpose (v1.15), so releasing on the arc's own edge is a sound question and not
+    // only a capacity one.
     void releaseAdditiveSlots();
 
     void releaseAdditiveSlot (int id);
 
     // Take a free slot for an arc, or make a new one. The pool's storage is
-    // reserved, so this does not allocate (unless the pool is full, which
-    // the piece format's arc cap rules out).
+    // reserved, so this does not allocate. Null means the pool is full, and an
+    // arc whose slot cannot be had renders as nothing.
     SampleSlot* acquireSampleSlot (int id);
 
     LiveSlot* acquireLiveSlot (int id);

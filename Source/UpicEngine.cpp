@@ -118,6 +118,7 @@ void UpicEngine::noteOffArc(int arcId)
 {
         releasePhaseSlot (arcId);
         releaseSampleSlot (arcId);
+        releasePmSlot (arcId);
         releaseLiveSlot (arcId);
         releaseAdditiveSlot (arcId);
     }
@@ -481,7 +482,7 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 // node is allocated in the audio thread
                 PmSlot* pslot = pmSlotFor (pmVoices, arc.id);
                 if (pslot == nullptr) pslot = acquirePmSlot (arc.id);
-                if (pslot == nullptr) continue; // the pool is full (impossible in practice)
+                if (pslot == nullptr) continue; // the pool is full: this arc sounds as nothing
                 auto& voice = pslot->voice;
                 const auto settings = upic::phase_modulation::voiceSettings (
                     arc.pmOps, arc.pmFeedback, arc.pmRatio, arc.pmR2, arc.pmR3,
@@ -534,7 +535,7 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
             {
                 AdditiveSlot* aslot = additiveSlotFor (additiveVoices, arc.id);
                 if (aslot == nullptr) aslot = acquireAdditiveSlot (arc.id);
-                if (aslot == nullptr) continue; // the pool is full (impossible in practice)
+                if (aslot == nullptr) continue; // the pool is full: this arc sounds as nothing
                 auto& voice = aslot->voice;
                 const upic::additive::Preset bank { "", arc.addCount, arc.addRatioBase,
                                                     arc.addRolloff, arc.addOddOnly,
@@ -994,6 +995,11 @@ void UpicEngine::releaseLiveSlot(int id)
 void UpicEngine::releasePmSlots()
 { for (auto& s : pmVoices) s.id = -1; }
 
+void UpicEngine::releasePmSlot(int id)
+{
+        if (auto* s = pmSlotFor (pmVoices, id)) s->id = -1;
+    }
+
 void UpicEngine::releaseAdditiveSlots()
 { for (auto& s : additiveVoices) s.id = -1; }
 
@@ -1027,7 +1033,7 @@ UpicEngine::LiveSlot* UpicEngine::acquireLiveSlot(int id)
 UpicEngine::PmSlot* UpicEngine::acquirePmSlot(int id)
 {
         for (auto& s : pmVoices)
-            if (s.id < 0) { s.id = id; return &s; }
+            if (s.id < 0) { s.id = id; s.voice = upic::phase_modulation::VoiceState {}; return &s; }
         if (pmVoices.size() >= (size_t) kPoolCapacity) return nullptr;
         pmVoices.emplace_back();
         auto& s = pmVoices.back();
@@ -1038,7 +1044,9 @@ UpicEngine::PmSlot* UpicEngine::acquirePmSlot(int id)
 UpicEngine::AdditiveSlot* UpicEngine::acquireAdditiveSlot(int id)
 {
         for (auto& s : additiveVoices)
-            if (s.id < 0) { s.id = id; return &s; }
+            // The stamp is what decides a re-anchor, so an invalid one is how a recycled slot
+            // says it holds no bank: the arc that takes it seeds its own partials below.
+            if (s.id < 0) { s.id = id; s.shapeCount = -1; return &s; }
         if (additiveVoices.size() >= (size_t) kPoolCapacity) return nullptr;
         additiveVoices.emplace_back();
         auto& s = additiveVoices.back();
@@ -1195,7 +1203,7 @@ void UpicEngine::renderSampleArc(const upic::Arc& arc, const upic::SampleSlot& s
         if (freshVoice)
         {
             slot = acquireSampleSlot (arc.id);
-            if (slot == nullptr) return; // the pool is full (impossible in practice)
+            if (slot == nullptr) return; // the pool is full: this arc sounds as nothing
             // voice created on first contact (fresh after seek/reset): anchor
             // at the arc's start - varispeed at the integrated pitch-scaled
             // position, granular (stretch) at the arc progress, granular
@@ -1366,7 +1374,7 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
         if (slot == nullptr)
         {
             slot = acquireLiveSlot (arc.id);
-            if (slot == nullptr) return; // the pool is full (impossible in practice)
+            if (slot == nullptr) return; // the pool is full: this arc sounds as nothing
             upic::LiveShifter& ls = slot->shifter;
             // v1.33.4 (M21): the vocoder's working memory is only allocated
             // when the arc really plays through the vocoder
