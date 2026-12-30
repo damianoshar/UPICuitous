@@ -2222,6 +2222,7 @@ public:
                 && *std::max_element (lastMaterials.material.objectMaterials.begin(), lastMaterials.material.objectMaterials.end()) == 255
                 && colourReplay.success && colourReplay.provenance.outputHash == lastMaterials.provenance.outputHash;
 
+            const bool polygonScoreOk = checkPolygonScore (*lab);
             const bool scoreOk = checkIfsScore (*lab);
             polygonOk = polygonOk && objectPreview && ! objectView.isVisible();
             if (! objectPreview)
@@ -2232,7 +2233,7 @@ public:
                                     : "FAIL Chaos polygon point cloud") << '\n'
                       << (scoreOk ? "IFS score: capture, affine copies, chords, grace, limits, reload and paste"
                                   : "FAIL IFS score model, settings or paste") << '\n';
-            ok = ok && polygonOk && scoreOk;
+            ok = ok && polygonOk && polygonScoreOk && scoreOk;
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
             return;
@@ -13016,6 +13017,52 @@ private:
         if (! ok)
             std::cout << "FAIL IFS drawn map coordinates (" << (replace ? "replace" : "append")
                       << "): " << rows.joinIntoString ("; ") << '\n';
+        return ok;
+    }
+
+    static bool checkPolygonScore (CompositionLabComponent& lab)
+    {
+        auto document = std::make_unique<upic::GuerreroDocument>();
+        document->setComposition (guerrero::Composition {});
+        lab.setDocument (document.get());
+        lab.selectGenerator ("chaos-game");
+        auto& panel = lab.generatorPanelForTest();
+        const auto before = document->identity();
+        const bool prepared = panel.setParameterChoice ("mode", "polygon-score")
+            && panel.setParameterNumber ("iterations", 128)
+            && panel.setParameterNumber ("startBeat", 2)
+            && panel.setParameterNumber ("durationBeats", 4)
+            && panel.setParameterNumber ("voice", 6)
+            && panel.setParameterNumber ("material", 14)
+            && panel.setParameterNumber ("chaosCloudScale", 1)
+            && panel.setParameterNumber ("chaosDivX", 1)
+            && panel.setParameterChoice ("chaosDeltaMode", "global")
+            && panel.setParameterNumber ("chaosDelta", 0)
+            && panel.setParameterBoolean ("chaosIterationX", true)
+            && panel.setParameterBoolean ("chaosCloudVertexVoices", true)
+            && panel.setParameterBoolean ("chaosCloudVertexColours", true);
+        const auto hash = panel.previewHashForTest();
+        if (prepared)
+            panel.sendToDocumentForTest();
+        const auto saved = guerrero::saveComposition (document->composition());
+        auto loaded = guerrero::loadComposition (saved.text);
+        auto replay = std::make_unique<GeneratorLabPanel>();
+        replay->setComposition (&loaded.composition);
+        const auto& events = loaded.composition.events;
+        bool ok = prepared && saved.success && loaded.success && events.size() == 128
+            && loaded.composition.generatorPassages.size() == 1
+            && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash;
+        for (int i = 0; ok && i < 128; ++i)
+        {
+            const auto& event = events[(size_t) i];
+            ok = event.startTime == guerrero::RationalBeatTime (64 + i, 32)
+                && event.voiceId >= 6 && event.voiceId <= 8 && event.materialId == event.voiceId + 8;
+        }
+        lab.undoDocument();
+        ok = ok && document->identity() == before && document->composition().events.empty();
+        if (! ok)
+            std::cout << "FAIL Polygon score send, routing, replay or undo " << panel.statusTextForTest() << '\n';
+        lab.setDocument (nullptr);
         return ok;
     }
 
