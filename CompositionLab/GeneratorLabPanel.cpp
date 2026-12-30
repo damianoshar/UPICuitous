@@ -2193,10 +2193,12 @@ class ImageContourView final : public juce::Component
 public:
     ImageContourView (guerrero::generator::GeneratedMaterial cloud,
                       std::vector<guerrero::MusicalEvent> notes, bool startInMatrix,
+                      juce::StringArray exclusionLines,
+                      std::function<juce::String (juce::String)> editExclusions,
                       std::function<void (std::vector<guerrero::MusicalEvent>)> copy,
                       std::function<juce::String (const std::vector<guerrero::MusicalEvent>&)> send)
         : points (std::move (cloud.objectPoints)), materials (std::move (cloud.objectMaterials)),
-          events (std::move (notes))
+          events (std::move (notes)), lines (std::move (exclusionLines))
     {
         view.setName ("Image contour view");
         view.addItem ("Contour", contour);
@@ -2217,6 +2219,7 @@ public:
         {
             copyForPaste.setVisible (view.getSelectedId() == scoreMatrix);
             sendToScore.setVisible (view.getSelectedId() == scoreMatrix);
+            updateExclusionButtons();
             repaint();
         };
         addAndMakeVisible (view);
@@ -2249,6 +2252,28 @@ public:
                 dialog->exitModalState (1);
         };
         addChildComponent (sendToScore);
+        addChildComponent (addExclusion);
+        addChildComponent (clearExclusions);
+        addExclusion.setTooltip ("Drag on the image, then keep the points on the left side of the arrow");
+        clearExclusions.setTooltip ("Restore the full contours for the selected territories");
+        const auto apply = [this, edit = std::move (editExclusions)] (juce::String entry)
+        {
+            const auto error = edit (std::move (entry));
+            if (error.isNotEmpty())
+                transferStatus.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        addExclusion.onClick = [this, apply]
+        {
+            if (! pendingLine)
+                return;
+            const auto [start, end] = *pendingLine;
+            apply (juce::String (start.x, 9) + "," + juce::String (start.y, 9)
+                   + "," + juce::String (end.x, 9) + "," + juce::String (end.y, 9));
+        };
+        clearExclusions.onClick = [apply] { apply ({}); };
+        updateExclusionButtons();
         transferStatus.setColour (juce::Label::textColourId, compositionlab::ui::labErrorColour());
         addAndMakeVisible (transferStatus);
     }
@@ -2258,24 +2283,49 @@ public:
         auto area = getLocalBounds().reduced (12);
         auto controls = area.removeFromTop (28);
         view.setBounds (controls.removeFromLeft (168));
+        auto geometryControls = controls;
+        addExclusion.setBounds (geometryControls.removeFromLeft (150).withTrimmedLeft (4));
+        clearExclusions.setBounds (geometryControls.removeFromLeft (90).withTrimmedLeft (4));
         sendToScore.setBounds (controls.removeFromRight (118));
         copyForPaste.setBounds (controls.removeFromRight (126).withTrimmedRight (4));
         transferStatus.setBounds (area.removeFromTop (24));
     }
 
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        drawingExclusion = false;
+        if (! event.mods.isLeftButtonDown() || ! isGeometryView() || points.empty()
+            || ! plotBounds().contains (event.position))
+            return;
+        const auto start = imagePoint (event.position);
+        pendingLine = std::pair {start, start};
+        drawingExclusion = true;
+        transferStatus.setText ({}, juce::dontSendNotification);
+        updateExclusionButtons();
+        repaint();
+    }
+
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        if (! drawingExclusion)
+            return;
+        pendingLine->second = imagePoint (event.position);
+        updateExclusionButtons();
+        repaint();
+    }
+
+    void mouseUp (const juce::MouseEvent&) override { drawingExclusion = false; }
+
     void paint (juce::Graphics& g) override
     {
         using namespace compositionlab::ui;
         g.fillAll (labPanelColour());
-        auto plot = getLocalBounds().reduced (12);
-        plot.removeFromTop (60);
-        plot.removeFromLeft (52);
-        plot.removeFromBottom (38);
+        const auto plot = plotBounds().toNearestInt();
         g.setColour (labOutlineColour());
         g.drawRect (plot);
 
         const auto mode = view.getSelectedId();
-        const bool geometry = mode == contour || mode == luminance || mode == materialColours;
+        const bool geometry = isGeometryView();
         const bool matrix = mode == scoreMatrix;
         if (geometry ? points.empty() : events.empty())
             return;
@@ -2317,6 +2367,22 @@ public:
                     g.setColour (compositionlab::materialColour (materials.empty() ? 0 : static_cast<int> (materials[i])));
                 draw (point.x, point.y);
             }
+            const auto drawExclusion = [&] (juce::Point<float> start, juce::Point<float> end)
+            {
+                g.drawArrow ({plotBounds().getRelativePoint (start.x, 1.0f - start.y),
+                              plotBounds().getRelativePoint (end.x, 1.0f - end.y)}, 1.5f, 7.0f, 9.0f);
+            };
+            g.setColour (labDimTextColour());
+            for (const auto& entry : lines)
+            {
+                const auto fields = splitListItems (entry, ',');
+                if (fields.size() == 4)
+                    drawExclusion ({fields[0].getFloatValue(), fields[1].getFloatValue()},
+                                   {fields[2].getFloatValue(), fields[3].getFloatValue()});
+            }
+            g.setColour (labTextColour());
+            if (pendingLine && pendingLine->first != pendingLine->second)
+                drawExclusion (pendingLine->first, pendingLine->second);
         }
         else
         {
@@ -2362,12 +2428,40 @@ public:
 
 private:
     enum { contour = 1, luminance, pitches, durations, scoreMatrix, materialColours };
+    bool isGeometryView() const
+    {
+        const auto mode = view.getSelectedId();
+        return mode == contour || mode == luminance || mode == materialColours;
+    }
+    juce::Rectangle<float> plotBounds() const
+    {
+        return getLocalBounds().reduced (12).withTrimmedTop (60).withTrimmedLeft (52).withTrimmedBottom (38).toFloat();
+    }
+    juce::Point<float> imagePoint (juce::Point<float> position) const
+    {
+        const auto plot = plotBounds();
+        return {juce::jlimit (0.0f, 1.0f, (position.x - plot.getX()) / plot.getWidth()),
+                juce::jlimit (0.0f, 1.0f, (plot.getBottom() - position.y) / plot.getHeight())};
+    }
+    void updateExclusionButtons()
+    {
+        const bool geometry = isGeometryView();
+        addExclusion.setVisible (geometry);
+        addExclusion.setEnabled (lines.size() < 16 && pendingLine && pendingLine->first != pendingLine->second);
+        clearExclusions.setVisible (geometry);
+        clearExclusions.setEnabled (! lines.isEmpty());
+    }
     std::vector<guerrero::geometry::Point3> points;
     std::vector<guerrero::MaterialId> materials;
     std::vector<guerrero::MusicalEvent> events;
+    juce::StringArray lines;
+    std::optional<std::pair<juce::Point<float>, juce::Point<float>>> pendingLine;
+    bool drawingExclusion = false;
     juce::ComboBox view;
     juce::TextButton copyForPaste {"Copy for paste"};
     juce::TextButton sendToScore {"Send to score"};
+    juce::TextButton addExclusion {"Add exclusion line"};
+    juce::TextButton clearExclusions {"Clear lines"};
     juce::Label transferStatus;
 };
 
@@ -5378,8 +5472,34 @@ void GeneratorLabPanel::showImageContourView (bool startInMatrix)
                 return juce::String ("Reopen the matrix from the destination score.");
             return safe->appendGeneratedEvents (events, "Send image matrix to score", &recipe);
         };
+    const auto exclusions = splitListItems (juce::String (params.at ("imageContourExclusionLines").text), ';');
+    auto editExclusions = [safe, seed] (juce::String entry)
+    {
+        if (safe == nullptr || safe->selectedId() != "image-contours")
+            return juce::String ("Reopen the image contours before editing exclusion lines.");
+        auto candidate = safe->collectParams();
+        juce::StringArray next;
+        if (entry.isNotEmpty())
+        {
+            next = splitListItems (juce::String (candidate.at ("imageContourExclusionLines").text), ';');
+            next.add (entry);
+        }
+        candidate["imageContourOutput"] = GeneratorParam::makeText ("point-cloud");
+        candidate["imageContourExclusionLines"] = GeneratorParam::makeText (joinListItems (next, ';').toStdString());
+        const auto checked = safe->registry.run ("image-contours", candidate, seed);
+        if (! checked.success)
+            return juce::String (checked.error);
+        safe->setParameterList ("imageContourExclusionLines", next);
+        juce::MessageManager::callAsync ([safe]
+        {
+            if (safe != nullptr && safe->selectedId() == "image-contours")
+                safe->showImageContourView();
+        });
+        return juce::String {};
+    };
     auto inspector = std::make_unique<ImageContourView> (std::move (cloud.material),
                                                         std::move (score.material.events), startInMatrix,
+                                                        exclusions, std::move (editExclusions),
                                                         std::move (copy), std::move (send));
     inspector->setSize (540, 420);
     juce::DialogWindow::LaunchOptions options;

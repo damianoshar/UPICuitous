@@ -2248,7 +2248,29 @@ public:
                         for (int id = 1; id <= 6; ++id)
                             inspectorOk = inspectorOk && view->isItemEnabled (id);
                     }
-                inspector->exitModalState (0);
+                auto& editor = *inspector->getContentComponent();
+                auto* addExclusion = findLabButton (editor, "Add exclusion line");
+                bool drawOk = addExclusion != nullptr && addExclusion->isVisible() && ! addExclusion->isEnabled();
+                if (drawOk)
+                {
+                    const auto now = juce::Time::getCurrentTime();
+                    const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
+                    const auto modifiers = juce::ModifierKeys::leftButtonModifier;
+                    const auto start = juce::Point<float> {296.0f, 369.0f};
+                    const auto end = juce::Point<float> {296.0f, 72.0f};
+                    editor.mouseDown ({mouse, start, modifiers, 1, 0, 0, 0, 0, &editor, &editor, now, start, now, 1, false});
+                    editor.mouseDrag ({mouse, end, modifiers, 1, 0, 0, 0, 0, &editor, &editor, now, start, now, 1, true});
+                    editor.mouseUp ({mouse, end, {}, 0, 0, 0, 0, 0, &editor, &editor, now, start, now, 1, true});
+                    drawOk = addExclusion->isEnabled();
+                    if (drawOk)
+                        addExclusion->onClick();
+                    const auto* cropped = imagePanel.previewEvents();
+                    drawOk = drawOk && imagePanel.getParameterListForTest ("imageContourExclusionLines").size() == 1
+                        && cropped != nullptr && cropped->size() == 8;
+                }
+                if (inspector->isCurrentlyModal())
+                    inspector->exitModalState (0);
+                inspectorOk = imagePanel.setParameterList ("imageContourExclusionLines", {}) && inspectorOk && drawOk;
             }
             cloudOk = cloudOk && inspectorOk && imagePanel.previewHashForTest() == scoreHash;
 
