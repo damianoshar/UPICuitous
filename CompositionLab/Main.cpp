@@ -1513,6 +1513,7 @@ public:
                     filter->setValue (100, juce::sendNotificationSync);
                     const auto strongest = table->getText();
                     chartOk = viewsOk && swatchesOk && pickedInterval
+                              && filter->isEnabled() && auditionFilter->isEnabled()
                               && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
                               && measured.contains ("1.59995:1") && measured.contains ("813.63 cents")
                               && secondLine->getSelectedId() == 4 && firstLine->getSelectedId() == 0
@@ -1653,6 +1654,7 @@ public:
                             spectraPicker->exitModalState (0);
                     }
                     switchOk = switchOk && findLabButton (chart, "Element: Copper") != nullptr
+                        && filter->isEnabled() && auditionFilter->isEnabled()
                         && table->getText().contains ("324.7540000") && ! table->getText().contains ("656.3000000")
                         && selectedAuditionLine != nullptr && selectedAuditionLine->getText() == "324.754 nm"
                         && auditionFilter->getValue() == 100 && ! stop->isEnabled()

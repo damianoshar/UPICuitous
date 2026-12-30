@@ -3464,7 +3464,6 @@ public:
         threshold.setTitle ("Chart minimum intensity");
         threshold.setRange (0.0, 100.0, 1.0);
         threshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
-        threshold.setEnabled (strongest > 0);
         threshold.onValueChange = [this] { updateLines(); };
         addAndMakeVisible (threshold);
         for (size_t i = 0; i < bands.size(); ++i)
@@ -3538,7 +3537,6 @@ public:
         auditionThreshold.setTitle ("Audition minimum intensity");
         auditionThreshold.setRange (0.0, 100.0, 1.0);
         auditionThreshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
-        auditionThreshold.setEnabled (strongest > 0);
         auditionThreshold.onValueChange = [this] { updateAudition(); };
         addAndMakeVisible (auditionThreshold);
         addAndMakeVisible (sendStatus);
@@ -3599,6 +3597,8 @@ public:
         strongest = 0;
         for (const auto& line : lines)
             strongest = std::max (strongest, line.relativeIntensity);
+        threshold.setEnabled (strongest > 0);
+        auditionThreshold.setEnabled (strongest > 0);
         for (auto& band : bands)
         {
             band.setEnabled (strongest > 0);
