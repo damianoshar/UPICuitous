@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "../AdditiveVoice.h"
+#include "../MainComponent.h"
+#include "SelfTestAccess.h"
 
 //==============================================================================
 // U9: the additive voice - a bank of partials that rides the arc's own frequency.
@@ -14,8 +16,7 @@
 // WaveformShapes.h turns a list of amplitudes into one stored cycle, so the
 // spectrum is fixed at the moment the wave is made and a glissando drags that
 // fixed spectrum underneath the pitch. The live form is what the machine had as
-// its second kind of oscillator, and this suite is its contract before the
-// engine is asked to use it:
+// its second kind of oscillator, and this suite is its contract:
 //
 // - the ceiling: Pape's figure of sixty-four oscillators to a page, applied to a
 //   single bank, with the citation kept apart from Xenakis's sixty-four stored
@@ -27,7 +28,9 @@
 // - the level: a wide bank sums to more than full scale, so normalisation is the
 //   rule and turning it off is allowed to overload, on purpose;
 // - the reuse: a slot taken from the engine's pool starts at the new bank's own
-//   start phases, because the alternative is an arc inheriting a timbre.
+//   start phases, because the alternative is an arc inheriting a timbre;
+// - the wiring: a mode-5 arc is routed to the voice, carries its own bank fields
+//   to it, and gives the slot back when the engine stops.
 
 namespace
 {
@@ -225,5 +228,174 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
         check (std::abs (first - 0.70710678f) < 1e-4f,
                "U9 a fresh bank sounds at its own start phase",
                juce::String (first));
+    }
+
+    // --- the engine plays it (U9e) ----------------------------------------
+    //
+    // Everything above is the model's own contract. These rows are the wiring's:
+    // that a mode-5 arc is handed to the additive voice instead of falling through
+    // to the wavetable renderer, that the arc's five bank fields reach the voice
+    // rather than being dropped on the way, and that the pool the voices live in is
+    // emptied when the engine stops. They are written as comparisons rather than as
+    // expected samples on purpose - what one second of a sum of partials looks like
+    // belongs to the section above, and a row that re-derives it here would only
+    // duplicate a failure.
+    {
+        auto bankArc = [] (int id, int count, double base, double rolloff,
+                           bool oddOnly, bool normalise) {
+            upic::Arc a;
+            a.id = id; a.mode = 5; a.intensity = 1.0f;
+            a.addCount = count; a.addRatioBase = base; a.addRolloff = rolloff;
+            a.addOddOnly = oddOnly; a.addNormalise = normalise;
+            return a;
+        };
+
+        juce::AudioBuffer<float> eight, wide, odd, norm32, raw32, empty;
+
+        const float seconds = 1.0f;
+
+        struct Measured
+        {
+            float peak = 0.0f;
+            bool finite = true;
+        };
+
+        auto measure = [] (const juce::AudioBuffer<float>& buf) {
+            Measured m;
+            for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+                for (int i = 0; i < buf.getNumSamples(); ++i)
+                {
+                    const float v = buf.getSample (ch, i);
+                    if (! std::isfinite (v)) { m.finite = false; continue; }
+                    m.peak = std::max (m.peak, std::abs (v));
+                }
+            return m;
+        };
+
+        auto renderOne = [seconds] (const upic::Arc& a, juce::AudioBuffer<float>& buf) {
+            upic::Page pg; pg.durationSec = seconds;
+            upic::Arc drawn = a;
+            drawn.points = { { 0.0, 220.0 }, { (double) seconds, 220.0 } };
+            pg.arcs.push_back (drawn);
+            buf.setSize (2, (int) (kRate * seconds));
+            buf.clear();
+            std::vector<upic::Envelope> envs;
+            upic::Envelope flat; flat.presetFlat(); envs.push_back (flat);
+            std::vector<upic::SampleSlot> noSlots;
+            UpicEngine e; e.prepare (kRate, 8192);
+            e.renderPageOffline (pg, upic::defaultWaveforms(), envs, noSlots, buf, kRate, 1.0f);
+        };
+
+        renderOne (bankArc (1, 8, 1.0, 0.5, false, true), eight);
+        const Measured m8 = measure (eight);
+        check (m8.peak > 0.02f && m8.finite,
+               "U9e a mode-5 arc sounds through the engine",
+               juce::String (m8.peak, 4) + (m8.finite ? " finite" : " not finite"));
+
+        // A bank with no partials is the machine's rest written as a voice: the
+        // arc still exists, the arc still holds a place in the pool, and nothing
+        // comes out. Silence here is a property of the wiring, not of an empty
+        // buffer, which is why the row reads the peak and not the file size.
+        renderOne (bankArc (2, 0, 1.0, 0.5, false, true), empty);
+        const Measured m0 = measure (empty);
+        check (m0.peak == 0.0f, "U9e a bank with no partials is silent",
+               juce::String (m0.peak, 6));
+
+        renderOne (bankArc (3, 16, 1.0, 0.5, false, true), wide);
+        auto differing = [] (const juce::AudioBuffer<float>& a,
+                             const juce::AudioBuffer<float>& b) {
+            int n = 0;
+            const int count = std::min (a.getNumSamples(), b.getNumSamples());
+            for (int i = 0; i < count; ++i)
+                if (std::abs (a.getSample (0, i) - b.getSample (0, i)) > 1e-3f) ++n;
+            return n;
+        };
+        const int widthDiffs = differing (wide, eight);
+        check (widthDiffs > (int) (kRate * 0.1),
+               "U9e a wider bank changes the sound at the same pitch",
+               juce::String (widthDiffs) + " samples differ (expect over "
+               + juce::String ((int) (kRate * 0.1)) + ")");
+
+        renderOne (bankArc (4, 8, 1.0, 0.5, true, true), odd);
+        const int oddDiffs = differing (odd, eight);
+        check (oddDiffs > (int) (kRate * 0.1),
+               "U9e the arc's odd-only flag reaches the bank it sounds",
+               juce::String (oddDiffs) + " samples differ");
+
+        // The level row compares the two renderings of one bank rather than naming
+        // a peak, because the page's own gain, the master fader and the edge fades
+        // all stand between the voice and the buffer, and a threshold would be a
+        // test of them. Dividing by the bank's weight has to show up as a lower
+        // peak whatever else is applied to both.
+        renderOne (bankArc (5, 32, 1.0, 0.05, false, true), norm32);
+        renderOne (bankArc (6, 32, 1.0, 0.05, false, false), raw32);
+        const Measured nrm = measure (norm32), unr = measure (raw32);
+        check (unr.peak > nrm.peak * 2.0f && unr.finite,
+               "U9e the arc's normalise flag decides the bank's level",
+               juce::String (nrm.peak, 3) + " against " + juce::String (unr.peak, 3));
+
+        // A drawn slope has to move the partials with it. The row reads the pitch
+        // back out of the buffer as period counts, because that is the one thing a
+        // fixed spectrum dragged under a glissando cannot do: it would report the
+        // same count in both halves of a page that climbs fivefold.
+        {
+            upic::Arc sweep = bankArc (7, 8, 1.0, 0.5, false, true);
+            upic::Page pg; pg.durationSec = 4.0;
+            sweep.points = { { 0.0, 150.0 }, { 4.0, 1200.0 } };
+            pg.arcs.push_back (sweep);
+            juce::AudioBuffer<float> buf;
+            buf.setSize (2, (int) (kRate * 4));
+            buf.clear();
+            std::vector<upic::Envelope> envs;
+            upic::Envelope flat; flat.presetFlat(); envs.push_back (flat);
+            std::vector<upic::SampleSlot> noSlots;
+            UpicEngine e; e.prepare (kRate, 8192);
+            e.renderPageOffline (pg, upic::defaultWaveforms(), envs, noSlots, buf, kRate, 1.0f);
+            auto crossings = [&buf] (int from, int to) {
+                int n = 0; bool high = false;
+                for (int i = from; i < to; ++i)
+                {
+                    const float v = buf.getSample (0, i);
+                    if (! std::isfinite (v)) continue;
+                    if (! high && v > 0.0f) { high = true; ++n; }
+                    else if (high && v < 0.0f) high = false;
+                }
+                return n;
+            };
+            const int low = crossings (0, (int) (kRate * 0.5));
+            const int high = crossings ((int) (kRate * 3.5), (int) (kRate * 4.0));
+            check (low > 0 && high > low * 3,
+                   "U9e a mode-5 glissando moves the bank with the arc",
+                   juce::String (low) + " crossings per half second against "
+                   + juce::String (high));
+        }
+
+        // Two arcs, two voices, and a stop that empties the pool. The second half is
+        // the reason this row is here rather than in the model section: the additive
+        // pool is new state on an engine that is prepared and reset again between an
+        // edit, an export and a take, and a slot that survives a reset is a voice
+        // that keeps sounding a bank nobody asked for.
+        {
+            upic::Page pg; pg.durationSec = 1.0;
+            upic::Arc a1 = bankArc (11, 4, 1.0, 0.5, false, true);
+            a1.points = { { 0.0, 300.0 }, { 1.0, 300.0 } };
+            upic::Arc a2 = bankArc (12, 8, 2.0, 0.5, false, true);
+            a2.points = { { 0.0, 300.0 }, { 1.0, 300.0 } };
+            pg.arcs.push_back (a1); pg.arcs.push_back (a2);
+            juce::AudioBuffer<float> buf;
+            buf.setSize (2, (int) kRate);
+            buf.clear();
+            std::vector<upic::Envelope> envs;
+            upic::Envelope flat; flat.presetFlat(); envs.push_back (flat);
+            std::vector<upic::SampleSlot> noSlots;
+            UpicEngine e; e.prepare (kRate, 8192);
+            e.renderPageOffline (pg, upic::defaultWaveforms(), envs, noSlots, buf, kRate, 1.0f);
+            const int held = SelfTestAccess::activeVoiceCount (e);
+            e.reset();
+            const int after = SelfTestAccess::activeVoiceCount (e);
+            check (held == 2 && after == 0,
+                   "U9e two banks hold two voices and a stop empties the pool",
+                   juce::String (held) + " held, " + juce::String (after) + " after reset");
+        }
     }
 }

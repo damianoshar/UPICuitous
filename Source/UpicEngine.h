@@ -3,6 +3,7 @@
 #include "UpicModel.h"
 #include "LivePitch.h"
 #include "PhaseModulation.h"
+#include "AdditiveVoice.h"
 #include <map>
 #include <algorithm>
 #include <atomic>
@@ -359,11 +360,18 @@ private:
     struct PhaseSlot { int id = -1; double phase = 0.0; };
     struct SampleSlot { int id = -1; upic::SampleVoice voice; };
     struct PmSlot { int id = -1; upic::phase_modulation::VoiceState voice; };
+    // The slot remembers the bank shape it was anchored at, so a glissando keeps its
+    // partials' phases and an edited bank re-anchors - the alternative is a voice that
+    // continues another arc's timbre, which is the thing U9's reuse row forbids.
+    struct AdditiveSlot { int id = -1; upic::additive::VoiceState voice;
+                          int shapeCount = -1; double shapeRatioBase = 0.0; double shapeRolloff = 0.0;
+                          bool shapeOdd = false; bool shapeNormalise = false; };
     struct LiveSlot { int id = -1; upic::LiveShifter shifter; };
 
     std::vector<PhaseSlot> phases;
     std::vector<SampleSlot> sampleVoices; // mode-1 voice state per arc
     std::vector<PmSlot> pmVoices; // mode-3 PM voice state per arc
+    std::vector<AdditiveSlot> additiveVoices; // mode-5 additive bank state per arc
     std::vector<float> scratch; // per-block accumulation, reserved in prepare()
 
     // WP6.3: the per-channel buckets. Routing is on only when the piece has
@@ -450,6 +458,8 @@ private:
 
     static PmSlot* pmSlotFor (std::vector<PmSlot>& pool, int id);
 
+    static AdditiveSlot* additiveSlotFor (std::vector<AdditiveSlot>& pool, int id);
+
     static LiveSlot* liveSlotFor (std::vector<LiveSlot>& pool, int id);
 
     // The phase of an arc, creating the slot if the arc is new. The slot's
@@ -470,6 +480,13 @@ private:
 
     void releasePmSlots();
 
+    // Unlike the PM pool, the bank pool is released by arc id as well: a voice
+    // that is not freed when its arc stops holds its slot until the next reset,
+    // and noteOffArc is where a stopped arc gives its voice back.
+    void releaseAdditiveSlots();
+
+    void releaseAdditiveSlot (int id);
+
     // Take a free slot for an arc, or make a new one. The pool's storage is
     // reserved, so this does not allocate (unless the pool is full, which
     // the piece format's arc cap rules out).
@@ -478,6 +495,8 @@ private:
     LiveSlot* acquireLiveSlot (int id);
 
     PmSlot* acquirePmSlot (int id);
+
+    AdditiveSlot* acquireAdditiveSlot (int id);
 
     double overflowPhase = 0.0; // the fallback when the phase pool is full
 

@@ -221,7 +221,7 @@ void upic::runAudioThreadChecks (upic::SelfTest& t)
         upic::Envelope flat; flat.presetFlat();
         std::vector<upic::Envelope> envs { flat };
 
-        // a page with an oscillator, a sample, a PM and a live arc
+        // a page with an oscillator, a sample, a PM, a live and a bank arc
         upic::Page pg; pg.durationSec = 10.0;
         upic::Arc osc; osc.id = 1; osc.mode = 0; osc.refFreq = 220.0; osc.intensity = 1.0f;
         osc.points = { { 0.0, 220.0 }, { 10.0, 220.0 } };
@@ -231,7 +231,13 @@ void upic::runAudioThreadChecks (upic::SelfTest& t)
         pm.points = { { 0.0, 220.0 }, { 10.0, 220.0 } };
         upic::Arc live; live.id = 4; live.mode = 2; live.refFreq = 220.0; live.intensity = 1.0f;
         live.points = { { 0.0, 220.0 }, { 10.0, 220.0 } };
-        pg.arcs = { osc, smp, pm, live };
+        // U9e: the additive bank is the fourth pool the render can take from, and
+        // its settings object is a one-and-a-half kilobyte value returned per block,
+        // so it is the newest way to allocate on the audio thread by accident.
+        upic::Arc bank; bank.id = 5; bank.mode = 5; bank.refFreq = 220.0; bank.intensity = 1.0f;
+        bank.addCount = 16; bank.addRatioBase = 1.0; bank.addRolloff = 0.5;
+        bank.points = { { 0.0, 220.0 }, { 10.0, 220.0 } };
+        pg.arcs = { osc, smp, pm, live, bank };
 
         // the material
         upic::SampleSlot slot; slot.id = 1; slot.name = "sine220"; slot.sampleRate = sr;

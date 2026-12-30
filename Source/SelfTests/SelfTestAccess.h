@@ -1222,6 +1222,7 @@ struct SelfTestAccess
         int count = 0;
         for (const auto& s : engine.sampleVoices) if (s.id >= 0) ++count;
         for (const auto& s : engine.pmVoices)     if (s.id >= 0) ++count;
+        for (const auto& s : engine.additiveVoices) if (s.id >= 0) ++count;
         for (const auto& s : engine.liveShift)    if (s.id >= 0) ++count;
         return count;
     }

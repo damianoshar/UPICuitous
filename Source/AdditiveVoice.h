@@ -169,6 +169,7 @@ namespace upic::additive
         double ratioBase = 1.0; // partial k sits at ratioBase * (k + 1), or * (2k + 1)
         double rolloff = 0.5;   // amplitude falls as 1 / (1 + rolloff * k)
         bool oddOnly = false;
+        bool normalise = true;  // a wide bank is divided by its own weight unless told not to
     };
 
     inline const std::vector<Preset>& presets()
@@ -197,6 +198,6 @@ namespace upic::additive
                          1.0 / (1.0 + preset.rolloff * k),
                          0.0 };
         }
-        return voiceSettings (built.data(), count, true);
+        return voiceSettings (built.data(), count, preset.normalise);
     }
 }

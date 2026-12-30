@@ -754,6 +754,35 @@ void upic::runExportChecks (upic::SelfTest& t)
             dirPm.deleteRecursively();
         }
 
+        // U9e: the additive bank joins the stem grouping. Two arcs on one bank are
+        // one voice, so they share a file; a third arc with a different bank is a
+        // second voice. Without this branch a page of banks exported no stems at all,
+        // which is exactly the failure M23 was about for the PM mode.
+        {
+            upic::Page banks; banks.durationSec = 1.0;
+            auto mkBank = [&] (int id, int count, double base) {
+                upic::Arc a; a.id = id; a.mode = 5; a.intensity = 1.0f;
+                a.addCount = count; a.addRatioBase = base; a.addRolloff = 0.5;
+                a.points = { {0.0, 440.0}, {1.0, 440.0} };
+                return a;
+            };
+            banks.arcs.push_back (mkBank (1, 8, 1.0));   // voice 1
+            banks.arcs.push_back (mkBank (2, 8, 1.0));   // the same bank again
+            banks.arcs.push_back (mkBank (3, 16, 2.0));  // voice 2
+            auto dirBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getChildFile ("upic_stems_bank_test");
+            dirBank.deleteRecursively();
+            auto res = renderStems (banks, waves, envs, noSlots, dirBank, "stem", 44100.0, 0.8f);
+            check (res.written.size () == 2 && res.failed == 0,
+                   "stems: an additive page exports one file per bank",
+                   juce::String ((int) res.written.size()) + " files (expect 2)");
+            bool bankOk = res.written.size() == 2;
+            for (auto& f : res.written)
+                bankOk = bankOk && f.getFileName().contains ("bank") && f.existsAsFile() && f.getSize() > 4096;
+            check (bankOk, "stems: the bank files exist and are named stem_bank1/2");
+            dirBank.deleteRecursively();
+        }
+
         // v1.33.4 (M23): a page that holds only live material says so
         // instead of quietly producing nothing.
         {

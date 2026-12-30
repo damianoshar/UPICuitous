@@ -38,7 +38,7 @@ namespace upic
         int envelopeId = 0;
         float intensity = 0.8f; // 0..1
         bool muted = false;
-        int mode = 0;            // 0 = osc (wavetable), 1 = sample varispeed, 2 = live input, 3 = PM (2-op phase mod)
+        int mode = 0;            // 0 = osc (wavetable), 1 = sample varispeed, 2 = live input, 3 = PM (2-op phase mod), 5 = additive bank
         int sampleId = 1;        // which sample slot to shift (mode 1)
         double refFreq = 261.63; // base pitch of the material / unison (mode 1/2)
         std::vector<ArcPoint> points; // sorted by t
@@ -81,6 +81,21 @@ namespace upic
         int    pmOps = 2;          // PM: 2 or 4 operators
         double pmR2 = 2.0, pmR3 = 3.0;  // PM: modulator ratios (4-op)
         double pmI2 = 1.0, pmI3 = 1.0;  // PM: stage indices (4-op)
+
+        //---------------- the additive bank (U9, mode 5) ----------------
+        // The machine's other oscillator kind was additive: "on the order of 64
+        // oscillators per page" (Pape, "Xenakis's UPIC", CJ 15(1) 1991, p.191) -
+        // one witness for the figure, and a per-page count borrowed here as a
+        // per-bank ceiling. The arc carries the bank's shape rather than
+        // sixty-four stored triples, because that is the rule the named banks in
+        // AdditiveVoice.h already apply; addCount is the growable half and stops
+        // at that ceiling. No panel draws one and no file format carries one yet -
+        // the backlog's U9e records what a fifth mode still has to move.
+        int    addCount = 0;         // partials, 0..64 (0 = an empty, silent bank)
+        double addRatioBase = 1.0;   // partial k sits at addRatioBase * (k + 1), or * (2k + 1)
+        double addRolloff = 0.5;     // amplitude falls as 1 / (1 + addRolloff * k)
+        bool   addOddOnly = false;   // the square-wave series rather than the sawtooth's
+        bool   addNormalise = true;  // keep a wide bank inside full scale
 
         //---------------- the discrete frequency space (v1.32) ----------------
         // The UPIC's frequency space could be "non-discrete" - the
@@ -155,6 +170,9 @@ namespace upic
                 && pmIndexEnv == other.pmIndexEnv && pmFeedback == other.pmFeedback
                 && pmOps == other.pmOps && pmR2 == other.pmR2 && pmR3 == other.pmR3
                 && pmI2 == other.pmI2 && pmI3 == other.pmI3
+                && addCount == other.addCount && addRatioBase == other.addRatioBase
+                && addRolloff == other.addRolloff && addOddOnly == other.addOddOnly
+                && addNormalise == other.addNormalise
                 && stepDivisions == other.stepDivisions && interp == other.interp && amplitudeTableId == other.amplitudeTableId
                 && modulatorArcId == other.modulatorArcId && modTarget == other.modTarget
                 && modArcDepth == other.modArcDepth && modAlign == other.modAlign
