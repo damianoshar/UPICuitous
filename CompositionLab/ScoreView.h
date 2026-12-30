@@ -269,6 +269,7 @@ private:
                          juce::Rectangle<float> bounds) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
                              juce::Colour fallback) const;
+    juce::Colour primaryNoteColour (const guerrero::MusicalEvent& event) const;
     void cacheMonoDynamics();
     juce::String eventText (const guerrero::MusicalEvent& event) const;
     const std::vector<guerrero::QuarterTonePitch>& displayedChordTones (const guerrero::MusicalEvent& event) const;

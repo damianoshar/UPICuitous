@@ -8276,6 +8276,34 @@ public:
                 event.dynamics = level;
                 return event;
             };
+            guerrero::Composition flavours;
+            flavours.events = {note (1, 1, 1, 1, 0.1), note (2, 1, 2, 1, 0.1)};
+            flavours.events.back().flavour = 23;
+            ScoreView flavourView;
+            flavourView.setSize (640, 300);
+            flavourView.setComposition (&flavours);
+            flavourView.setColourMode (ScoreColourMode::Flavour);
+            flavourView.setShowDynamics (true);
+            for (const bool staff : {false, true})
+            {
+                flavourView.setShowStaff (staff);
+                const auto image = flavourView.createComponentSnapshot (flavourView.getLocalBounds());
+                for (int i = 0; i < 2; ++i)
+                {
+                    const auto centre = flavourView.eventBounds (i).getCentre().roundToInt();
+                    const auto expected = i == 0 ? juce::Colours::white : instrumentColour (23);
+                    if (image.getPixelAt (centre.x, centre.y) != expected)
+                    {
+                        std::cout << "FAIL flavour shading with dynamics, staff=" << staff << " event=" << i << '\n';
+                        ok = false;
+                    }
+                }
+            }
+            flavourView.selectEventForTest (false, 0);
+            ok = ok && flavourView.eventReadoutForTest().contains ("Flavour unassigned");
+            flavourView.selectEventForTest (false, 1);
+            ok = ok && flavourView.eventReadoutForTest().contains ("Flavour 23");
+
             score.events = {note (1, 1, 1, 1, 0.1), note (2, 2, 0, 2, 0.9),
                             note (3, 1, 2, 1, 0.1), note (4, 1, 1, 1, 0.1),
                             note (5, 2, 1, 0, 1.0), note (6, 2, 1, 1, 1.0)};

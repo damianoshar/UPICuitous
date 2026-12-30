@@ -1852,6 +1852,17 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
         showMaterials, fallback, instrument, event.flavour);
 }
 
+juce::Colour ScoreView::primaryNoteColour (const guerrero::MusicalEvent& event) const
+{
+    const auto colour = eventColour (event, juce::Colour (showStaff ? 0xffd0d4de : 0xff8fd0a0));
+    if (! showDynamics || ! event.hasDynamicMark() || compositionlab::usesDynamicsColour (colourMode)
+        || colourMode == compositionlab::ScoreColourMode::Flavour)
+        return colour;
+    const float minimum = showStaff ? 0.5f : 0.45f;
+    return colour.withMultipliedBrightness (
+        minimum + (1.0f - minimum) * (float) juce::jlimit (0.0, 1.0, event.dynamics));
+}
+
 juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
 {
     const auto exact = [] (guerrero::RationalBeatTime time)
@@ -1896,6 +1907,8 @@ juce::String ScoreView::eventSummary (const guerrero::MusicalEvent& event, bool 
     if (! event.chord.empty())
         text << "  Chord (" << (int) event.chord.size() + 1 << ")";
     text << "  Material " << juce::String (event.materialId);
+    if (colourMode == compositionlab::ScoreColourMode::Flavour)
+        text << "  Flavour " << (event.flavour == 0 ? juce::String ("unassigned") : juce::String ((int) event.flavour));
     if (secondLayer)
         text << "  Layer 2";
     return text;
@@ -1994,12 +2007,7 @@ void ScoreView::drawStaff (juce::Graphics& g) const
             const int diatonic = d.octave * 7 + d.step;
             const float y = bottom - static_cast<float> (diatonic - bottomPitch) * (gap * 0.5f);
 
-            juce::Colour colour = eventColour (event,
-                                               juce::Colour (0xffd0d4de));
-            if (showDynamics && event.hasDynamicMark()
-                && ! compositionlab::usesDynamicsColour (colourMode))
-                colour = colour.withMultipliedBrightness (
-                    0.5f + 0.5f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
+            const auto colour = primaryNoteColour (event);
 
             auto drawHead = [&] (int quarterTone, bool chordNote)
             {
@@ -2369,12 +2377,7 @@ void ScoreView::paint (juce::Graphics& g)
             if (r.isEmpty())
                 continue;
 
-            juce::Colour colour = eventColour (event,
-                                               juce::Colour (0xff8fd0a0));
-            if (showDynamics && event.hasDynamicMark()
-                && ! compositionlab::usesDynamicsColour (colourMode))
-                colour = colour.withMultipliedBrightness (
-                    0.45f + 0.55f * (float) juce::jlimit (0.0, 1.0, event.dynamics));
+            const auto colour = primaryNoteColour (event);
 
             g.setColour (colour);
             g.fillRect (r);
