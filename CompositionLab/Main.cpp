@@ -2052,6 +2052,32 @@ public:
                     [] (const auto& a, const auto& b)
                     { return b.x == a.x + 1 && b.y == a.y / 2 - 2 && b.z == a.z / 4 + 4; })
                 && panel.openObjectForTest() && station.basePointCountForTest() == 128;
+            polygonOk = polygonOk && axisCloud && axisCloud->objectVoices.empty()
+                && panel.setParameterNumber ("voice", 6)
+                && panel.setParameterBoolean ("chaosCloudVertexVoices", true);
+            const auto* routedCloud = panel.preview();
+            size_t middleVertexPoints = 0;
+            if (polygonOk && routedCloud != nullptr && routedCloud->objectPoints.size() == 128
+                && routedCloud->objectVoices.size() == 128)
+            {
+                for (size_t i = 0; i < routedCloud->objectPoints.size(); ++i)
+                {
+                    const auto voice = routedCloud->objectVoices[i];
+                    const auto expectedVoice = static_cast<guerrero::VoiceId> (
+                        7 + std::lround ((routedCloud->objectPoints[i].z - 4.0) * 4.0));
+                    polygonOk = polygonOk && voice == expectedVoice;
+                    if (voice == 7)
+                        ++middleVertexPoints;
+                }
+            }
+            else
+                polygonOk = false;
+            polygonOk = polygonOk && middleVertexPoints > 0 && panel.openObjectForTest()
+                && station.setFilterListsForTest ({"7"}, {});
+            const auto* projectedVertex = station.previewEvents();
+            polygonOk = polygonOk && projectedVertex != nullptr && projectedVertex->size() == middleVertexPoints
+                && std::all_of (projectedVertex->begin(), projectedVertex->end(),
+                                [] (const auto& event) { return event.voiceId == 7; });
             GeneratorParams polygonRecipe {
                 {"mode", GeneratorParam::makeText ("point-cloud")},
                 {"iterations", GeneratorParam::makeInteger (20000)},
@@ -2062,17 +2088,27 @@ public:
             const auto denseReplay = engine.generate (denseCloud.provenance.params, 17);
             polygonRecipe["chaosDivX"] = GeneratorParam::makeNumber (0);
             const auto invalidPolygon = engine.generate (polygonRecipe, 17);
+            polygonRecipe.erase ("chaosDivX");
+            polygonRecipe["chaosCloudVertexVoices"] = GeneratorParam::makeBoolean (true);
+            polygonRecipe["voice"] = GeneratorParam::makeInteger (127);
+            const auto invalidVoice = engine.generate (polygonRecipe, 17);
+            polygonRecipe["voice"] = GeneratorParam::makeInteger (126);
+            const auto lastVoices = engine.generate (polygonRecipe, 17);
             polygonOk = polygonOk && denseCloud.success && denseCloud.material.events.empty()
                 && denseCloud.material.objectPoints.size() == 20000
                 && denseCloud.material.objectPoints.front().z == -1.0
                 && denseCloud.material.objectPoints.back().z == 1.0
                 && denseReplay.success && denseReplay.provenance.outputHash == denseCloud.provenance.outputHash
-                && ! invalidPolygon.success && invalidPolygon.material.empty();
+                && ! invalidPolygon.success && invalidPolygon.material.empty()
+                && ! invalidVoice.success && invalidVoice.material.empty()
+                && invalidVoice.error.find ("vertex voices") != std::string::npos
+                && lastVoices.success && lastVoices.material.objectVoices.size() == 20000
+                && *std::max_element (lastVoices.material.objectVoices.begin(), lastVoices.material.objectVoices.end()) == 128;
 
             const bool scoreOk = checkIfsScore (*lab);
             std::cout << (ok ? "IFS: affine maps, seeded replay, sphere and pseudosphere, station and OBJ/PLY"
                              : "FAIL IFS object generation or station transfer") << '\n'
-                      << (polygonOk ? "Chaos polygon: iteration X, vertex Z, axis division, scale, deltas and station"
+                      << (polygonOk ? "Chaos polygon: iteration X, vertex Z, scale, deltas and vertex voice routing in Station"
                                     : "FAIL Chaos polygon point cloud") << '\n'
                       << (scoreOk ? "IFS score: capture, affine copies, chords, grace, limits, reload and paste"
                                   : "FAIL IFS score model, settings or paste") << '\n';
