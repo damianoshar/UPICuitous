@@ -26,6 +26,9 @@
 
 namespace {
 
+constexpr int kVoicePolyphonicItem = 1000;
+constexpr int kVoicePeakLastItem = kVoicePolyphonicItem + 5;
+
 void sortClipboardEvents (std::vector<guerrero::MusicalEvent>& events)
 {
     std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
@@ -554,6 +557,7 @@ CompositionLabComponent::CompositionLabComponent()
                             juce::Colour (upic::control_theme::look().buttonFace));
 
     voiceFilterBox.addItem ("All voices", 1);
+    voiceFilterBox.setTooltip ("Show one voice or filter by peak simultaneous pitches across the displayed layers.");
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
     voiceFilterBox.onChange = [this]
     {
@@ -561,7 +565,9 @@ CompositionLabComponent::CompositionLabComponent()
         int voice = -1;
         if (id >= 2 && id - 2 < (int) filterVoices.size())
             voice = filterVoices[(size_t) (id - 2)];
-        scoreView.setVoiceFilter (voice);
+        const int peak = id == kVoicePolyphonicItem ? -1
+                       : id > kVoicePolyphonicItem && id <= kVoicePeakLastItem ? id - kVoicePolyphonicItem : 0;
+        scoreView.setVoiceFilter (voice, peak);
         voicePanel.setSelectedVoice (voice);
         if (voice > 0)
             positionVoiceField.setValue (voice);
@@ -1285,7 +1291,11 @@ void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
     workingTupletMesh = false;
     clearTupletMeshPreview();
     if (newDocument != document)
+    {
         selectedSystemId = 0;
+        voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+        scoreView.setVoiceFilter (-1);
+    }
     document = newDocument;
     hasSample = false;
 
@@ -2241,6 +2251,7 @@ void CompositionLabComponent::showPolyphonyReview()
 
 void CompositionLabComponent::refreshVoiceFilter()
 {
+    const int previous = voiceFilterBox.getSelectedId();
     filterVoices.clear();
     voiceFilterBox.clear (juce::dontSendNotification);
     voiceFilterBox.addItem ("All voices", 1);
@@ -2248,8 +2259,16 @@ void CompositionLabComponent::refreshVoiceFilter()
     if (! hasComposition())
     {
         voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+        scoreView.setVoiceFilter (-1);
         return;
     }
+
+    juce::PopupMenu polyphony;
+    polyphony.addItem (kVoicePolyphonicItem + 1, "Monophonic");
+    polyphony.addItem (kVoicePolyphonicItem, "Polyphonic");
+    for (int peak = 2; peak <= 5; ++peak)
+        polyphony.addItem (kVoicePolyphonicItem + peak, juce::String (peak) + " pitches");
+    voiceFilterBox.getRootMenu()->addSubMenu ("By peak polyphony", polyphony);
 
     const auto& composition = document->composition();
     std::set<int> voices;
@@ -2274,9 +2293,11 @@ void CompositionLabComponent::refreshVoiceFilter()
                                 2 + (int) filterVoices.size() - 1);
     }
 
-    voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+    const bool keepPolyphony = previous >= kVoicePolyphonicItem && previous <= kVoicePeakLastItem;
+    voiceFilterBox.setSelectedId (keepPolyphony ? previous : 1, juce::dontSendNotification);
     voicePanel.setSelectedVoice (-1);
-    scoreView.setVoiceFilter (-1);
+    if (! keepPolyphony)
+        scoreView.setVoiceFilter (-1);
 }
 
 void CompositionLabComponent::refreshMeasureBoxes()

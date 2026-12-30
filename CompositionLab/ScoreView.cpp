@@ -200,6 +200,7 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition, boo
     }
     cacheInferredMesh();
     cachePlaybackTempi();
+    cachePolyphonicVoices();
     cacheMonoDynamics();
     computeExtents();
     repaint();
@@ -266,6 +267,7 @@ bool ScoreView::inSystem (guerrero::VoiceId voice) const
 bool ScoreView::voiceIsVisible (guerrero::VoiceId voice) const
 {
     return inSystem (voice) && (voiceFilter < 0 || voice == (guerrero::VoiceId) voiceFilter)
+        && (voicePeakFilter == 0 || std::binary_search (polyphonicVoices.begin(), polyphonicVoices.end(), voice))
         && filterIncludes (scoreVoiceRanges, voice)
         && (scoreInstrumentRanges.empty() || filterIncludes (scoreInstrumentRanges, instrumentForVoice (voice)));
 }
@@ -287,14 +289,22 @@ void ScoreView::setColourMode (compositionlab::ScoreColourMode mode)
     repaint();
 }
 
-void ScoreView::setVoiceFilter (int voice)
+void ScoreView::setVoiceFilter (int voice, int peak)
 {
-    if (voiceFilter == voice)
+    if (voiceFilter == voice && voicePeakFilter == peak)
         return;
+    const bool peakChanged = voicePeakFilter != peak;
     voiceFilter = voice;
+    voicePeakFilter = peak;
+    cachePolyphonicVoices();
     verticalStaffFirstRow = 0;
+    hoveredEvent = -1;
     cacheMonoDynamics();
+    if (peakChanged)
+        clearSelection();
     repaint();
+    if (verticalStaffWindow)
+        verticalStaffWindow->getContentComponent()->repaint();
 }
 
 void ScoreView::setShowSecondLayer (bool on)
@@ -302,7 +312,16 @@ void ScoreView::setShowSecondLayer (bool on)
     if (showSecondLayer == on)
         return;
     showSecondLayer = on;
+    cachePolyphonicVoices();
     cacheMonoDynamics();
+    if (voicePeakFilter != 0)
+    {
+        verticalStaffFirstRow = 0;
+        hoveredEvent = -1;
+        clearSelection();
+        if (verticalStaffWindow)
+            verticalStaffWindow->getContentComponent()->repaint();
+    }
     repaint();
 }
 
@@ -431,7 +450,7 @@ std::map<guerrero::RationalBeatTime, ScoreView::ScoreMatrixRow> ScoreView::score
     return rows;
 }
 
-juce::String ScoreView::polyphonySummary() const
+std::vector<guerrero::MusicalEvent> ScoreView::collectSoundingNotes (bool visibleOnly) const
 {
     if (composition == nullptr)
         return {};
@@ -440,7 +459,7 @@ juce::String ScoreView::polyphonySummary() const
     {
         for (const auto& event : events)
         {
-            if (! event.pitch || event.isGraceNote() || ! eventIsVisible (event, secondLayer))
+            if (! event.pitch || event.isGraceNote() || (visibleOnly && ! eventIsVisible (event, secondLayer)))
                 continue;
             auto& note = notes.emplace_back();
             note.voiceId = event.voiceId;
@@ -453,8 +472,27 @@ juce::String ScoreView::polyphonySummary() const
     collect (composition->events, false);
     if (showSecondLayer)
         collect (composition->secondLayer, true);
+    return notes;
+}
+
+void ScoreView::cachePolyphonicVoices()
+{
+    polyphonicVoices.clear();
+    if (voicePeakFilter == 0)
+        return;
 
     using namespace guerrero::station;
+    const auto report = polyphonyOf (collectSoundingNotes (false), PolyphonyUnit::Pitches);
+    for (const auto& voice : report.voices)
+        if (voicePeakFilter < 0 ? voice.peakPolyphony > 1 : voice.peakPolyphony == (unsigned) voicePeakFilter)
+            polyphonicVoices.push_back (voice.voiceId);
+    std::sort (polyphonicVoices.begin(), polyphonicVoices.end());
+}
+
+juce::String ScoreView::polyphonySummary() const
+{
+    using namespace guerrero::station;
+    const auto notes = collectSoundingNotes (true);
     const auto events = polyphonyOf (notes);
     if (events.eventCount == 0)
         return {};

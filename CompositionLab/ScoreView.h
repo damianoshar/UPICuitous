@@ -97,7 +97,8 @@ public:
     }
 
     // -1 = all voices.
-    void setVoiceFilter (int voice);
+    // A peak of -1 selects all polyphonic voices. Zero disables peak filtering.
+    void setVoiceFilter (int voice, int peak = 0);
     using IdRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
     void setScoreFilters (IdRanges voiceRanges, IdRanges materialRanges, IdRanges instrumentRanges);
     const IdRanges& scoreVoiceFilter() const noexcept { return scoreVoiceRanges; }
@@ -226,6 +227,8 @@ private:
     bool inSystem (guerrero::VoiceId voice) const;
     bool eventIsVisible (const guerrero::MusicalEvent& event, bool secondLayer) const;
     bool voiceIsVisible (guerrero::VoiceId voice) const;
+    std::vector<guerrero::MusicalEvent> collectSoundingNotes (bool visibleOnly) const;
+    void cachePolyphonicVoices();
     std::uint32_t instrumentForVoice (guerrero::VoiceId voice) const;
     std::optional<RhythmAddress> resolveRhythmAddress (
         guerrero::VoiceId voice, std::uint32_t slot,
@@ -335,6 +338,8 @@ private:
         = compositionlab::ScoreColourMode::Material;
     std::map<guerrero::RationalBeatTime, double> monoDynamics;
     int voiceFilter = -1;
+    int voicePeakFilter = 0;
+    std::vector<guerrero::VoiceId> polyphonicVoices;
     IdRanges scoreVoiceRanges;
     IdRanges scoreMaterialRanges;
     IdRanges scoreInstrumentRanges;

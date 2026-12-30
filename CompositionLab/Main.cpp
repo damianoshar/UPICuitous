@@ -11008,6 +11008,36 @@ private:
         if (! filterOk)
             std::cout << "FAIL score voice/material/instrument filters, hit testing or document state\n";
 
+        lab->chooseVoiceFilterForTest ("Monophonic");
+        auto byPolyphony = filteredView.scoreMatrix();
+        bool peakFilterOk = byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 1
+            && byPolyphony.begin()->second.count ({2, true}) == 1;
+        lab->chooseVoiceFilterForTest ("Polyphonic");
+        byPolyphony = filteredView.scoreMatrix();
+        peakFilterOk = peakFilterOk && byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 2
+            && byPolyphony.begin()->second.count ({1, false}) == 1
+            && byPolyphony.begin()->second.count ({3, false}) == 1;
+        lab->chooseVoiceFilterForTest ("2 pitches");
+        lab->refreshFromDocument();
+        byPolyphony = filteredView.scoreMatrix();
+        peakFilterOk = peakFilterOk && byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 2
+            && lab->setScoreFiltersForTest ("1-2", "7", "12");
+        byPolyphony = filteredView.scoreMatrix();
+        peakFilterOk = peakFilterOk && byPolyphony.size() == 1 && byPolyphony.begin()->second.size() == 1
+            && byPolyphony.begin()->second.count ({1, false}) == 1;
+        lab->chooseVoiceFilterForTest ("3 pitches");
+        peakFilterOk = peakFilterOk && filteredView.scoreMatrix().empty();
+        lab->chooseVoiceFilterForTest ("Monophonic");
+        filteredView.setShowSecondLayer (false);
+        peakFilterOk = peakFilterOk && filteredView.scoreMatrix().empty();
+        filteredView.setShowSecondLayer (true);
+        lab->chooseVoiceFilterForTest ("All voices");
+        peakFilterOk = peakFilterOk && lab->setScoreFiltersForTest ({}, {})
+            && document.identity() == priorIdentity && document.undoCount() == priorUndo;
+        if (! peakFilterOk)
+            std::cout << "FAIL voice peak filter, layer visibility, refresh or document state\n";
+        filterOk = filterOk && peakFilterOk;
+
         auto* materialButton = findLabButton (*lab, "Set material...");
         auto expected = document.composition();
         expected.events[0].materialId = 42;
