@@ -242,6 +242,7 @@ private:
                                                       1.0, 0, "q.t."};
     juce::ToggleButton compressToggle {"Compress out of range"};
     juce::ToggleButton scaleDurationsToggle {"Scale durations"};
+    juce::ToggleButton joinChordsToggle {"Join coincident pitches"};
     juce::ToggleButton axesToggle {"Axes"};
     juce::ToggleButton gridToggle {"Grid"};
 

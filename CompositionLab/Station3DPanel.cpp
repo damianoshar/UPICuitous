@@ -321,6 +321,7 @@ Station3DPanel::Station3DPanel()
 
     addAndMakeVisible (compressToggle);
     addAndMakeVisible (scaleDurationsToggle);
+    addAndMakeVisible (joinChordsToggle);
     addAndMakeVisible (axesToggle);
     addAndMakeVisible (gridToggle);
     compressToggle.setToggleState (true, juce::dontSendNotification);
@@ -332,7 +333,8 @@ Station3DPanel::Station3DPanel()
         if (! suppressCallbacks && hasModel)
             requestPreview();
     };
-    scaleDurationsToggle.onClick = [this]
+    joinChordsToggle.setTooltip ("Form chords from distinct pitches with matching onset, duration, voice, material and dynamics");
+    scaleDurationsToggle.onClick = joinChordsToggle.onClick = [this]
     {
         if (! suppressCallbacks && hasModel)
             requestPreview();
@@ -1084,6 +1086,7 @@ Station3DPanel::projectionOptions() const
     options.maxPitch = (int) std::llround (pitchMaxField.getValue());
     options.compressOutOfRange = compressToggle.getToggleState();
     options.scaleDurations = scaleDurationsToggle.getToggleState();
+    options.joinCoincidentPitches = joinChordsToggle.getToggleState();
     return options;
 }
 
@@ -1222,6 +1225,7 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     pitchMaxField.setValue (p.maxPitch);
     compressToggle.setToggleState (p.compressOutOfRange, juce::dontSendNotification);
     scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
+    joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
 }
 
 void Station3DPanel::restoreWorkspace()
@@ -1639,6 +1643,7 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
     juce::ToggleButton* toggle = nullptr;
     if (key == "compress") toggle = &compressToggle;
     else if (key == "scaleDurations") toggle = &scaleDurationsToggle;
+    else if (key == "joinCoincidentPitches") toggle = &joinChordsToggle;
     else if (key == "axes") toggle = &axesToggle;
     else if (key == "grid") toggle = &gridToggle;
     if (toggle == nullptr)
@@ -1880,6 +1885,7 @@ void Station3DPanel::resized()
     compressToggle.setBounds (toggles.removeFromLeft (150));
     scaleDurationsToggle.setBounds (toggles.removeFromLeft (130));
     toggles = area.removeFromTop (22);
+    joinChordsToggle.setBounds (toggles.removeFromLeft (164));
     axesToggle.setBounds (toggles.removeFromLeft (70));
     gridToggle.setBounds (toggles.removeFromLeft (70));
 

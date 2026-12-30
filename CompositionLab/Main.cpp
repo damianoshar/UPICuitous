@@ -6443,6 +6443,7 @@ public:
             ok = ok && filterOk && zoneOk && noMatchRefused && badZoneRefused
                  && polyWarningOk && polyCleanOk && handoff;
             ok = checkSavedStationWorkspace (composition) && ok;
+            ok = checkStationChordProjection() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -11680,6 +11681,86 @@ private:
 
         if (ok)
             std::cout << "Visual contracts: score layers, voice clicks, StartScreen, export table, operation fields and Station gestures\n";
+        return ok;
+    }
+
+    static bool checkStationChordProjection()
+    {
+        using namespace guerrero;
+        using namespace guerrero::station;
+        StationModel model {{
+            {{1.0001, 60, 0.4}, 1, 7, {1, 4}, 1},
+            {{1.0003, 64, 0.4}, 1, 7, {1, 4}, 2},
+            {{1.0004, 60, 0.4}, 1, 7, {1, 4}, 3},
+            {{1.0000, 65, 0.4}, 2, 7, {1, 4}, 4},
+            {{1.0000, 66, 0.4}, 1, 8, {1, 4}, 5},
+            {{1.0000, 67, 0.5}, 1, 7, {1, 4}, 6},
+            {{1.0000, 69, 0.4}, 1, 7, {1, 2}, 7}
+        }};
+        ProjectionOptions options;
+        options.compressOutOfRange = false;
+        const auto plain = projectBack (model, options);
+        options.joinCoincidentPitches = true;
+        const auto joined = projectBack (model, options);
+        const bool compatible = plain.success && joined.success && plain.events.size() == 7
+            && joined.events.size() == 6 && joined.events.front().startTime == RationalBeatTime (1)
+            && joined.events.front().pitch == QuarterTonePitch {60}
+            && joined.events.front().chord == std::vector<QuarterTonePitch> {{64}}
+            && joined.events[1].id == 3 && joined.events[1].pitch == QuarterTonePitch {60}
+            && std::all_of (joined.events.begin() + 1, joined.events.end(),
+                            [] (const auto& event) { return event.chord.empty(); })
+            && joined.outputHash != plain.outputHash;
+
+        StationModel wideChord;
+        for (std::uint32_t i = 0; i < limits::kMaxChordPitches + 2; ++i)
+            wideChord.points.push_back ({{1, 60.0 + i, 0.4}, 1, 7, {1, 4}, i + 1});
+        const auto split = projectBack (wideChord, options);
+        const bool overflow = split.success && split.events.size() == 2
+            && split.events[0].chord.size() == limits::kMaxChordPitches
+            && split.events[1].pitch == QuarterTonePitch {60 + int (limits::kMaxChordPitches) + 1};
+
+        StationModel opened;
+        std::optional<ProjectionOptions> reopened;
+        std::string error;
+        const auto stationText = saveStationModel (model, &options);
+        const bool stationFile = loadStationModel (stationText, opened, error, &reopened)
+            && reopened && reopened->joinCoincidentPitches
+            && projectBack (opened, *reopened).outputHash == joined.outputHash;
+        Composition imported;
+        std::size_t added = 0;
+        const bool fileImport = importStationScore (stationText, "joined.station3d", imported, added, error)
+            && added == 6 && imported.events.front().chord == std::vector<QuarterTonePitch> {{64}}
+            && imported.stationImports.front().eventSources.front().second == 1;
+        options.joinCoincidentPitches = false;
+        const bool legacy = loadStationModel (saveStationModel (model, &options), opened, error, &reopened)
+            && reopened && ! reopened->joinCoincidentPitches
+            && projectBack (opened, *reopened).outputHash == plain.outputHash;
+
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints ({{1.0001, 60, 0.4}, {1.0003, 64, 0.4}}, "Joined projection fixture");
+        const bool staged = station.setToggleForTest ("compress", false)
+            && station.setToggleForTest ("joinCoincidentPitches", true)
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (2, 5);
+        const auto& score = document.composition();
+        const bool pasted = staged && score.events.size() == 1
+            && score.events[0].voiceId == 2 && score.events[0].startTime == RationalBeatTime (1)
+            && score.events[0].pitch == QuarterTonePitch {60} && score.events[0].chord == std::vector<QuarterTonePitch> {{64}};
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (score);
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace != nullptr
+            && restored.composition.stationWorkspace->projection.joinCoincidentPitches;
+        const bool ok = compatible && overflow && stationFile && fileImport && legacy && pasted && workspace;
+        if (ok)
+            std::cout << "Station chords: tick collisions, distinct attributes, overflow, paste and settings reload\n";
+        if (! ok)
+            std::cout << "FAIL Station chord projection: grouping=" << compatible << " capacity=" << overflow
+                      << " file=" << stationFile << " import=" << fileImport << " legacy=" << legacy << " paste=" << pasted
+                      << " workspace=" << workspace << '\n';
         return ok;
     }
 
