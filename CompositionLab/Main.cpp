@@ -4454,6 +4454,37 @@ public:
             if (! compactOk || ! literal.success || literal.provenance.outputHash != withGap.provenance.outputHash)
                 std::cout << "FAIL compact matrix columns, join or preserved row positions\n";
             ok = ok && compactOk && literal.success && literal.provenance.outputHash == withGap.provenance.outputHash;
+            Composition transferredMatrix;
+            restored->setComposition (&transferredMatrix);
+            bool workReadingOk = restored->setParameterChoice ("mode", "score-model")
+                && restored->setParameterList ("fractalScoreModel", {"0.25,0.5,17", "0.75,0.5,17"})
+                && restored->setParameterNumber ("gridX", 9) && restored->setParameterNumber ("gridY", 9)
+                && restored->setParameterNumber ("durationBeats", 9);
+            auto workReading = restored->makeFractalMatrixForTest();
+            juce::ComboBox* modeChoice = nullptr;
+            if (workReading != nullptr)
+                for (auto* child : workReading->getChildren())
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getTitle() == "Matrix reading")
+                        modeChoice = box;
+            auto* skip = workReading != nullptr ? findLabButton (*workReading, "Skip empty columns") : nullptr;
+            auto* send = workReading != nullptr ? findLabButton (*workReading, "Send to score") : nullptr;
+            workReadingOk = workReadingOk && modeChoice != nullptr && skip != nullptr && send != nullptr
+                && ! skip->isEnabled();
+            if (workReadingOk)
+            {
+                modeChoice->setSelectedId (2, juce::sendNotificationSync);
+                workReadingOk = skip->isEnabled() && restored->previewEvents() != nullptr
+                    && restored->previewEvents()->size() == 2;
+                skip->setToggleState (true, juce::sendNotificationSync);
+                send->onClick();
+                workReadingOk = workReadingOk && transferredMatrix.events.size() == 1
+                    && transferredMatrix.events.front().duration == RationalBeatTime (9)
+                    && transferredMatrix.generatorPassages.size() == 1
+                    && transferredMatrix.generatorPassages.front().recipe.params.at ("matrixSkipEmptyColumns").boolean;
+            }
+            if (! workReadingOk)
+                std::cout << "FAIL work matrix reading controls or direct send\n";
+            ok = ok && workReadingOk;
             std::cout << (ok ? "Fractal score model: chord capture, origin colours, orbit movement, settings reload and copy for paste"
                              : "FAIL Fractal score model import, interaction or transfer") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

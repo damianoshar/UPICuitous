@@ -368,9 +368,17 @@ public:
         Recipe recipe;
     };
     struct Comparison { FractalViewport viewport; Matrix matrix; };
+    struct ScoreReading
+    {
+        int mode = 1;
+        bool skipEmptyColumns = false;
+        bool joinRepeats = true;
+    };
+    static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
 
-    FractalMatrixView (Reading initial, FractalViewport viewport,
-                       std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> redraw,
+    FractalMatrixView (Reading initial, FractalViewport viewport, ScoreReading initialScoreReading,
+                       std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>,
+                                              std::optional<ScoreReading>)> redraw,
                        std::function<void (Events)> copyReading, std::optional<Comparison> companion,
                        std::function<void (const FractalViewport&)> rememberCompanion,
                        std::array<FractalIterationRange, 2> filters, int material,
@@ -382,7 +390,7 @@ public:
           recipe (std::move (initial.recipe)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
           remember (std::move (rememberCompanion)), iterationRanges (filters),
-          fallbackMaterial (material), openInStation (std::move (openCloud))
+          fallbackMaterial (material), openInStation (std::move (openCloud)), scoreReading (initialScoreReading)
     {
         for (auto* button : {&back, &zoom, &julia, &isolate, &unfilter, &preserve, &exclude, &clearArea, &togglePalette})
             addAndMakeVisible (*button);
@@ -492,6 +500,29 @@ public:
                 dialog->exitModalState (1);
         };
         addAndMakeVisible (sendToScore);
+        readingMode.setTitle ("Matrix reading");
+        readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices"}, 1);
+        readingMode.setSelectedId (scoreReading.mode, juce::dontSendNotification);
+        skipColumns.setToggleState (scoreReading.skipEmptyColumns, juce::dontSendNotification);
+        joinPitches.setToggleState (scoreReading.joinRepeats, juce::dontSendNotification);
+        const auto changeReading = [this]
+        {
+            const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState()};
+            if (update (view, std::nullopt, std::nullopt, next))
+                scoreReading = next;
+            else
+            {
+                readingMode.setSelectedId (scoreReading.mode, juce::dontSendNotification);
+                skipColumns.setToggleState (scoreReading.skipEmptyColumns, juce::dontSendNotification);
+                joinPitches.setToggleState (scoreReading.joinRepeats, juce::dontSendNotification);
+            }
+        };
+        readingMode.onChange = changeReading;
+        skipColumns.onClick = changeReading;
+        joinPitches.onClick = changeReading;
+        addAndMakeVisible (readingMode);
+        addAndMakeVisible (skipColumns);
+        addAndMakeVisible (joinPitches);
         addLine.setTooltip ("Keep cells to the left of the drag direction");
         addLine.onClick = [this]
         {
@@ -645,6 +676,10 @@ public:
         saveCloud.setBounds (cloudActions.removeFromRight (100).reduced (2, 0));
         station.setBounds (cloudActions.removeFromRight (82).reduced (2, 0));
         cloudOrder.setBounds (cloudActions.reduced (2, 0));
+        auto readingActions = area.removeFromBottom (28);
+        readingMode.setBounds (readingActions.removeFromLeft (168).reduced (2, 0));
+        skipColumns.setBounds (readingActions.removeFromLeft (156).reduced (2, 0));
+        joinPitches.setBounds (readingActions.reduced (2, 0));
         auto areas = area.removeFromBottom (28);
         preserve.setBounds (areas.removeFromLeft (108).reduced (2, 0));
         exclude.setBounds (areas.removeFromLeft (108).reduced (2, 0));
@@ -909,9 +944,10 @@ private:
     }
 
     bool update (const FractalViewport& next, std::optional<bool> showComparison = std::nullopt,
-                 std::optional<FractalIterationRange> range = std::nullopt)
+                 std::optional<FractalIterationRange> range = std::nullopt,
+                 std::optional<ScoreReading> reading = std::nullopt)
     {
-        auto replacement = rebuild (next, range);
+        auto replacement = rebuild (next, range, reading);
         if (replacement.matrix.cells.empty())
         {
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
@@ -990,6 +1026,9 @@ private:
 
     void updateControls()
     {
+        const auto modeId = readingMode.getSelectedId();
+        skipColumns.setEnabled (modeId == 2 || modeId == 3);
+        joinPitches.setEnabled (modeId > 1);
         const bool picked = selected.x >= 0;
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
@@ -1075,12 +1114,16 @@ private:
     Events events;
     Recipe recipe;
     FractalViewport view;
-    std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>)> rebuild;
+    std::function<Reading (const FractalViewport&, std::optional<FractalIterationRange>, std::optional<ScoreReading>)> rebuild;
     std::function<void (Events)> stage;
     std::function<void (const FractalViewport&)> remember;
     std::array<FractalIterationRange, 2> iterationRanges;
     int fallbackMaterial;
     std::function<void (const guerrero::generator::GeneratedMaterial&)> openInStation;
+    ScoreReading scoreReading;
+    juce::ComboBox readingMode;
+    juce::ToggleButton skipColumns {"Skip empty columns"};
+    juce::ToggleButton joinPitches {"Join repeated pitches"};
     std::vector<HistoryEntry> history;
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
@@ -5750,8 +5793,14 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 return juce::String ("Reopen the matrix from the destination score.");
             return safe->appendGeneratedEvents (events, "Send Fractal Scape matrix to score", &recipe);
         };
-    auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView),
-        [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range)
+    const auto& modes = FractalMatrixView::scoreReadingModes;
+    const auto selectedReading = std::find (modes.begin(), modes.end(), params.at ("matrixReading").text);
+    const FractalMatrixView::ScoreReading initialScoreReading {
+        selectedReading == modes.end() ? 1 : (int) (selectedReading - modes.begin()) + 1,
+        params.at ("matrixSkipEmptyColumns").boolean, params.at ("matrixJoinRepeats").boolean};
+    auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
+        [safe, refreshReading] (const FractalViewport& next, std::optional<FractalIterationRange> range,
+                                std::optional<FractalMatrixView::ScoreReading> scoreReading)
         {
             if (safe == nullptr || safe->selectedId() != "fractal-scape")
                 return Reading {};
@@ -5764,7 +5813,24 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->setParameterNumber (prefix + "Max", range->last, false);
                 safe->setParameterBoolean (prefix + "Enabled", range->enabled, false);
             }
-            return refreshReading (*safe);
+            if (! scoreReading)
+                return refreshReading (*safe);
+            const auto previous = safe->collectParams();
+            const auto& choices = FractalMatrixView::scoreReadingModes;
+            if (scoreReading->mode < 1 || scoreReading->mode > (int) choices.size())
+                return Reading {};
+            safe->setParameterChoice ("matrixReading", choices[(size_t) scoreReading->mode - 1], false);
+            safe->setParameterBoolean ("matrixSkipEmptyColumns", scoreReading->skipEmptyColumns, false);
+            safe->setParameterBoolean ("matrixJoinRepeats", scoreReading->joinRepeats, false);
+            auto updated = refreshReading (*safe);
+            if (updated.matrix.cells.empty())
+            {
+                safe->setParameterChoice ("matrixReading", juce::String (previous.at ("matrixReading").text), false);
+                safe->setParameterBoolean ("matrixSkipEmptyColumns", previous.at ("matrixSkipEmptyColumns").boolean, false);
+                safe->setParameterBoolean ("matrixJoinRepeats", previous.at ("matrixJoinRepeats").boolean, false);
+                refreshReading (*safe);
+            }
+            return updated;
         }, std::move (copyReading), std::move (companion), [safe] (const FractalViewport& inactive)
         {
             if (safe != nullptr && safe->selectedId() == "fractal-scape")
@@ -5775,7 +5841,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             if (safe != nullptr)
                 safe->fractalCloudScanOrder = order;
         }, std::move (send));
-    matrixView->setSize (530, 482);
+    matrixView->setSize (530, 510);
     return matrixView;
 }
 
