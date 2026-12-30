@@ -887,6 +887,192 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         }
     }
 
+    // U18: the output stage itself. U17 found it by being fooled by it, and the survey that followed found
+    // two rows elsewhere in the suite whose ceilings sit above anything it can produce -
+    // SelfTestWP7Realtime.h:87 asks peak <= 1.5, SelfTestEngineDsp.h:136 asks peak <= 1.0 at a master gain
+    // of 0.8, where the most the stage can emit is 0.9 * 0.8. Neither row is edited here: a passing row is
+    // not a wrong row, it is an untested claim. What these five rows do is measure the claim.
+    //   out = tanh (sum * 0.6) * masterGain * 0.9   UpicEngine.cpp:670 (no routing), :747 (routed),
+    //   :728 (a host's Main), :738 (once PER host stem), and it ADDS into the caller's buffer (:664, :671).
+    // The sum stays knowable without the curve: N copies of one U17 geometry on distinct ids all leave the
+    // same position at the probe, so the sum IS N * p. With p = 0.6 that predicts 0.804 out of the file at
+    // N = 4 - a number that describes a material position of 2.4 s, which the output alone never says.
+    {
+        auto waves = upic::defaultWaveforms();
+        auto envs = upic::defaultEnvelopes();
+        const int sr = 44100;
+        const int blk = 512;
+        const int span = sr / 4;
+        const int probe = sr / 10;
+
+        auto rampSlot = [sr] {
+            upic::SampleSlot s;
+            s.id = 1; s.name = "ramp1s"; s.sampleRate = (double) sr; s.refFreq = 220.0;
+            juce::AudioBuffer<float> buf (1, sr);
+            for (int i = 0; i < sr; ++i) buf.setSample (0, i, (float) i / (float) (sr - 1));
+            s.data = std::make_shared<const juce::AudioBuffer<float>> (std::move (buf));
+            return s;
+        };
+        // Distinct ids on purpose: the sample pool is keyed on the id (U17's last row), so repeated ids
+        // would be one voice reading the material twice rather than N contributions to one sum.
+        auto copies = [] (int n, int channelId, float amp, int idBase) {
+            std::vector<upic::Arc> out;
+            for (int i = 0; i < n; ++i)
+            {
+                upic::Arc a;
+                a.id = idBase + i; a.mode = 1; a.sampleId = 1; a.intensity = amp; a.pitchMode = 0;
+                a.channelId = channelId;
+                a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+                out.push_back (a);
+            }
+            return out;
+        };
+        auto prep = [sr] (UpicEngine& e) {
+            e.prepare ((double) sr, 8192);
+            e.setOverloadGuardEnabled (false);
+        };
+        // bucket -1 renders the whole mix; a bucket from the mix renders that channel alone (:422). With
+        // mix == nullptr routing never switches on (:260), so rows 1-4 go down the :670 path.
+        auto renderInto = [&] (UpicEngine& e, const std::vector<upic::Arc>& arcs,
+                               const std::vector<upic::SampleSlot>& slots,
+                               const std::vector<upic::ChannelMix>* mix, int bucket,
+                               float masterGain, float* dest, int total) {
+            upic::Page pg; pg.durationSec = 2.0; pg.arcs = arcs;
+            e.setChannelFilter (bucket);
+            for (int done = 0; done < total; done += blk)
+            {
+                const int n = std::min (blk, total - done);
+                e.render (pg, 0.5 + (double) done / sr, waves, envs, slots, dest + done, nullptr, n,
+                          masterGain, 1.0, false, nullptr, nullptr, nullptr, mix);
+            }
+        };
+        auto at = [probe] (const std::vector<float>& b) {
+            const double clipped = juce::jlimit (-0.899, 0.899, (double) b[(size_t) probe]);
+            return std::atanh (clipped / 0.9) / 0.6;
+        };
+        auto probeVal = [probe] (const std::vector<float>& b) { return (double) b[(size_t) probe]; };
+
+        // 1. Copies add in the material and the inverse recovers it, at sums the file cannot show. A row
+        // that read the raw value would report 0.804 and call the page quiet at four times the level.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            std::vector<float> n1 (span, 0.0f), n2 (span, 0.0f), n4 (span, 0.0f);
+            { UpicEngine e; prep (e); renderInto (e, copies (1, 0, 1.0f, 100), slots, nullptr, -1, 1.0f, n1.data(), span); }
+            { UpicEngine e; prep (e); renderInto (e, copies (2, 0, 1.0f, 100), slots, nullptr, -1, 1.0f, n2.data(), span); }
+            { UpicEngine e; prep (e); renderInto (e, copies (4, 0, 1.0f, 100), slots, nullptr, -1, 1.0f, n4.data(), span); }
+            check (std::abs (at (n1) - 0.6) < 0.05 && std::abs (at (n2) - 1.2) < 0.05
+                       && std::abs (at (n4) - 2.4) < 0.10 && probeVal (n4) < 0.9,
+                   "U18 copies of an arc add in the material and the inverse reads a sum the file cannot show",
+                   "k=1, 2, 4 read " + juce::String (at (n1), 3) + " / " + juce::String (at (n2), 3)
+                       + " / " + juce::String (at (n4), 3) + " s of a 1 s material (booked 0.600 / 1.200 /"
+                       + " 2.395); the file holds " + juce::String (probeVal (n1), 3) + " / "
+                       + juce::String (probeVal (n2), 3) + " / " + juce::String (probeVal (n4), 3)
+                       + " (booked 0.311 / 0.555 / 0.804)");
+        }
+
+        // 2. Saturation: eight times the arcs is not eight times the sound. The last pair is the row's
+        // point - past a certain load the output stops responding to the page at all, so a peak bound above
+        // 0.9 is not a guard.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            std::vector<float> n8 (span, 0.0f), n16 (span, 0.0f), n32 (span, 0.0f);
+            { UpicEngine e; prep (e); renderInto (e, copies (8, 0, 1.0f, 200), slots, nullptr, -1, 1.0f, n8.data(), span); }
+            { UpicEngine e; prep (e); renderInto (e, copies (16, 0, 1.0f, 200), slots, nullptr, -1, 1.0f, n16.data(), span); }
+            { UpicEngine e; prep (e); renderInto (e, copies (32, 0, 1.0f, 200), slots, nullptr, -1, 1.0f, n32.data(), span); }
+            const double v8 = probeVal (n8), v16 = probeVal (n16), v32 = probeVal (n32);
+            check (std::abs (v8 - 0.894) < 0.008 && std::abs (v16 - 0.9) < 0.002
+                       && std::abs (v32 - v16) < 0.0005 && v16 > v8,
+                   "U18 twice as many arcs buy nothing once the output stage saturates",
+                   "8, 16, 32 copies of the same arc put " + juce::String (v8, 4) + " / "
+                       + juce::String (v16, 5) + " / " + juce::String (v32, 5)
+                       + " in the buffer (booked 0.8938 / 0.9000 / 0.9000), sums 4.8 / 9.6 / 19.2");
+        }
+
+        // 3. The ceiling is a formula, not an observation: 0.9 * masterGain, halved with the gain.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            const auto arcs = copies (16, 0, 1.0f, 200);
+            std::vector<float> full (span, 0.0f), half (span, 0.0f);
+            { UpicEngine e; prep (e); renderInto (e, arcs, slots, nullptr, -1, 1.0f, full.data(), span); }
+            { UpicEngine e; prep (e); renderInto (e, arcs, slots, nullptr, -1, 0.5f, half.data(), span); }
+            check (std::abs (probeVal (full) - 0.9) < 0.002 && std::abs (probeVal (half) - 0.45) < 0.001,
+                   "U18 the ceiling of a render is 0.9 times the master gain",
+                   "master 1.0 -> " + juce::String (probeVal (full), 4) + ", master 0.5 -> "
+                       + juce::String (probeVal (half), 4) + " (booked 0.9000 / 0.4500)");
+        }
+
+        // 4. The accumulation, stated as the trap it is. One engine, one buffer, the same span twice: the
+        // voice marches (U17) so the second clip is a different height, the two are added, and the inverse
+        // then reports 1.9 s inside a one-second material. That is exactly the number gate80q printed
+        // before the buffer was split - reproduced here from the booking rather than explained away.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            const auto arcs = copies (1, 0, 1.0f, 300);
+            std::vector<float> fresh (span, 0.0f), dirty (span, 0.0f);
+            { UpicEngine e; prep (e); renderInto (e, arcs, slots, nullptr, -1, 1.0f, fresh.data(), span); }
+            UpicEngine e; prep (e);
+            renderInto (e, arcs, slots, nullptr, -1, 1.0f, dirty.data(), span);
+            renderInto (e, arcs, slots, nullptr, -1, 1.0f, dirty.data(), span);
+            const double d = probeVal (dirty), r = at (dirty);
+            check (std::abs (d - 0.734) < 0.010 && r > 1.8 && r < 2.0 && at (fresh) < 0.7,
+                   "U18 render adds into the caller's buffer so a second pass can read a position the material cannot hold",
+                   "one second of material, one buffer, two passes: raw " + juce::String (d, 3)
+                       + " reads " + juce::String (r, 3) + " s (booked 0.734 / 1.902 = clip(0.600) +"
+                       + " clip(0.850) unwrapped); the same span in a fresh buffer reads "
+                       + juce::String (at (fresh), 3) + " s");
+        }
+
+        // 5. Where the clip sits changes the answer. Whole-mix renders one tanh over the summed buckets
+        // (:747); a bucket render clips its own channel before anything is added. tanh is subadditive, so
+        // the parts outweigh the whole once a bucket saturates - and agree with it, to nothing, while the
+        // signal is small. The quiet control is the assumption the golden M2 row states in a comment
+        // (SelfTestEngineGolden.h:657-661) and never measures: it runs at intensity 0.001 for this reason.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            std::vector<upic::Channel> bank;
+            for (int id : { 4, 7 })
+            {
+                upic::Channel c;
+                c.id = id; c.name = "C" + juce::String (id); c.gain = 1.0f;
+                bank.push_back (c);
+            }
+            const auto mix = upic::buildChannelMix (bank);
+
+            auto fixture = [&] (float amp) {
+                std::vector<upic::Arc> arcs = copies (2, 0, amp, 400);
+                for (auto& a : copies (2, 4, amp, 410)) arcs.push_back (a);
+                for (auto& a : copies (2, 7, amp, 420)) arcs.push_back (a);
+                return arcs;
+            };
+            auto quartet = [&] (float amp, std::vector<float>& whole, std::vector<float>& m,
+                                std::vector<float>& a, std::vector<float>& b) {
+                const auto arcs = fixture (amp);
+                { UpicEngine en; prep (en); renderInto (en, arcs, slots, &mix, -1, 1.0f, whole.data(), span); }
+                { UpicEngine en; prep (en); renderInto (en, arcs, slots, &mix, 0, 1.0f, m.data(), span); }
+                { UpicEngine en; prep (en); renderInto (en, arcs, slots, &mix, mix[0].bucket, 1.0f, a.data(), span); }
+                { UpicEngine en; prep (en); renderInto (en, arcs, slots, &mix, mix[1].bucket, 1.0f, b.data(), span); }
+            };
+
+            std::vector<float> wHi (span, 0.0f), mHi (span, 0.0f), c4Hi (span, 0.0f), c7Hi (span, 0.0f);
+            quartet (1.0f, wHi, mHi, c4Hi, c7Hi);
+            std::vector<float> wLo (span, 0.0f), mLo (span, 0.0f), c4Lo (span, 0.0f), c7Lo (span, 0.0f);
+            quartet (0.001f, wLo, mLo, c4Lo, c7Lo);
+
+            const double whole = probeVal (wHi);
+            const double parts = probeVal (mHi) + probeVal (c4Hi) + probeVal (c7Hi);
+            const double wholeQuiet = probeVal (wLo);
+            const double partsQuiet = probeVal (mLo) + probeVal (c4Lo) + probeVal (c7Lo);
+            check (parts - whole > 0.05 && std::abs (partsQuiet - wholeQuiet) < 1.0e-3
+                       && partsQuiet > 0.0,
+                   "U18 the mix is not the sum of its buckets once the output stage saturates, and is while it does not",
+                   "three buckets of two arcs: summed renders " + juce::String (parts, 3) + " against a"
+                       + " whole-mix render of " + juce::String (whole, 3) + " (booked 1.666 / 0.876);"
+                       + " at intensity 0.001 they agree at " + juce::String (partsQuiet, 6) + " against "
+                       + juce::String (wholeQuiet, 6) + " (spread "
+                       + juce::String (partsQuiet - wholeQuiet, 9) + ")");
+        }
+    }
+
     // 19. v1.16 host latency: the host can only compensate ONE number for
     //     the whole plugin. The score paths have no delay, the live path
     //     has a lot - so the latency is only reported when the page is
