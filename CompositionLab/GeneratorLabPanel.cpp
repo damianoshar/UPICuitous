@@ -2239,8 +2239,7 @@ public:
         {
             const auto material = static_cast<int> (model.points[2 * index].materialId);
             if (drawingColour.getSelectedId() == 2)
-                return compositionlab::scoreEventColour (compositionlab::ScoreColourMode::Dynamics,
-                                                          material, 0, 0, dynamics[index], 0, true, {});
+                return compositionlab::dynamicsColour (dynamics[index]);
             if (drawingColour.getSelectedId() == 3)
                 return branchColour (branches[index]);
             if (drawingColour.getSelectedId() == 4)
@@ -2270,8 +2269,21 @@ public:
         drawingColour.onChange = [this]
         {
             updateBranch();
+            resized();
         };
         addChildComponent (drawingColour);
+        for (size_t i = 0; i < levelLabels.size(); ++i)
+        {
+            const auto level = juce::roundToInt (127.0 * i / (levelLabels.size() - 1));
+            const auto colour = compositionlab::dynamicsColour (level / 127.0);
+            auto& label = levelLabels[i];
+            label.setTitle ("Drawing dynamics " + juce::String (level));
+            label.setText (juce::String (level), juce::dontSendNotification);
+            label.setJustificationType (juce::Justification::centred);
+            label.setColour (juce::Label::backgroundColourId, colour);
+            label.setColour (juce::Label::textColourId, colour.contrasting());
+            addChildComponent (label);
+        }
         horizontalOnly.setTooltip ("Show only segments that are horizontal in XY in this drawing");
         horizontalOnly.onClick = [this] { updateBranch(); };
         addChildComponent (horizontalOnly);
@@ -2304,11 +2316,14 @@ public:
                                      : "Voices " + juce::String (first) + " / " + juce::String (second);
                 prefix += "   ·   ";
             }
+            juce::String level (dynamics[hit->index], 3);
+            if (drawingColour.getSelectedId() == 2)
+                level << " (" << juce::roundToInt (127.0 * dynamics[hit->index]) << "/127)";
             coordinates.setText (prefix + "X " + juce::String (p.x, 4)
                 + "   Y " + juce::String (p.y, 4) + "   Z " + juce::String (p.z, 4)
                 + "   ·   Branch " + juce::String (static_cast<juce::int64> (branches[hit->index]))
                 + "   ·   Material " + juce::String (static_cast<int> (model.points[2 * hit->index].materialId))
-                + "   ·   Level " + juce::String (dynamics[hit->index], 3),
+                + "   ·   Level " + level,
                 juce::dontSendNotification);
         };
         addChildComponent (coordinates);
@@ -2437,6 +2452,13 @@ public:
         }
         summary.setBounds (bounds.removeFromBottom (25));
         coordinates.setBounds (bounds.removeFromBottom (24));
+        const bool showScale = shape.isVisible() && drawingColour.getSelectedId() == 2;
+        auto scale = bounds.removeFromBottom (showScale ? 22 : 0);
+        for (size_t i = 0; i < levelLabels.size(); ++i)
+        {
+            levelLabels[i].setVisible (showScale);
+            levelLabels[i].setBounds (scale.removeFromLeft (scale.getWidth() / (int) (levelLabels.size() - i)));
+        }
         shape.setBounds (bounds);
         expandedText.setBounds (bounds.reduced (0, 4));
         branchPalette.setBounds (bounds.reduced (0, 4));
@@ -2639,6 +2661,7 @@ private:
     juce::TextButton previousGeneration {"Previous iteration"};
     juce::TextButton nextGeneration {"Next iteration"};
     juce::ComboBox drawingColour;
+    std::array<juce::Label, 11> levelLabels;
     juce::ToggleButton horizontalOnly {"Horizontal only in drawing"};
     compositionlab::ui::LabNumberField branch {"Branch", -1, 0, 1};
     juce::TextButton allBranches {"All branches"};

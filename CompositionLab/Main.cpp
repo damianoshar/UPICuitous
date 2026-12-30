@@ -3455,6 +3455,7 @@ public:
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
                 juce::ComboBox* drawingColour = nullptr;
+                juce::Label* loudest = nullptr;
                 juce::ComboBox* drawingSource = nullptr;
                 juce::ListBox* branchPalette = nullptr;
                 compositionlab::ui::LabNumberField* branch = nullptr;
@@ -3462,6 +3463,8 @@ public:
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
+                    if (child->getTitle() == "Drawing dynamics 127")
+                        loudest = dynamic_cast<juce::Label*> (child);
                     if (auto* box = dynamic_cast<juce::ComboBox*> (child))
                     {
                         if (box->getTitle() == "L-system work view") choice = box;
@@ -3523,10 +3526,13 @@ public:
                         const auto pixel = shape->projectPointForTest ({0.0, 0.0, z}).roundToInt();
                         return coloured.getPixelAt (pixel.x, pixel.y);
                     };
-                    drawingOk = drawingOk && levelAt (0.05) != levelAt (0.25)
+                    drawingOk = drawingOk && loudest != nullptr && loudest->isVisible()
+                        && loudest->getY() == shape->getBottom() && loudest->getWidth() > 0
+                        && loudest->findColour (juce::Label::backgroundColourId) == compositionlab::dynamicsColour (1.0)
+                        && levelAt (0.05) != levelAt (0.25)
                         && levelAt (0.15) == inkAt (0.15);
                     drawingColour->setSelectedId (3, juce::sendNotificationSync);
-                    drawingOk = drawingOk
+                    drawingOk = drawingOk && ! loudest->isVisible()
                         && shape->segmentColour (0) == compositionlab::instrumentColour (1)
                         && shape->segmentColour (1) == compositionlab::instrumentColour (2)
                         && panel.previewHashForTest() == previewHash;
