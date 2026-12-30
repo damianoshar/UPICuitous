@@ -169,8 +169,8 @@ private:
     void showLSystemWork();
     void showLSystemMaterialPicker();
     void showLSystemGrammarGuide();
-    void showGeneratorSettingsMenu();
-    void chooseGeneratorSettingsFile (bool save);
+    void showGeneratorSettingsMenu (juce::Component* target, std::function<void (bool, bool)> completed = {});
+    void chooseGeneratorSettingsFile (bool save, std::function<void (bool, bool)> completed = {});
     bool saveGeneratorSettings (const juce::File& file);
     bool loadGeneratorSettings (const juce::File& file);
     void showGraftSlots (bool capture);

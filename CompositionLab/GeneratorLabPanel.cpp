@@ -617,7 +617,8 @@ public:
                        int scanOrder, std::function<void (int)> rememberScanOrder,
                        std::function<juce::String (const Events&, const Recipe&)> send,
                        MosaicActions mosaicActions,
-                       std::function<Reading (FractalViewport&, juce::String&)> captureModel)
+                       std::function<Reading (FractalViewport&, juce::String&)> captureModel,
+                       std::function<void (juce::Component*, juce::Component*)> openSettings)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
           recipe (std::move (initial.recipe)),
@@ -670,6 +671,9 @@ public:
             options.launchAsync();
         };
         addAndMakeVisible (iterationFilter);
+        addAndMakeVisible (fileSettings);
+        fileSettings.onClick = [this, openSettings = std::move (openSettings)] { openSettings (&fileSettings, this); };
+        fileSettings.setTooltip ("Save or load the active matrix and generator settings");
         addChildComponent (inverseJulia);
         inverseJulia.onClick = [this]
         {
@@ -1072,6 +1076,11 @@ public:
         updateControls();
     }
 
+    void showStatus (const juce::String& message)
+    {
+        details.setText (message, juce::dontSendNotification);
+    }
+
     void resized() override
     {
         auto area = getLocalBounds().reduced (10);
@@ -1118,9 +1127,10 @@ public:
         shiftPitch.setBounds (pitchActions.removeFromLeft (145).reduced (2, 2));
         microintervalDepth.setBounds (pitchActions.reduced (2, 2));
         auto filamentActions = area.removeFromBottom (28);
-        filamentLabel.setBounds (filamentActions.removeFromLeft (68));
-        filamentMode.setBounds (filamentActions.removeFromLeft (178).reduced (2, 0));
-        filamentColours.setBounds (filamentActions.removeFromLeft (146).reduced (2, 2));
+        filamentLabel.setBounds (filamentActions.removeFromLeft (62));
+        filamentMode.setBounds (filamentActions.removeFromLeft (154).reduced (2, 0));
+        filamentColours.setBounds (filamentActions.removeFromLeft (133).reduced (2, 2));
+        fileSettings.setBounds (filamentActions.removeFromRight (73).reduced (2, 0));
         inverseJulia.setBounds (filamentActions.reduced (2, 0));
         auto navigation = area.removeFromBottom (28);
         for (auto* button : {&panLeft, &panRight, &panUp, &panDown})
@@ -1624,6 +1634,7 @@ private:
     ScoreReading scoreReading;
     juce::ComboBox readingMode;
     juce::TextButton editRouting {"Transfer..."};
+    juce::TextButton fileSettings {"Settings..."};
     juce::ToggleButton skipColumns {"Skip empty columns"};
     juce::ToggleButton joinPitches {"Join repeated pitches"};
     compositionlab::ui::LabNumberField contractPitch {"Contract Y", 0, 1, 0.01, 2};
@@ -3930,7 +3941,7 @@ GeneratorLabPanel::GeneratorLabPanel()
     mosaicButton.onClick = [this] { showMosaicMenu(); };
     mosaicButton.setTooltip ("Collect Fractal Scape score tiles into a mosaic");
     addChildComponent (mosaicButton);
-    generatorSettingsButton.onClick = [this] { showGeneratorSettingsMenu(); };
+    generatorSettingsButton.onClick = [this] { showGeneratorSettingsMenu (&generatorSettingsButton); };
     addChildComponent (generatorSettingsButton);
     matrixButton.onClick = [this] { showFractalMatrix(); };
     matrixButton.setTooltip ("Inspect sampled cells and choose which class to transfer");
@@ -6562,7 +6573,30 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 if (safe != nullptr && safe->selectedId() == "fractal-scape")
                     safe->clearMosaic();
             }
-        }, std::move (captureModel));
+        }, std::move (captureModel), [safe] (juce::Component* target, juce::Component* work)
+        {
+            if (safe == nullptr || safe->selectedId() != "fractal-scape")
+                return;
+            const juce::Component::SafePointer<juce::Component> matrix (work);
+            safe->showGeneratorSettingsMenu (target, [safe, matrix] (bool saved, bool success)
+            {
+                if (safe == nullptr || matrix == nullptr)
+                    return;
+                if (saved || ! success)
+                {
+                    if (auto* view = dynamic_cast<FractalMatrixView*> (matrix.getComponent()))
+                        view->showStatus (safe->status.getText());
+                    return;
+                }
+                if (auto* window = matrix->findParentComponentOfClass<juce::DialogWindow>())
+                {
+                    if (auto updated = safe->makeFractalMatrix())
+                        window->setContentOwned (updated.release(), true);
+                    else
+                        window->exitModalState (1);
+                }
+            });
+        });
     matrixView->setSize (530, 594);
     return matrixView;
 }
@@ -6599,25 +6633,25 @@ juce::var encodeSettingsParameters (const guerrero::generator::GeneratorParams& 
 }
 }
 
-void GeneratorLabPanel::showGeneratorSettingsMenu()
+void GeneratorLabPanel::showGeneratorSettingsMenu (juce::Component* target, std::function<void (bool, bool)> completed)
 {
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const auto id = selectedId();
     juce::PopupMenu menu;
-    menu.addItem (juce::String (L"Save settings\u2026"), [safe, id]
+    menu.addItem (juce::String (L"Save settings\u2026"), [safe, id, completed]
     {
         if (safe != nullptr && safe->selectedId() == id)
-            safe->chooseGeneratorSettingsFile (true);
+            safe->chooseGeneratorSettingsFile (true, completed);
     });
-    menu.addItem (juce::String (L"Load settings\u2026"), [safe, id]
+    menu.addItem (juce::String (L"Load settings\u2026"), [safe, id, completed]
     {
         if (safe != nullptr && safe->selectedId() == id)
-            safe->chooseGeneratorSettingsFile (false);
+            safe->chooseGeneratorSettingsFile (false, completed);
     });
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&generatorSettingsButton));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target));
 }
 
-void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
+void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save, std::function<void (bool, bool)> completed)
 {
     const auto id = selectedId();
     const juce::String name = id == "l-system" ? "L-system"
@@ -6632,15 +6666,14 @@ void GeneratorLabPanel::chooseGeneratorSettingsFile (bool save)
     const auto chooserFlags = juce::FileBrowserComponent::canSelectFiles |
         (save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
               : juce::FileBrowserComponent::openMode);
-    fileChooser->launchAsync (chooserFlags, [safe, save, id] (const juce::FileChooser& chooser)
+    fileChooser->launchAsync (chooserFlags, [safe, save, id, completed = std::move (completed)] (const juce::FileChooser& chooser)
     {
         const auto file = chooser.getResult();
         if (safe == nullptr || file == juce::File() || safe->selectedId() != id)
             return;
-        if (save)
-            safe->saveGeneratorSettings (file);
-        else
-            safe->loadGeneratorSettings (file);
+        const bool success = save ? safe->saveGeneratorSettings (file) : safe->loadGeneratorSettings (file);
+        if (completed)
+            completed (save, success);
     });
 }
 
