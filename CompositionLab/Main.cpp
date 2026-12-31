@@ -3439,16 +3439,59 @@ public:
                 count->setSelectedId (2, juce::sendNotificationSync);
                 work->onClick();
                 valid = valid && output->getText() == "F[+F[--F]-F]+F";
+                auto* grow = findLabButton (editor, "Grow");
+                auto* reserve = findLabButton (editor, "Reserve rules");
+                auto* restore = findLabButton (editor, "Return to reserved");
+                auto* skip = findLabButton (editor, "Avoid first branch");
+                auto* z = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthAxesZ"));
+                auto* y = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthAxesY"));
+                auto* reverseY = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthReverseAxesY"));
+                if (! grow || ! reserve || ! restore || ! skip || ! z || ! y || ! reverseY)
+                {
+                    dialog->exitModalState (0);
+                    return false;
+                }
+                valid = valid && ! restore->isEnabled() && ! skip->getToggleState();
+                z->setToggleState (false, juce::sendNotificationSync);
+                valid = valid && ! grow->isEnabled() && ! apply->isEnabled();
+                z->setToggleState (true, juce::sendNotificationSync);
+                y->setToggleState (true, juce::sendNotificationSync);
+                reverseY->setToggleState (true, juce::sendNotificationSync);
+                production->setText ("FFF", false);
+                grow->onClick();
+                valid = valid && restore->isEnabled() && w->getText() == "+F[+QF]"
+                    && production->getText() == "F[+QF]F[-PF]F[+QF]";
+                axiom->setText ("WF", false);
+                restore->onClick();
+                valid = valid && output->getText() == "+FFFF" && axiom->getText() == "WF"
+                    && production->getText() == "FFF" && w->getText() == "+F";
+                production->setText ("FF", false);
+                reserve->onClick();
+                skip->setToggleState (true, juce::sendNotificationSync);
+                grow->onClick();
+                valid = valid && output->getText() == "+FFF[+QF]" && panel->previewHashForTest() == prior;
+                production->setText ("F{", false);
+                grow->onClick();
+                valid = valid && production->getText() == "F{" && restore->isEnabled();
+                restore->onClick();
+                valid = valid && output->getText() == "+FFF";
+                grow->onClick();
                 (commit ? apply : cancel)->onClick();
                 return valid;
             };
             const bool buildOk = editGrammar (false) && panel->previewHashForTest() == prior
                 && editGrammar (true) && panel->previewHashForTest() != prior
-                && panel->getParameterListForTest ("rules") == juce::StringArray {"F=F[+F[--F]-F]"}
-                && panel->previewEvents() && panel->previewEvents()->size() == 5;
+                && panel->getParameterListForTest ("rules") == juce::StringArray {"F=FF[+QF]"}
+                && panel->getParameterBooleanForTest ("growthAvoidFirst")
+                && panel->previewEvents() && panel->previewEvents()->size() == 4;
+            panel->restoreRulesForTest();
+            const bool recoveryOk = panel->getParameterListForTest ("rules") == juce::StringArray {"F=FF"}
+                && panel->previewEvents() && panel->previewEvents()->size() == 3
+                && panel->growRulesForTest()
+                && panel->getParameterListForTest ("rules") == juce::StringArray {"F=FF[+QF]"};
             if (! buildOk)
                 std::cout << "FAIL Build L-system grammar preview, validation, cancel or apply\n";
-            bool ok = buildOk && panel->setParameterNumber ("iterations", 3)
+            bool ok = buildOk && recoveryOk && panel->setParameterNumber ("iterations", 3)
                       && panel->setParameterList ("rules", {})
                       && panel->setParameterText ("axiom", "FWX>Y<Z")
                       && panel->setParameterText ("localRulesW", "(45)+F")

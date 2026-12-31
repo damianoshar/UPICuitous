@@ -2293,7 +2293,9 @@ class LSystemGrammarEditor final : public juce::Component
     static constexpr std::array<const char*, 6> titles {"Rules", "Axiom", "W", "X", "Y", "Z"};
 
 public:
-    LSystemGrammarEditor (const Params& input, std::function<void (const Params&)> commit)
+    LSystemGrammarEditor (const Params& input, const std::optional<Params>& saved,
+                          std::function<void (const Params&, const std::optional<Params>&)> commit)
+        : reserved (saved), alternateFallback (input.at ("growthAlternateAxes").text)
     {
         hint.setText ("Enter the F production alone or use explicit rules such as F=FF;A=F[+F].",
                       juce::dontSendNotification);
@@ -2305,13 +2307,70 @@ public:
             addAndMakeVisible (labels[i]);
             field.setTitle (titles[i]);
             field.setMultiLine (i < 2, true);
-            auto text = juce::String (input.at (keys[i]).text);
-            if (i == 0 && text.startsWith ("F=") && ! text.containsChar (';') && text.length() > 2)
-                text = text.substring (2);
-            field.setText (text, false);
+            field.setText (fieldText (input, i), false);
             field.onTextChange = [this] { clearResult(); };
             addAndMakeVisible (field);
         }
+        constexpr std::array<const char*, 3> names {"Branch axes", "Alternate sides", "Reverse starting turns"};
+        for (size_t row = 0; row < axes.size(); ++row)
+        {
+            axisLabels[row].setText (names[row], juce::dontSendNotification);
+            addAndMakeVisible (axisLabels[row]);
+            for (size_t col = 0; col < axes[row].size(); ++col)
+            {
+                auto& box = axes[row][col];
+                const auto letter = juce::String::charToString ("ZYX"[col]);
+                box.setButtonText (letter);
+                box.setTitle (juce::String (names[row]) + " " + letter);
+                box.setComponentID (juce::String (axisKeys[row]) + letter);
+                box.setToggleState ((row != 1 || input.at ("growthAlternateSides").boolean)
+                    && input.at (axisKeys[row]).text.find ("zyx"[col]) != std::string::npos, juce::dontSendNotification);
+                if (row == 0)
+                    box.onClick = [this] { updateAxes(); };
+                addAndMakeVisible (box);
+            }
+        }
+        updateAxes();
+        skipFirst.setToggleState (input.at ("growthAvoidFirst").boolean, juce::dontSendNotification);
+        includeLast.setToggleState (input.at ("growthLastBranch").boolean, juce::dontSendNotification);
+        addAndMakeVisible (skipFirst);
+        addAndMakeVisible (includeLast);
+        passes.setTitle ("Growth passes");
+        passes.setComponentID ("growthIterations");
+        for (int i = 1; i <= 6; ++i)
+            passes.addItem (juce::String (i) + (i == 1 ? " pass" : " passes"), i);
+        passes.setSelectedId ((int) input.at ("growthIterations").integer, juce::dontSendNotification);
+        addAndMakeVisible (passes);
+        restore.setEnabled (reserved.has_value());
+        reserve.onClick = [this]
+        {
+            auto draft = parameters();
+            const auto error = Engine::validateRules (draft);
+            if (error.empty())
+            {
+                reserved = std::move (draft);
+                restore.setEnabled (true);
+            }
+            report (error, "Reserved the main and local productions.");
+        };
+        restore.onClick = [this]
+        {
+            if (reserved)
+                showProductions (*reserved);
+        };
+        grow.onClick = [this]
+        {
+            auto draft = parameters();
+            const auto error = Engine::growRules (draft);
+            if (! error.empty())
+                return report (error, {});
+            if (! reserved)
+            {
+                reserved = parameters();
+                restore.setEnabled (true);
+            }
+            showProductions (draft);
+        };
         iterations.setTitle ("Iterations");
         iterations.setComponentID ("iterations");
         for (int i = 0; i <= 6; ++i)
@@ -2324,7 +2383,7 @@ public:
         result.setReadOnly (true);
         addAndMakeVisible (result);
         addAndMakeVisible (message);
-        for (auto* button : {&rules, &work, &apply, &cancel})
+        for (auto* button : {&rules, &work, &apply, &cancel, &grow, &reserve, &restore})
             addAndMakeVisible (*button);
         rules.onClick = [this]
         {
@@ -2337,12 +2396,12 @@ public:
             const auto candidate = parameters();
             if (expand (candidate))
             {
-                commit (candidate);
+                commit (candidate, reserved);
                 close (1);
             }
         };
         cancel.onClick = [this] { close (0); };
-        setSize (640, 490);
+        setSize (640, 590);
         expand (parameters());
     }
 
@@ -2356,6 +2415,24 @@ public:
             labels[i].setBounds (row.removeFromLeft (58));
             fields[i].setBounds (row);
         }
+        auto growth = body.removeFromTop (96).reduced (0, 3);
+        auto grid = growth.removeFromLeft (322);
+        for (size_t i = 0; i < axes.size(); ++i)
+        {
+            auto row = grid.removeFromTop (30);
+            axisLabels[i].setBounds (row.removeFromLeft (172));
+            for (auto& box : axes[i])
+                box.setBounds (row.removeFromLeft (48));
+        }
+        auto options = growth.removeFromTop (30);
+        skipFirst.setBounds (options.removeFromLeft (150));
+        includeLast.setBounds (options);
+        auto actions = growth.removeFromTop (30).reduced (2, 2);
+        passes.setBounds (actions.removeFromLeft (134));
+        grow.setBounds (actions.withTrimmedLeft (4));
+        auto recovery = growth.reduced (2, 2);
+        reserve.setBounds (recovery.removeFromLeft (134));
+        restore.setBounds (recovery.withTrimmedLeft (4));
         auto controls = body.removeFromTop (36).reduced (0, 4);
         iterations.setBounds (controls.removeFromLeft (134));
         rules.setBounds (controls.removeFromLeft (118).reduced (3, 0));
@@ -2367,9 +2444,51 @@ public:
     }
 
 private:
+    static juce::String fieldText (const Params& params, size_t i)
+    {
+        auto text = juce::String (params.at (keys[i]).text);
+        if (i == 0 && text.startsWith ("F=") && ! text.containsChar (';') && text.length() > 2)
+            return text.substring (2);
+        return text;
+    }
+
+    void showProductions (const Params& draft)
+    {
+        for (size_t i = 0; i < fields.size(); ++i)
+            if (i != 1)
+                fields[i].setText (fieldText (draft, i), false);
+        expand (parameters());
+    }
+
+    std::string axisChoice (size_t row) const
+    {
+        std::string value;
+        for (size_t col = 0; col < axes[row].size(); ++col)
+            if (axes[row][col].getToggleState())
+                value += "zyx"[col];
+        return value;
+    }
+
+    void updateAxes()
+    {
+        const bool valid = ! axisChoice (0).empty();
+        grow.setEnabled (valid);
+        apply.setEnabled (valid);
+        axisLabels[0].setText (valid ? "Branch axes" : "Choose a branch axis", juce::dontSendNotification);
+    }
+
     Params parameters() const
     {
         Params params;
+        params["growthIterations"] = Param::makeInteger (passes.getSelectedId());
+        params["growthAvoidFirst"] = Param::makeBoolean (skipFirst.getToggleState());
+        params["growthLastBranch"] = Param::makeBoolean (includeLast.getToggleState());
+        params["growthAlternateSides"] = Param::makeBoolean (! axisChoice (1).empty());
+        for (size_t i = 0; i < axes.size(); ++i)
+        {
+            const auto value = axisChoice (i);
+            params[axisKeys[i]] = Param::makeText (i == 1 && value.empty() ? alternateFallback : value);
+        }
         for (size_t i = 0; i < fields.size(); ++i)
         {
             auto text = fields[i].getText();
@@ -2411,6 +2530,14 @@ private:
             dialog->exitModalState (code);
     }
 
+    static constexpr std::array<const char*, 3> axisKeys {"growthAxes", "growthAlternateAxes", "growthReverseAxes"};
+    std::optional<Params> reserved;
+    std::string alternateFallback;
+    std::array<juce::Label, 3> axisLabels;
+    std::array<std::array<juce::ToggleButton, 3>, 3> axes;
+    juce::ToggleButton skipFirst {"Avoid first branch"}, includeLast {"Add last branch"};
+    juce::ComboBox passes;
+    juce::TextButton grow {"Grow"}, reserve {"Reserve rules"}, restore {"Return to reserved"};
     juce::Label hint, message;
     std::array<juce::Label, 6> labels;
     std::array<juce::TextEditor, 6> fields;
@@ -5750,11 +5877,21 @@ void GeneratorLabPanel::rebuildForGenerator()
                 {
                     const juce::Component::SafePointer<GeneratorLabPanel> safe (this);
                     juce::DialogWindow::LaunchOptions options;
-                    options.content.setOwned (new LSystemGrammarEditor (collectParams(), [safe] (const auto& grammar)
-                    {
-                        if (safe && safe->selectedId() == "l-system")
+                    options.content.setOwned (new LSystemGrammarEditor (collectParams(), reservedRules,
+                        [safe] (const auto& grammar, const auto& saved)
+                        {
+                            if (! safe || safe->selectedId() != "l-system")
+                                return;
+                            const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+                            safe->reservedRules = saved;
+                            safe->restoreRulesButton.setEnabled (saved.has_value());
+                            safe->setParameterNumber ("growthIterations", (double) grammar.at ("growthIterations").integer, false);
+                            for (const auto* key : {"growthAvoidFirst", "growthLastBranch", "growthAlternateSides"})
+                                safe->setParameterBoolean (key, grammar.at (key).boolean, false);
+                            for (const auto* key : {"growthAxes", "growthAlternateAxes", "growthReverseAxes"})
+                                safe->setParameterChoice (key, grammar.at (key).text, false);
                             safe->applyRules (grammar, true);
-                    }));
+                        }));
                     options.dialogTitle = "Build L-system";
                     options.componentToCentreAround = this;
                     options.escapeKeyTriggersCloseButton = true;
