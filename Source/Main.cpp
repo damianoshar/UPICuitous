@@ -6,6 +6,7 @@
 
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
+#include "GuerreroProvenanceIO.h"
 #endif
 
 #if GUERRERO_INTEGRATION
@@ -515,6 +516,54 @@ static int checkLabWorkspace (const juce::String&)
             && doc.composition().events.size() == priorCount;
         std::cout << "station file import: " << (importOk ? "projection, tree, reload, refusal and undo" : "FAIL") << '\n';
         ok = ok && importOk;
+
+        // A pre-versioned attachment stores the old identity even when the
+        // score includes written signs and Station settings.
+        auto marked = c;
+        marked.events.front().flavour = 12;
+        auto stationState = std::make_shared<guerrero::station::Workspace>();
+        stationState->source = trajectory;
+        stationState->projection.splitVoices = true;
+        marked.stationWorkspace = stationState;
+        const auto savedMarked = guerrero::saveComposition (marked);
+        upic::GuerreroDocument reference;
+        reference.setComposition (marked);
+        const auto oldId = reference.legacyAttachmentIdentity();
+        const auto newId = reference.identity();
+        auto piece = component.pieceToVar();
+        auto attachment = juce::var (new juce::DynamicObject());
+        auto* fields = attachment.getDynamicObject();
+        fields->setProperty ("identity", upic::guerreroio::u64ToString (oldId));
+        fields->setProperty ("score", juce::String (savedMarked.text));
+        piece.getDynamicObject()->setProperty ("guerreroComposition", attachment);
+        juce::TemporaryFile fixture (".upic.json");
+        const auto openFixture = [&]
+        {
+            return fixture.getFile().replaceWithText (juce::JSON::toString (piece, false))
+                && component.loadFromURLForTest (juce::URL (fixture.getFile()));
+        };
+        const bool legacy = savedMarked.success && oldId != newId && openFixture()
+            && doc.identity() == newId && ! component.pieceHasUnsavedChanges();
+        fields->setProperty ("identityVersion", 2);
+        const bool refused = openFixture() && ! doc.hasDocument();
+        fields->setProperty ("identity", upic::guerreroio::u64ToString (newId));
+        const bool current = openFixture() && doc.identity() == newId && ! component.pieceHasUnsavedChanges();
+        const bool notationDirty = current && lab.selectEventInScoreForTest (false, 0)
+            && lab.setSelectedFlavourForTest ("13") && component.pieceHasUnsavedChanges();
+        if (notationDirty)
+            lab.undoDocument();
+        auto& stationPanel = lab.stationPanelForTest();
+        const bool routingDirty = notationDirty && ! component.pieceHasUnsavedChanges()
+            && stationPanel.setToggleForTest ("splitVoices", false) && stationPanel.keepWorkspaceForTest()
+            && component.pieceHasUnsavedChanges();
+        if (routingDirty)
+            lab.undoDocument();
+        const bool tracked = legacy && refused && routingDirty && doc.identity() == newId
+            && ! component.pieceHasUnsavedChanges();
+        std::cout << "Lab attachment identity: " << (tracked ? "OK" : "FAIL")
+                  << " legacy=" << legacy << " mismatch=" << refused << " current=" << current
+                  << " flavour=" << notationDirty << " routing=" << routingDirty << '\n';
+        ok = ok && tracked;
     }
 
     std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"

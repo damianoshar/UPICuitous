@@ -316,6 +316,7 @@ namespace
         auto metadata = juce::var (new juce::DynamicObject());
         auto* fields = metadata.getDynamicObject();
         fields->setProperty ("identity", upic::guerreroio::u64ToString (identity));
+        fields->setProperty ("identityVersion", 2);
 
         if (upic::isPlainFileURL (url))
         {
@@ -398,7 +399,14 @@ namespace
             return false;
         }
 
-        if (result.identity() != expected)
+        // Old attachments omitted written signs and some Station settings.
+        // Only unversioned references use the historical comparison. The
+        // loaded document always tracks edits using the current identity.
+        const auto version = metadata.getProperty ("identityVersion", {});
+        const bool matches = ! metadata.hasProperty ("identityVersion")
+            ? result.legacyAttachmentIdentity() == expected
+            : version.isInt() && static_cast<int> (version) == 2 && result.identity() == expected;
+        if (! matches)
         {
             message = source.isNotEmpty() ? "Guerrero sidecar does not match this piece: " + source
                                           : "The embedded Guerrero composition does not match this piece";

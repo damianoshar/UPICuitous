@@ -89,6 +89,9 @@ namespace upic
         // identity could not be computed" - nothing can be said then.
         std::uint64_t identity() const noexcept { return currentIdentity; }
 
+        // Only for reading an older piece attachment that predates identityVersion.
+        std::uint64_t legacyAttachmentIdentity() const;
+
         // Atomic in the sense that matters: the current document is replaced
         // only when the engine accepts the text. A malformed or unsupported
         // document leaves the previous composition (and `hasDocument`) as it

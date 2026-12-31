@@ -7330,6 +7330,7 @@ public:
             ok = ok && filterOk && zoneOk && noMatchRefused && badZoneRefused
                  && polyWarningOk && polyCleanOk && handoff;
             ok = checkSavedStationWorkspace (composition) && ok;
+            ok = checkLabEditIdentity() && ok;
             ok = checkStationChordProjection() && ok;
             ok = checkStationPerspectiveTransfer() && ok;
             ok = checkStationOneTickTransfer() && ok;
@@ -14529,6 +14530,70 @@ private:
         const bool ok = roundTrip && pasted && workspace;
         std::cout << (ok ? "Station preserved timing: independent pitch and dynamics fit, out-of-range points, paste and reload"
                          : "FAIL Station preserved timing") << '\n';
+        return ok;
+    }
+
+    static bool checkLabEditIdentity()
+    {
+        using namespace guerrero;
+        Composition original;
+        MusicalEvent note;
+        note.id = 1;
+        note.voiceId = 1;
+        note.pitch = QuarterTonePitch {60};
+        note.duration = {1, 2};
+        original.events.push_back (note);
+        note.id = 2;
+        original.secondLayer.push_back (note);
+        auto workspace = std::make_shared<station::Workspace>();
+        workspace->source = station::modelFromPoints ({{0, 60, 0.5}});
+        original.stationWorkspace = workspace;
+        upic::GuerreroDocument baseline;
+        baseline.setComposition (original);
+        const auto initial = baseline.identity();
+        std::set<std::uint64_t> seen {initial};
+        const auto check = [&] (const char* name, auto change)
+        {
+            auto doc = baseline;
+            auto next = std::make_shared<station::Workspace> (*workspace);
+            change (doc.composition(), *next);
+            doc.composition().stationWorkspace = next;
+            std::string error;
+            juce::String text, message;
+            upic::GuerreroDocument loaded;
+            const bool valid = doc.commitEdited (name, error) && seen.insert (doc.identity()).second
+                && doc.legacyAttachmentIdentity() == initial && doc.saveToText (text, message)
+                && loaded.loadFromText (text, message) && loaded.identity() == doc.identity()
+                && doc.undo() && doc.identity() == initial && doc.redo() && doc.identity() == loaded.identity();
+            if (! valid)
+                std::cout << "FAIL Lab edit identity " << name << " " << error << " " << message << '\n';
+            return valid;
+        };
+        bool ok = baseline.legacyAttachmentIdentity() == initial;
+        for (bool second : {false, true})
+        {
+            const auto mark = [&] (const char* name, auto apply)
+            {
+                return check (name, [&] (auto& score, auto&)
+                {
+                    apply ((second ? score.secondLayer : score.events).front());
+                });
+            };
+            ok = mark ("sealed", [] (auto& e) { e.notationFlags |= MusicalEvent::kFlagSealed; }) && ok;
+            ok = mark ("flat", [] (auto& e) { e.notationFlags |= MusicalEvent::kFlagPreferFlats; }) && ok;
+            ok = mark ("sfz", [] (auto& e) { e.setWrittenDynamic (WrittenDynamic::Sfz); }) && ok;
+            ok = mark ("articulation", [] (auto& e) { e.writtenArticulations = 1; }) && ok;
+            ok = mark ("technique", [] (auto& e) { e.writtenTechnique = 1; }) && ok;
+            ok = mark ("flavour", [] (auto& e) { e.flavour = 1; }) && ok;
+        }
+        ok = check ("source width", [] (auto&, auto& w) { w.source.points.front().sourcePolyphony = 2; }) && ok;
+        ok = check ("join", [] (auto&, auto& w) { w.projection.joinCoincidentPitches = true; }) && ok;
+        ok = check ("grid", [] (auto&, auto& w) { w.projection.onsetGridTicks = 240; }) && ok;
+        ok = check ("perspective", [] (auto&, auto& w) { w.projection.perspective = 0.5; }) && ok;
+        ok = check ("one tick", [] (auto&, auto& w) { w.projection.oneTickDurations = true; }) && ok;
+        ok = check ("pitch", [] (auto&, auto& w) { w.projection.pitchReading = station::PitchReading::Z; }) && ok;
+        ok = check ("timing", [] (auto&, auto& w) { w.projection.preserveTime = true; }) && ok;
+        ok = check ("split", [] (auto&, auto& w) { w.projection.splitVoices = true; }) && ok;
         return ok;
     }
 

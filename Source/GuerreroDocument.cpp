@@ -155,7 +155,7 @@ namespace upic
             }
         }
 
-        void hashEvent (ContentHash& h, const guerrero::MusicalEvent& e)
+        void hashEvent (ContentHash& h, const guerrero::MusicalEvent& e, bool legacy)
         {
             h.integer (e.id);
             h.integer (e.sourceCurveId);
@@ -175,9 +175,18 @@ namespace upic
             h.boolean (e.rhythmicProvenance.has_value());
             if (e.rhythmicProvenance.has_value())
                 hashRhythmicProvenance (h, *e.rhythmicProvenance);
+            // Leave existing bindings unchanged for events with no extra notation.
+            if (! legacy && (e.notationFlags || e.writtenArticulations || e.writtenTechnique || e.flavour))
+            {
+                h.text ("scoreNotation");
+                h.byte (e.notationFlags);
+                h.byte (e.writtenArticulations);
+                h.byte (e.writtenTechnique);
+                h.byte (e.flavour);
+            }
         }
 
-        std::uint64_t identityOf (const guerrero::Composition& c)
+        std::uint64_t identityOf (const guerrero::Composition& c, bool legacy = false)
         {
             ContentHash h;
 
@@ -237,7 +246,7 @@ namespace upic
 
             h.integer ((std::uint64_t) c.events.size());
             for (const auto& e : c.events)
-                hashEvent (h, e);
+                hashEvent (h, e, legacy);
 
             h.integer ((std::uint64_t) c.masses.size());
             for (const auto& m : c.masses)
@@ -317,7 +326,7 @@ namespace upic
 
             h.integer ((std::uint64_t) c.secondLayer.size());
             for (const auto& e : c.secondLayer)
-                hashEvent (h, e);
+                hashEvent (h, e, legacy);
 
             h.integer ((std::uint64_t) c.rhythmGrids.size());
             for (const auto& g : c.rhythmGrids)
@@ -470,6 +479,11 @@ namespace upic
                     h.integer (source.materialId);
                     h.rational (source.duration.canonical());
                     h.integer (source.sourceId);
+                    if (! legacy && source.sourcePolyphony != 1)
+                    {
+                        h.text ("sourcePolyphony");
+                        h.integer (source.sourcePolyphony);
+                    }
                 }
                 point (station.rotationDegrees);
                 point (station.translation);
@@ -497,6 +511,20 @@ namespace upic
                 h.signedInteger (projection.maxPitch);
                 h.integer (projection.compressOutOfRange);
                 h.integer (projection.scaleDurations);
+                if (! legacy && (projection.joinCoincidentPitches || projection.onsetGridTicks != 1
+                    || projection.perspective != 0.0 || projection.oneTickDurations
+                    || projection.pitchReading != guerrero::station::PitchReading::Spatial
+                    || projection.preserveTime || projection.splitVoices))
+                {
+                    h.text ("stationReading");
+                    h.boolean (projection.joinCoincidentPitches);
+                    h.integer (projection.onsetGridTicks);
+                    h.real (projection.perspective);
+                    h.boolean (projection.oneTickDurations);
+                    h.integer (static_cast<std::uint32_t> (projection.pitchReading));
+                    h.boolean (projection.preserveTime);
+                    h.boolean (projection.splitVoices);
+                }
             }
             if (! c.stationImports.empty())
             {
@@ -547,6 +575,11 @@ namespace upic
             // zero is moved out of the way.
             return h.h != 0 ? h.h : 1u;
         }
+    }
+
+    std::uint64_t GuerreroDocument::legacyAttachmentIdentity() const
+    {
+        return loaded ? identityOf (document, true) : 0;
     }
 
     void GuerreroDocument::setComposition (guerrero::Composition value,
