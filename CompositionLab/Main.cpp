@@ -3293,6 +3293,10 @@ public:
                 && panel.setParameterNumber ("stepNoise", 0.25)
                 && panel.setParameterNumber ("globalRotateX", 35)
                 && panel.loadGrammarPresetForTest (1)
+                && panel.getParameterNumberForTest ("growthIterations") == 0
+                && panel.getParameterBooleanForTest ("growthAvoidFirst")
+                && panel.getParameterBooleanForTest ("growthLastBranch")
+                && panel.growRulesForTest()
                 && panel.getParameterBooleanForTest ("lsystemPlusRight")
                 && panel.getParameterNumberForTest ("stepNoise") == 0
                 && panel.getParameterNumberForTest ("globalRotateX") == 0
@@ -3317,7 +3321,9 @@ public:
                 && panel.previewHashForTest() != threePassHash
                 && panel.setParameterNumber ("stepLength", 0.005)
                 && panel.getParameterNumberForTest ("stepLength") == 0.005
+                && panel.setParameterNumber ("growthIterations", 2)
                 && panel.loadGeneratorSettingsForTest (threePassSettings.getFile())
+                && panel.getParameterNumberForTest ("growthIterations") == 0
                 && panel.getParameterBooleanForTest ("lsystemPlusRight")
                 && panel.getParameterNumberForTest ("stepLength") == 10
                 && panel.previewHashForTest() == threePassHash
@@ -3501,7 +3507,21 @@ public:
                     dialog->exitModalState (0);
                     return false;
                 }
-                valid = valid && ! restore->isEnabled() && ! skip->getToggleState();
+                auto* growth = dynamic_cast<juce::ComboBox*> (editor.findChildWithID ("growthIterations"));
+                auto* alternateY = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthAlternateAxesY"));
+                if (! growth || ! alternateY)
+                {
+                    dialog->exitModalState (0);
+                    return false;
+                }
+                valid = valid && growth->getSelectedItemIndex() == 0 && skip->getToggleState()
+                    && z->getToggleState() && ! y->getToggleState() && ! alternateY->getToggleState();
+                grow->onClick();
+                valid = valid && ! restore->isEnabled() && w->getText() == "+F"
+                    && output->getText() == "F[+F[--F]-F]+F";
+                growth->setSelectedItemIndex (1, juce::sendNotificationSync);
+                skip->setToggleState (false, juce::sendNotificationSync);
+                alternateY->setToggleState (true, juce::sendNotificationSync);
                 z->setToggleState (false, juce::sendNotificationSync);
                 valid = valid && ! grow->isEnabled() && ! apply->isEnabled();
                 z->setToggleState (true, juce::sendNotificationSync);

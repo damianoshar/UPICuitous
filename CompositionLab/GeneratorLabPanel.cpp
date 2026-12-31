@@ -2291,7 +2291,11 @@ GrammarParams grammarPreset (int passes)
     guerrero::generator::GeneratorParams grammar;
     for (const auto& spec : guerrero::generator::LSystemGenerator().describe().params)
     {
-        if (spec.key == "iterations")
+        if (spec.key == "growthAvoidFirst" || spec.key == "growthLastBranch" || spec.key == "growthAlternateSides")
+            grammar.emplace (spec.key, GeneratorParam::makeBoolean (spec.defaultBoolean));
+        else if (spec.key == "growthAxes" || spec.key == "growthAlternateAxes" || spec.key == "growthReverseAxes")
+            grammar.emplace (spec.key, GeneratorParam::makeText (spec.defaultText));
+        else if (spec.key == "iterations" || spec.key == "growthIterations")
             grammar.emplace (spec.key, GeneratorParam::makeInteger (static_cast<std::int64_t> (spec.defaultValue)));
         else if (spec.key == "rules" || spec.key == "axiom" || spec.key == "localRulesW"
                  || spec.key == "localRulesX" || spec.key == "localRulesY" || spec.key == "localRulesZ")
@@ -2304,6 +2308,9 @@ GrammarParams grammarPreset (int passes)
         grammar["axiom"] = GeneratorParam::makeText ("F+[F-F]");
         grammar["rules"] = GeneratorParam::makeText ("F=F[+F[--F]-F]");
         grammar["iterations"] = GeneratorParam::makeInteger (passes);
+        grammar["growthIterations"] = GeneratorParam::makeInteger (0);
+        grammar["growthAvoidFirst"] = GeneratorParam::makeBoolean (true);
+        grammar["growthAlternateAxes"] = GeneratorParam::makeText ("z");
     }
     return grammar;
 }
@@ -2383,7 +2390,7 @@ public:
                           std::function<void (const Params&, const std::optional<Params>&,
                                               const std::vector<Params>&, std::optional<size_t>)> commit)
         : models (bank), current (selected), settings (modelSettings (input)),
-          reserved (saved), alternateFallback (input.at ("growthAlternateAxes").text)
+          reserved (saved)
     {
         hint.setText ("Enter the F production alone or use explicit rules such as F=FF;A=F[+F].",
                       juce::dontSendNotification);
@@ -2411,23 +2418,18 @@ public:
                 box.setButtonText (letter);
                 box.setTitle (juce::String (names[row]) + " " + letter);
                 box.setComponentID (juce::String (axisKeys[row]) + letter);
-                box.setToggleState ((row != 1 || input.at ("growthAlternateSides").boolean)
-                    && input.at (axisKeys[row]).text.find ("zyx"[col]) != std::string::npos, juce::dontSendNotification);
                 if (row == 0)
                     box.onClick = [this] { updateAxes(); };
                 addAndMakeVisible (box);
             }
         }
-        updateAxes();
-        skipFirst.setToggleState (input.at ("growthAvoidFirst").boolean, juce::dontSendNotification);
-        includeLast.setToggleState (input.at ("growthLastBranch").boolean, juce::dontSendNotification);
         addAndMakeVisible (skipFirst);
         addAndMakeVisible (includeLast);
         passes.setTitle ("Growth passes");
         passes.setComponentID ("growthIterations");
-        for (int i = 1; i <= 6; ++i)
-            passes.addItem (juce::String (i) + (i == 1 ? " pass" : " passes"), i);
-        passes.setSelectedId ((int) input.at ("growthIterations").integer, juce::dontSendNotification);
+        for (int i = 0; i <= 6; ++i)
+            passes.addItem (juce::String (i) + (i == 1 ? " pass" : " passes"), i + 1);
+        showGrowth (input);
         addAndMakeVisible (passes);
         restore.setEnabled (reserved.has_value());
         reserve.onClick = [this]
@@ -2452,6 +2454,8 @@ public:
             const auto error = Engine::growRules (draft);
             if (! error.empty())
                 return report (error, {});
+            if (passes.getSelectedItemIndex() == 0)
+                return report ({}, "Zero passes. Rules unchanged.");
             if (! reserved)
             {
                 reserved = parameters();
@@ -2620,7 +2624,22 @@ private:
     {
         current.reset();
         refreshModels();
-        showGrammar (grammarPreset (depth));
+        const auto preset = grammarPreset (depth);
+        showGrowth (preset);
+        showGrammar (preset);
+    }
+
+    void showGrowth (const Params& input)
+    {
+        passes.setSelectedItemIndex ((int) input.at ("growthIterations").integer, juce::dontSendNotification);
+        skipFirst.setToggleState (input.at ("growthAvoidFirst").boolean, juce::dontSendNotification);
+        includeLast.setToggleState (input.at ("growthLastBranch").boolean, juce::dontSendNotification);
+        alternateFallback = input.at ("growthAlternateAxes").text;
+        for (size_t row = 0; row < axes.size(); ++row)
+            for (size_t col = 0; col < axes[row].size(); ++col)
+                axes[row][col].setToggleState ((row != 1 || input.at ("growthAlternateSides").boolean)
+                    && input.at (axisKeys[row]).text.find ("zyx"[col]) != std::string::npos, juce::dontSendNotification);
+        updateAxes();
     }
 
     void refreshModels()
@@ -2689,7 +2708,7 @@ private:
     Params parameters() const
     {
         Params params = settings;
-        params["growthIterations"] = Param::makeInteger (passes.getSelectedId());
+        params["growthIterations"] = Param::makeInteger (passes.getSelectedItemIndex());
         params["growthAvoidFirst"] = Param::makeBoolean (skipFirst.getToggleState());
         params["growthLastBranch"] = Param::makeBoolean (includeLast.getToggleState());
         params["growthAlternateSides"] = Param::makeBoolean (! axisChoice (1).empty());
@@ -6086,11 +6105,6 @@ void GeneratorLabPanel::rebuildForGenerator()
                             safe->updateGrammarModelNavigation();
                             safe->reservedRules = saved;
                             safe->restoreRulesButton.setEnabled (saved.has_value());
-                            safe->setParameterNumber ("growthIterations", (double) grammar.at ("growthIterations").integer, false);
-                            for (const auto* key : {"growthAvoidFirst", "growthLastBranch", "growthAlternateSides"})
-                                safe->setParameterBoolean (key, grammar.at (key).boolean, false);
-                            for (const auto* key : {"growthAxes", "growthAlternateAxes", "growthReverseAxes"})
-                                safe->setParameterChoice (key, grammar.at (key).text, false);
                             safe->applyRules (grammar, true);
                         }));
                     options.dialogTitle = "Build L-system";
@@ -6799,6 +6813,12 @@ bool GeneratorLabPanel::growRules()
         grammarReport.setText (juce::String (error), juce::dontSendNotification);
         return false;
     }
+    if (params.at ("growthIterations").integer == 0)
+    {
+        grammarReport.setColour (juce::Label::textColourId, juce::Colour (0xff95d4ad));
+        grammarReport.setText ("Zero passes. Rules unchanged.", juce::dontSendNotification);
+        return true;
+    }
     if (! reservedRules)
     {
         reservedRules = std::move (params);
@@ -6837,6 +6857,14 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
         setParameterText (key, juce::String (params.at (key).text), false);
     if (includeAxiom)
     {
+        if (params.count ("growthIterations"))
+        {
+            setParameterNumber ("growthIterations", (double) params.at ("growthIterations").integer, false);
+            for (const auto* key : {"growthAvoidFirst", "growthLastBranch", "growthAlternateSides"})
+                setParameterBoolean (key, params.at (key).boolean, false);
+            for (const auto* key : {"growthAxes", "growthAlternateAxes", "growthReverseAxes"})
+                setParameterChoice (key, params.at (key).text, false);
+        }
         setParameterText ("axiom", juce::String (params.at ("axiom").text), false);
         setParameterNumber ("iterations", (double) params.at ("iterations").integer, false);
         if (params.count ("lsystemSymbolDurations"))
