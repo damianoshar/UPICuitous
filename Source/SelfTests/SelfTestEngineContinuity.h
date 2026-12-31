@@ -1262,6 +1262,109 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                        + " channel 11 on its own at " + juce::String (stem4, 4) + " (booked 0.8043 /"
                        + " 0.5552): the same page, the same mixer, a different mix");
         }
+
+        // U21: solo on the routed path, in the same fixture. Solo resolves INSIDE the routing branch
+        // (UpicEngine.cpp:682-697): anySolo needs `!c.muted` (:683), it zeroes the weight of every channel
+        // that is not soloed (:697), and it drops Main's own bucket from the sum (:721, :743). Existing
+        // solo rows live elsewhere - SelfTestEngineGolden.h:225 is the stem-export path and
+        // SelfTestModelStructure.h:81,92 are group-level model rows - so the routed semantics were unread.
+        // Note which buffer a soloed channel lands in: bucket 1 has no bus of its own (:730 starts at
+        // output 1) and returns to Main through :722, so a solo's host-audibility depends on bank position.
+        {
+            auto mixFlags = [&] (std::initializer_list<int> soloed, std::initializer_list<int> muted) {
+                auto bank = makeBank();
+                for (auto& c : bank)
+                {
+                    for (int id : soloed) if (c.id == id) c.solo = true;
+                    for (int id : muted) if (c.id == id) c.muted = true;
+                }
+                return upic::buildChannelMix (bank);
+            };
+
+            std::vector<std::vector<float>> s7, s7alone, s4, s7m, m7, all, allAlone;
+            renderBuses (loud, mixFlags ({ 7 }, {}), 4, 1.0f, s7);        // a soloed channel WITH a wire
+            renderBuses (loud, mixFlags ({ 7 }, {}), 0, 1.0f, s7alone);   // the same solo, no layout
+            renderBuses (loud, mixFlags ({ 4 }, {}), 4, 1.0f, s4);        // a soloed channel WITHOUT one
+            renderBuses (loud, mixFlags ({ 7 }, { 7 }), 4, 1.0f, s7m);    // soloed and muted
+            renderBuses (loud, mixMuting ({ 7 }), 4, 1.0f, m7);           // muted only
+            renderBuses (loud, mixFlags ({ 4, 7, 9, 11 }, {}), 4, 1.0f, all);
+            renderBuses (loud, mixFlags ({ 4, 7, 9, 11 }, {}), 0, 1.0f, allAlone);
+
+            // 1. A solo is not monitoring on this path. The soloed channel keeps its wire, every other
+            // weight is zeroed at :697, and a zeroed weight still writes tanh (0) into its bus (:738), so
+            // the host is handed silence on three buses and nothing at all on its stereo pair.
+            {
+                const double main7 = bus (s7, 0), stem7 = bus (s7, 1);
+                const double stem9 = bus (s7, 2), stem11 = bus (s7, 3);
+                const double standalone = bus (s7alone, 0);
+                check (main7 == 0.0 && stem9 == 0.0 && stem11 == 0.0
+                           && std::abs (stem7 - 0.5552) < 0.0015 && stem7 == standalone,
+                       "U21 soloing a channel that has its own wire leaves a host's Main at exactly zero",
+                       "solo on channel 7, four buses: Main " + juce::String (main7, 4) + " and the two"
+                           + " unselected stems " + juce::String (stem9, 4) + " / "
+                           + juce::String (stem11, 4) + " - silence, not absence (their weights are 0 at"
+                           + " :697 so :738 writes tanh(0)). Channel 7 reads " + juce::String (stem7, 4)
+                           + " (booked 0.5552) and equals, to the last bit, the standalone render of the"
+                           + " same solo at " + juce::String (standalone, 4) + " - the sound is on a bus"
+                           + " a stereo host is not listening to");
+            }
+
+            // 2. Which of those two outcomes a solo gives depends on the channel's index in the bank, not
+            // its id: bucket 1 maps to output 0, which is Main, and the stem loop starts at 1.
+            {
+                const double main4 = bus (s4, 0);
+                const double main7 = bus (s7, 0);
+                check (std::abs (main4 - 0.5552) < 0.0015 && main7 == 0.0
+                           && bus (s4, 1) == 0.0 && bus (s4, 2) == 0.0 && bus (s4, 3) == 0.0
+                           && std::abs (main4 - bus (s7, 1)) < 0.0015,
+                       "U21 which channel a host hears on Main is the channel's place in the bank, not its id",
+                       "solo on channel 4 (bucket 1, no bus of its own) puts " + juce::String (main4, 4)
+                           + " on Main and 0.0 on all three stems; solo on channel 7 (bucket 2) puts "
+                           + juce::String (main7, 4) + " on Main and the same "
+                           + juce::String (bus (s7, 1), 4) + " on a stem. Same page, same fixture, same"
+                           + " one channel selected - the first channel in the bank is audible to a stereo"
+                           + " host and the second is not (booked 0.5552 / 0.0)");
+            }
+
+            // 3. Mute outranks solo, and the interaction is invisible: :683 will not engage solo mode for a
+            // muted channel, so the render is bit-for-bit the mute on its own across every buffer.
+            {
+                check (bus (s7m, 0) == bus (m7, 0) && bus (s7m, 1) == bus (m7, 1)
+                           && bus (s7m, 2) == bus (m7, 2) && bus (s7m, 3) == bus (m7, 3)
+                           && std::abs (bus (m7, 0) - 0.8043) < 0.0015 && bus (m7, 1) == 0.0
+                           && std::abs (bus (m7, 2) - 0.5552) < 0.0015
+                           && std::abs (bus (m7, 3) - 0.5552) < 0.0015,
+                       "U21 a muted solo silences nobody - mute outranks solo and its bus is bit-identical to the mute alone",
+                       "channel 7 solo AND muted, four buses: " + juce::String (bus (s7m, 0), 4) + " /"
+                           + " " + juce::String (bus (s7m, 1), 4) + " / "
+                           + juce::String (bus (s7m, 2), 4) + " / " + juce::String (bus (s7m, 3), 4)
+                           + ", equal to the last bit against the mute-only control at booked 0.8043 / 0.0"
+                           + " / 0.5552 / 0.5552. Solo mode never engaged (:683 needs !muted), so the other"
+                           + " three channels play on - a solo that is muted is not a solo at all");
+            }
+
+            // 4. Main is not a channel, so no solo can bring it back: with every channel soloed the mix
+            // still loses Main's bucket, on the host path and on the plugin's own.
+            {
+                const double allMain = bus (all, 0), plainMain = bus (o4, 0);
+                const double allStandalone = bus (allAlone, 0), plainAlone = bus (o0, 0);
+                check (std::abs (allMain - 0.5552) < 0.0015 && plainMain - allMain > 0.24
+                           && std::abs (bus (all, 1) - 0.5552) < 0.0015
+                           && std::abs (bus (all, 2) - 0.5552) < 0.0015
+                           && std::abs (bus (all, 3) - 0.5552) < 0.0015
+                           && std::abs (allStandalone - 0.8943) < 0.0015
+                           && std::abs (plainAlone - 0.8987) < 0.0015
+                           && plainAlone - allStandalone > 0.002,
+                       "U21 soloing every channel deletes Main's own arcs from every path a host can hear",
+                       "all four channels soloed, four buses: every buffer reads " + juce::String (allMain, 4)
+                           + " (booked 0.5552) because :721 replaced Main's bucket with 0.0f and only the"
+                           + " soloed weights survive :697 - against " + juce::String (plainMain, 4)
+                           + " unsoloed. Standalone the same two mixes are " + juce::String (allStandalone, 4)
+                           + " (four buckets) against " + juce::String (plainAlone, 4) + " (five), booked"
+                           + " 0.8943 / 0.8987: the gap tanh compresses to " + juce::String (plainAlone - allStandalone, 4)
+                           + ", but it is there, and it is Main's own sound");
+            }
+        }
     }
 
     // 19. v1.16 host latency: the host can only compensate ONE number for
