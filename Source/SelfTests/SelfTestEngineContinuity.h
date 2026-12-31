@@ -1758,5 +1758,133 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    + juce::String (SelfTestAccess::chanBufSamples (g)));
     }
 
+    // --- U32: a page drawn past the hour is folded onto the cap, and a folded-flat arc renders nothing ---
+    // kMaxPageSeconds is 3600.0 (UpicConstants.h:52) and the codec never refuses a page for exceeding it: it clamps
+    // the duration (PageCodec.h:163) and clamps every point's time one at a time (ArcCodec.h:181), so a drawing that
+    // runs past the hour is folded onto its last instant. The fold can leave an arc whose first and last point share a
+    // time, and UpicEngine.cpp:356 drops such an arc on the span test alone - the size gate at :353 and the overlap
+    // test at :316 both let it through. Arc::scaleTime (Arc.h:302-304) clamps the same way and the app's time-scale
+    // menu item calls it (MainComponent.cpp:2001), so an arc can be folded by the UI without any crafted file.
+    {
+        const double srU = 44100.0;
+        const int blkU = 512;
+        auto waves = upic::defaultWaveforms();
+        auto envs = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlots;
+
+        const auto folded = upic::pageFromVar (juce::JSON::parse (
+            "{\"duration\":7200.0,\"arcs\":[{\"id\":3,\"points\":["
+            "{\"t\":5000,\"f\":200},{\"t\":6000,\"f\":400},{\"t\":7000,\"f\":800}]}]}"));
+        int atCap = 0;
+        for (const auto& p : folded.arcs[0].points)
+            if (p.t == upic::kMaxPageSeconds) ++atCap;
+        const double foldedSpan = folded.arcs[0].endTime() - folded.arcs[0].startTime();
+        check (folded.durationSec == upic::kMaxPageSeconds && atCap == 3 && foldedSpan == 0.0
+                   && folded.arcs.size() == 1 && folded.arcs[0].points.size() == 3,
+               "U32 a page drawn past the hour is folded onto the cap rather than refused",
+               "duration 7200 -> " + juce::String (folded.durationSec, 1) + " s, " + juce::String (atCap)
+                   + " of 3 point times stacked on the cap, drawn span 2000.0 -> arc span "
+                   + juce::String (foldedSpan, 1) + ", the load returned a page rather than refusing it");
+
+        // The folded page against the same arc that was never folded: same three frequencies, same codec call, and a
+        // playhead put just below the cap so the folded arc DOES overlap the block. Then the span test is the only
+        // gate left standing between the arc and the mix.
+        const double phU = upic::kMaxPageSeconds - 0.001;
+        const double blockEndU = phU + (double) blkU / srU;
+        const bool sizeGate = folded.arcs[0].points.size() >= 2;
+        const bool overlap = folded.arcs[0].endTime() > phU && folded.arcs[0].startTime() < blockEndU;
+        const bool spanGate = folded.arcs[0].endTime() > folded.arcs[0].startTime();
+
+        const auto whole = upic::pageFromVar (juce::JSON::parse (
+            "{\"duration\":3600.0,\"arcs\":[{\"id\":3,\"points\":["
+            "{\"t\":3599.0,\"f\":200},{\"t\":3599.5,\"f\":400},{\"t\":3600,\"f\":800}]}]}"));
+
+        auto renderAt = [&] (const upic::Page& p, std::vector<float>& out)
+        {
+            UpicEngine e;
+            e.prepare (srU, 8192);
+            e.setOverloadGuardEnabled (false);
+            std::fill (out.begin (), out.end (), 0.25f);
+            e.render (p, phU, waves, envs, noSlots, out.data (), nullptr, blkU, 1.0f);
+            return SelfTestAccess::activeVoiceCount (e);
+        };
+
+        std::vector<float> cut ((size_t) blkU, 0.0f), kept ((size_t) blkU, 0.0f);
+        const int voicesCut = renderAt (folded, cut);
+        const int voicesKept = renderAt (whole, kept);
+        // The booked condition asked for a written zero. There is none: UpicEngine.cpp:664-672 ACCUMULATE into the
+        // caller's buffer - `left[n] += tanh (scratch[n] * 0.6) * masterGain * 0.9f` - so an arc the span test drops
+        // adds exactly 0.0f and whatever the caller left in place is still there when the block ends. Counting the
+        // sentinels that survived is the only probe that separates this from a render that wrote silence.
+        double peakCut = 0.0, peakKept = 0.0;
+        int sentCut = 0, movedKept = 0;
+        for (int i = 0; i < blkU; ++i)
+        {
+            if (cut[(size_t) i] == 0.25f) ++sentCut;
+            if (kept[(size_t) i] != 0.25f) ++movedKept;
+            peakCut = juce::jmax (peakCut, (double) std::abs (cut[(size_t) i]));
+            peakKept = juce::jmax (peakKept, (double) std::abs (kept[(size_t) i]));
+        }
+        check (sizeGate && overlap && ! spanGate && sentCut == blkU && peakCut == 0.25 && voicesCut == 0
+                   && movedKept > 0 && peakKept > 0.25,
+               "U32 a folded-flat arc passes its overlap and size gates and is dropped by the span test",
+               "playhead " + juce::String (phU, 3) + " to " + juce::String (blockEndU, 3)
+                   + ": 3 points and overlapping, span 0.0 so UpicEngine.cpp:356 drops it - the block kept "
+                   + juce::String (sentCut) + " of 512 sentinels at peak " + juce::String (peakCut, 6) + " and took "
+                   + juce::String (voicesCut) + " voices, where the unfolded arc moved " + juce::String (movedKept)
+                   + " of 512 to a peak of " + juce::String (peakKept, 6) + " on " + juce::String (voicesKept)
+                   + " voices");
+
+        upic::Page late; late.durationSec = 3600.0;
+        upic::Arc la; la.id = 5; la.intensity = 1.0f;
+        la.points = { { 1200.0, 220.0 }, { 1300.0, 275.0 }, { 1400.0, 330.0 },
+                      { 1500.0, 385.0 }, { 1600.0, 440.0 } };
+        late.arcs.push_back (la);
+        upic::Arc& aug = late.arcs[0];
+        aug.scaleTime (20.0);
+        int capRun = 0, zeroPairs = 0;
+        bool ordered = true;
+        for (size_t i = 0; i < aug.points.size(); ++i)
+        {
+            if (aug.points[i].t == upic::kMaxPageSeconds) ++capRun;
+            if (i > 0)
+            {
+                if (aug.points[i].t == aug.points[i - 1].t) ++zeroPairs;
+                if (aug.points[i].t < aug.points[i - 1].t) ordered = false;
+            }
+        }
+        check (capRun == 3 && zeroPairs == 2 && ordered && aug.points[0].t == 1200.0
+                   && aug.points[1].t == 3200.0 && late.durationSec == 3600.0,
+               "U32 augmenting a late arc stacks its tail on the cap and makes zero-length segments",
+               "scaleTime (20.0) on a 400.0 s drawn span from t 1200: 1200 and 3200 kept, 5200 / 7200 / 9200 clamped "
+               "to the cap - " + juce::String (capRun) + " points on 3600 in " + juce::String (zeroPairs)
+                   + " equal-time pairs, order kept, the page's own duration unchanged at "
+                   + juce::String (late.durationSec, 1));
+
+        int reachable = 0, nonFinite = 0;
+        bool hit[5] = { false, false, false, false, false };
+        const double drawn[5] = { 220.0, 275.0, 330.0, 385.0, 440.0 };
+        double bestMid = 1e9, bestLast = 1e9;
+        for (int k = 0; k <= 10800; ++k)
+        {
+            const double t = 1000.0 + (double) k * 0.25;
+            const double f = aug.freqAt (t);
+            if (! std::isfinite (f)) { ++nonFinite; continue; }
+            for (int j = 0; j < 5; ++j)
+                if (std::abs (f - drawn[j]) / drawn[j] <= 1e-6) hit[j] = true;
+            bestMid = juce::jmin (bestMid, std::abs (f - 330.0) / 330.0);
+            bestLast = juce::jmin (bestLast, std::abs (f - 385.0) / 385.0);
+        }
+        for (int j = 0; j < 5; ++j)
+            if (hit[j]) ++reachable;
+        check (reachable == 3 && nonFinite == 0 && bestMid > 1e-6 && bestLast > 1e-2 && hit[2] == false
+                   && hit[3] == false,
+               "U32 the frequencies buried inside a stacked run are unreachable at any time",
+               "10,801 reads of the folded arc over t 1000-3700 return 3 of its 5 control frequencies: 220 below its "
+               "start, 275 at its knot, 440 at the cap (Arc.h:415 takes the last point), while 330 comes within "
+                   + juce::String (bestMid, 8) + " relative and 385 within " + juce::String (bestLast, 6)
+                   + ", and " + juce::String (nonFinite) + " reads were non-finite");
+    }
+
 }
 
