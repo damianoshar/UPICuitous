@@ -2283,6 +2283,142 @@ void openTerritoryCopyDialog (juce::Component& target, int levels, bool contour,
     alert->enterModalState (true, nullptr, true);
 }
 
+class LSystemGrammarEditor final : public juce::Component
+{
+    using Params = guerrero::generator::GeneratorParams;
+    using Param = guerrero::generator::GeneratorParam;
+    using Engine = guerrero::generator::LSystemGenerator;
+    static constexpr std::array<const char*, 6> keys {
+        "rules", "axiom", "localRulesW", "localRulesX", "localRulesY", "localRulesZ"};
+    static constexpr std::array<const char*, 6> titles {"Rules", "Axiom", "W", "X", "Y", "Z"};
+
+public:
+    LSystemGrammarEditor (const Params& input, std::function<void (const Params&)> commit)
+    {
+        hint.setText ("Enter the F production alone or use explicit rules such as F=FF;A=F[+F].",
+                      juce::dontSendNotification);
+        addAndMakeVisible (hint);
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            auto& field = fields[i];
+            labels[i].setText (titles[i], juce::dontSendNotification);
+            addAndMakeVisible (labels[i]);
+            field.setTitle (titles[i]);
+            field.setMultiLine (i < 2, true);
+            auto text = juce::String (input.at (keys[i]).text);
+            if (i == 0 && text.startsWith ("F=") && ! text.containsChar (';') && text.length() > 2)
+                text = text.substring (2);
+            field.setText (text, false);
+            field.onTextChange = [this] { clearResult(); };
+            addAndMakeVisible (field);
+        }
+        iterations.setTitle ("Iterations");
+        iterations.setComponentID ("iterations");
+        for (int i = 0; i <= 6; ++i)
+            iterations.addItem (juce::String (i) + (i == 1 ? " iteration" : " iterations"), i + 1);
+        iterations.setSelectedId ((int) input.at ("iterations").integer + 1, juce::dontSendNotification);
+        iterations.onChange = [this] { clearResult(); };
+        addAndMakeVisible (iterations);
+        result.setTitle ("Expanded axiom");
+        result.setMultiLine (true, true);
+        result.setReadOnly (true);
+        addAndMakeVisible (result);
+        addAndMakeVisible (message);
+        for (auto* button : {&rules, &work, &apply, &cancel})
+            addAndMakeVisible (*button);
+        rules.onClick = [this]
+        {
+            const auto error = Engine::validateRules (parameters());
+            report (error, "Rules are valid.");
+        };
+        work.onClick = [this] { expand (parameters()); };
+        apply.onClick = [this, commit = std::move (commit)]
+        {
+            const auto candidate = parameters();
+            if (expand (candidate))
+            {
+                commit (candidate);
+                close (1);
+            }
+        };
+        cancel.onClick = [this] { close (0); };
+        setSize (640, 490);
+        expand (parameters());
+    }
+
+    void resized() override
+    {
+        auto body = getLocalBounds().reduced (12);
+        hint.setBounds (body.removeFromTop (28));
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            auto row = body.removeFromTop (i < 2 ? 52 : 30).reduced (0, 2);
+            labels[i].setBounds (row.removeFromLeft (58));
+            fields[i].setBounds (row);
+        }
+        auto controls = body.removeFromTop (36).reduced (0, 4);
+        iterations.setBounds (controls.removeFromLeft (134));
+        rules.setBounds (controls.removeFromLeft (118).reduced (3, 0));
+        work.setBounds (controls.removeFromLeft (86));
+        apply.setBounds (controls.removeFromRight (84));
+        cancel.setBounds (controls.removeFromRight (84).reduced (4, 0));
+        message.setBounds (body.removeFromTop (34));
+        result.setBounds (body);
+    }
+
+private:
+    Params parameters() const
+    {
+        Params params;
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            auto text = fields[i].getText();
+            if (i == 0 && text.trim().isNotEmpty() && ! text.containsAnyOf ("=;"))
+                text = "F=" + text.trim();
+            params[keys[i]] = Param::makeText (text.toStdString());
+        }
+        params["iterations"] = Param::makeInteger (iterations.getSelectedId() - 1);
+        return params;
+    }
+
+    void report (const std::string& error, const juce::String& success)
+    {
+        message.setColour (juce::Label::textColourId, juce::Colour (error.empty() ? 0xff95d4ad : 0xffffa4a4));
+        message.setText (error.empty() ? success : juce::String (error), juce::dontSendNotification);
+    }
+
+    void clearResult()
+    {
+        result.clear();
+        message.setText ("Press Work to preview the expanded axiom.", juce::dontSendNotification);
+        message.setColour (juce::Label::textColourId, juce::Colours::white);
+    }
+
+    bool expand (const Params& params)
+    {
+        std::string text;
+        const auto error = Engine::expandedText (params, text);
+        const auto expanded = juce::String (text);
+        result.setText (expanded, false);
+        result.moveCaretToTop (false);
+        report (error, "Expanded axiom (" + juce::String (expanded.length()) + " characters)");
+        return error.empty();
+    }
+
+    void close (int code)
+    {
+        if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+            dialog->exitModalState (code);
+    }
+
+    juce::Label hint, message;
+    std::array<juce::Label, 6> labels;
+    std::array<juce::TextEditor, 6> fields;
+    juce::TextEditor result;
+    juce::ComboBox iterations;
+    juce::TextButton rules {"Validate rules"}, work {"Work"}, apply {"Apply"}, cancel {"Cancel"};
+};
+
 class LSystemGrammarGuide final : public juce::DocumentWindow
 {
 public:
@@ -5607,6 +5743,27 @@ void GeneratorLabPanel::rebuildForGenerator()
                     requestPreview();
             };
             content.addAndMakeVisible (*row.list);
+            if (spec.key == "rules")
+            {
+                row.browse = std::make_unique<juce::TextButton> ("Build L-system...");
+                row.browse->onClick = [this]
+                {
+                    const juce::Component::SafePointer<GeneratorLabPanel> safe (this);
+                    juce::DialogWindow::LaunchOptions options;
+                    options.content.setOwned (new LSystemGrammarEditor (collectParams(), [safe] (const auto& grammar)
+                    {
+                        if (safe && safe->selectedId() == "l-system")
+                            safe->applyRules (grammar, true);
+                    }));
+                    options.dialogTitle = "Build L-system";
+                    options.componentToCentreAround = this;
+                    options.escapeKeyTriggersCloseButton = true;
+                    options.useNativeTitleBar = true;
+                    options.resizable = false;
+                    options.launchAsync();
+                };
+                content.addAndMakeVisible (*row.browse);
+            }
             if (spec.key == "matrixRgbPalette")
             {
                 row.browse = std::make_unique<juce::TextButton> ("Campos RGB");

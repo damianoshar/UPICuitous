@@ -3388,8 +3388,68 @@ public:
             using guerrero::generator::LSystemGenerator;
             LSystemGenerator engine;
             auto panel = std::make_unique<GeneratorLabPanel>();
+            panel->setSize (420, 680);
             panel->selectGenerator ("l-system");
-            bool ok = panel->setParameterList ("rules", {})
+            const auto prior = panel->previewHashForTest();
+            const auto editGrammar = [&] (bool commit)
+            {
+                auto* open = findLabButton (*panel, "Build L-system...");
+                if (! open || open->getBounds().isEmpty())
+                    return false;
+                open->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                if (! dialog)
+                    return false;
+                auto& editor = *dialog->getContentComponent();
+                const auto field = [&] (juce::String title) -> juce::TextEditor*
+                {
+                    for (auto* child : editor.getChildren())
+                        if (child->getTitle() == title)
+                            return dynamic_cast<juce::TextEditor*> (child);
+                    return nullptr;
+                };
+                auto* production = field ("Rules");
+                auto* axiom = field ("Axiom");
+                auto* w = field ("W");
+                auto* output = field ("Expanded axiom");
+                auto* work = findLabButton (editor, "Work");
+                auto* apply = findLabButton (editor, "Apply");
+                auto* cancel = findLabButton (editor, "Cancel");
+                auto* passes = editor.findChildWithID ("iterations");
+                auto* count = dynamic_cast<juce::ComboBox*> (passes);
+                if (! production || ! axiom || ! w || ! output || ! work || ! apply || ! cancel || ! count)
+                {
+                    dialog->exitModalState (0);
+                    return false;
+                }
+                production->setText ("F[+F[--F]-F]", false);
+                axiom->setText ("F+[F-F]", false);
+                count->setSelectedId (4, juce::sendNotificationSync);
+                work->onClick();
+                bool valid = output->isReadOnly() && output->getText().length() == 700
+                    && (juce::uint64) output->getText().hashCode64() == 0xe785b3821a6915e6ULL
+                    && panel->previewHashForTest() == prior;
+                w->setText ("F{", false);
+                apply->onClick();
+                if (juce::Component::getCurrentlyModalComponent() != dialog)
+                    return false;
+                valid = valid && output->getText().isEmpty() && panel->previewHashForTest() == prior;
+                w->setText ("+F", false);
+                axiom->setText ("FW", false);
+                count->setSelectedId (2, juce::sendNotificationSync);
+                work->onClick();
+                valid = valid && output->getText() == "F[+F[--F]-F]+F";
+                (commit ? apply : cancel)->onClick();
+                return valid;
+            };
+            const bool buildOk = editGrammar (false) && panel->previewHashForTest() == prior
+                && editGrammar (true) && panel->previewHashForTest() != prior
+                && panel->getParameterListForTest ("rules") == juce::StringArray {"F=F[+F[--F]-F]"}
+                && panel->previewEvents() && panel->previewEvents()->size() == 5;
+            if (! buildOk)
+                std::cout << "FAIL Build L-system grammar preview, validation, cancel or apply\n";
+            bool ok = buildOk && panel->setParameterNumber ("iterations", 3)
+                      && panel->setParameterList ("rules", {})
                       && panel->setParameterText ("axiom", "FWX>Y<Z")
                       && panel->setParameterText ("localRulesW", "(45)+F")
                       && panel->setParameterText ("localRulesX", "?60?PF")
