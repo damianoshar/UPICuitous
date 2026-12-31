@@ -6307,7 +6307,8 @@ public:
                       && inverse.success && inverseWithRanges.success
                       && inverseWithRanges.provenance.outputHash == inverse.provenance.outputHash
                       && ! invalid.success && invalid.error.find ("iteration range") != std::string::npos;
-            const auto editWorkRange = [&] (int start, int end, bool checkReversed, int maxIterations = 64, double radius = 4.0)
+            const auto editWorkRange = [&] (int start, int end, bool checkReversed, int maxIterations = 64,
+                                            double radius = 4.0, bool useCampos = false)
             {
                 auto matrixView = settingsPanel.makeFractalMatrixForTest();
                 if (matrixView == nullptr)
@@ -6325,6 +6326,7 @@ public:
                     return false;
                 auto& picker = *dialog->getContentComponent();
                 auto* enable = findLabButton (picker, "Filter by iteration");
+                auto* campos = findLabButton (picker, "Campos sampling (squared radius)");
                 auto* apply = findLabButton (picker, "Apply");
                 compositionlab::ui::LabNumberField* first = nullptr;
                 compositionlab::ui::LabNumberField* last = nullptr;
@@ -6336,15 +6338,16 @@ public:
                         if (field->getCaption() == "First iteration") first = field;
                         if (field->getCaption() == "Last iteration") last = field;
                         if (field->getCaption() == "Maximum iterations") iterationLimit = field;
-                        if (field->getCaption() == "Escape radius") escapeRadius = field;
+                        if (field->getCaption() == "Escape value") escapeRadius = field;
                     }
                 if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr
-                    || iterationLimit == nullptr || escapeRadius == nullptr)
+                    || iterationLimit == nullptr || escapeRadius == nullptr || campos == nullptr)
                 {
                     dialog->exitModalState (0);
                     return false;
                 }
                 enable->setToggleState (true, juce::sendNotificationSync);
+                campos->setToggleState (useCampos, juce::sendNotificationSync);
                 iterationLimit->setValue (maxIterations);
                 escapeRadius->setValue (radius);
                 bool rejected = true;
@@ -6417,6 +6420,20 @@ public:
             if (! samplingOk)
                 std::cout << "FAIL shared Work matrix sampling and independent iteration filters\n";
             ok = ok && samplingOk;
+            samplingParams["camposSampling"] = GeneratorParam::makeBoolean (true);
+            const auto reference = engine.generate (samplingParams, 0);
+            if (! reference.success || ! editWorkRange (2, 2, false, 28, 2.5, true)
+                || reference.provenance.outputHash == sampledMandelbrot.provenance.outputHash
+                || settingsPanel.previewHashForTest() != reference.provenance.outputHash
+                || ! settingsPanel.saveGeneratorSettingsForTest (rangeRecipe.getFile())
+                || ! settingsPanel.setParameterBoolean ("camposSampling", false)
+                || settingsPanel.previewHashForTest() != sampledMandelbrot.provenance.outputHash
+                || ! settingsPanel.loadGeneratorSettingsForTest (rangeRecipe.getFile())
+                || settingsPanel.previewHashForTest() != reference.provenance.outputHash)
+            {
+                std::cout << "FAIL Campos sampling editor or settings replay\n";
+                ok = false;
+            }
             std::cout << (ok ? "Fractal matrix: class and palette transfer, navigation, area filters and settings round-trip"
                              : "FAIL Fractal work-matrix inspection or navigation") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

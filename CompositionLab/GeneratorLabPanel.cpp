@@ -225,6 +225,7 @@ struct FractalSampling
 {
     int maxIterations;
     double escapeRadius;
+    bool campos;
 };
 
 struct FractalIterationEdit
@@ -244,6 +245,9 @@ public:
         escapeRadius.setValue (initial.sampling.escapeRadius);
         addAndMakeVisible (maxIterations);
         addAndMakeVisible (escapeRadius);
+        campos.setToggleState (initial.sampling.campos, juce::dontSendNotification);
+        campos.setTooltip ("Start at the sampled point. Use 10 Mandelbrot iterations for the filmed colour bands.");
+        addAndMakeVisible (campos);
         first.setCaptionWidth (112);
         last.setCaptionWidth (112);
         first.setValue (initial.range.first);
@@ -261,7 +265,7 @@ public:
             if (! maxIterations.commit() || ! escapeRadius.commit())
                 return;
             auto next = initial;
-            next.sampling = {(int) maxIterations.getValue(), escapeRadius.getValue()};
+            next.sampling = {(int) maxIterations.getValue(), escapeRadius.getValue(), campos.getToggleState()};
             next.range.enabled = enabled.getToggleState();
             if (next.range.enabled)
             {
@@ -281,7 +285,7 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (318, 212);
+        setSize (318, 240);
     }
 
     void resized() override
@@ -289,6 +293,7 @@ public:
         auto area = getLocalBounds().reduced (8);
         maxIterations.setBounds (area.removeFromTop (28).reduced (2));
         escapeRadius.setBounds (area.removeFromTop (28).reduced (2));
+        campos.setBounds (area.removeFromTop (28));
         enabled.setBounds (area.removeFromTop (28));
         first.setBounds (area.removeFromTop (28).reduced (2));
         last.setBounds (area.removeFromTop (28).reduced (2));
@@ -304,7 +309,8 @@ private:
     }
 
     compositionlab::ui::LabNumberField maxIterations {"Maximum iterations", 8, 512, 1};
-    compositionlab::ui::LabNumberField escapeRadius {"Escape radius", 1.5, 16, 0.1, 1};
+    juce::ToggleButton campos {"Campos sampling (squared radius)"};
+    compositionlab::ui::LabNumberField escapeRadius {"Escape value", 1.5, 16, 0.1, 1};
     juce::ToggleButton enabled {"Filter by iteration"};
     compositionlab::ui::LabNumberField first {"First iteration", 0, 511, 1};
     compositionlab::ui::LabNumberField last {"Last iteration", 0, 511, 1};
@@ -1507,7 +1513,8 @@ private:
                 if (bounds.isEmpty())
                     continue;
                 const auto& sample = matrix.cells[(size_t) (row * matrix.columns + column)];
-                auto colour = juce::Colour (0xff171b24);
+                auto colour = juce::Colour (sample.sourceClass < 0 && sample.sourceRgb != 0 && ! displayColour
+                    ? sample.sourceRgb : 0xff171b24u);
                 const auto base = cellColour (sample);
                 if (base && (! displayColour || base == displayColour))
                 {
@@ -1559,7 +1566,8 @@ private:
         displayReading (next, std::move (replacement), showComparison);
         const bool samplingChanged = iterationEdit
             && (sampling.maxIterations != iterationEdit->sampling.maxIterations
-                || sampling.escapeRadius != iterationEdit->sampling.escapeRadius);
+                || sampling.escapeRadius != iterationEdit->sampling.escapeRadius
+                || sampling.campos != iterationEdit->sampling.campos);
         if ((reading || samplingChanged) && comparison)
         {
             auto updatedCompanion = rebuildCompanion (comparison->viewport);
@@ -7422,7 +7430,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
     };
     const std::array<FractalIterationRange, 2> filters {
         iterationRange ("mandelbrotFilter"), iterationRange ("juliaFilter")};
-    const FractalSampling sampling {(int) params.at ("maxIterations").integer, params.at ("escapeRadius").number};
+    const FractalSampling sampling {(int) params.at ("maxIterations").integer, params.at ("escapeRadius").number,
+                                    params.at ("camposSampling").boolean};
     const auto sampleCompanion = [] (GeneratorLabPanel& panel, const auto& viewport)
     {
         auto companionParams = panel.collectParams();
@@ -7571,11 +7580,13 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                     safe->setParameterBoolean (prefix + "Enabled", edit.range.enabled, false);
                     safe->setParameterNumber ("maxIterations", edit.sampling.maxIterations, false);
                     safe->setParameterNumber ("escapeRadius", edit.sampling.escapeRadius, false);
+                    safe->setParameterBoolean ("camposSampling", edit.sampling.campos, false);
                 };
                 const auto before = safe->collectParams();
                 const FractalIterationEdit previous {{before.at (prefix + "Enabled").boolean,
                     (int) before.at (prefix + "Min").integer, (int) before.at (prefix + "Max").integer},
-                    {(int) before.at ("maxIterations").integer, before.at ("escapeRadius").number}};
+                    {(int) before.at ("maxIterations").integer, before.at ("escapeRadius").number,
+                     before.at ("camposSampling").boolean}};
                 applyIterations (*iterationEdit);
                 auto result = refreshReading (*safe);
                 if (result.matrix.cells.empty())
