@@ -2453,6 +2453,17 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
                 mc.inScratch.setSample (c, i, v);
     }
 
+    // --- U25: the sample pool, counted the way phaseOccupancy counts the phase pool ---
+    // The write needs no helper: UpicEngine::setSamplePitchMode is public (UpicEngine.cpp:227). The pool it
+    // clears is private, and the existing activeVoiceCount sums four pools into one number, which is too
+    // coarse for a row that is about one pool surviving while another is emptied.
+    static int sampleOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.sampleVoices) if (s.id >= 0) ++count;
+        return count;
+    }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {

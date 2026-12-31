@@ -600,5 +600,164 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                        + juce::String (slotField ("fadeOut"), 3));
         }
     }
+
+    // --- U25: a pitch-mode change is a pool reset, and it reaches voices that never read the mode ---------
+    // UpicEngine.cpp:278-283, inside render() and before any sample is written: if the global sample pitch
+    // mode atomic differs from the mode that was applied, releaseSampleSlots() marks EVERY sample voice free.
+    // An arc that pins its own mode never reads that atomic (effectiveMode, :233 returns arc.pitchMode when
+    // it is >= 0), so the pinned arc is not switching algorithms - it is having its voice destroyed by a
+    // switch it does not use. The slot count cannot witness this: the same call that clears the pool
+    // re-acquires the voice at :1204-1207, so the pool reads occupied on both sides of the event. The sound
+    // can, because a re-acquired voice is a fresh one - v.prepare() and v.reset(anchor) at :1219/:1233, which
+    // is exactly what throws away the vocoder's overlap-add history that :1258-1275 is careful to keep for a
+    // per-arc mode change.
+    {
+        const int blk = 512, blocks = 8, flipAt = 3, total = blk * blocks;
+        auto pinPage = [] (int pinned) {
+            upic::Page pg; pg.durationSec = 8.0;
+            upic::Arc a; a.id = 1; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0;
+            a.pitchMode = pinned; a.intensity = 1.0f;
+            a.points = { { 0.0, 330.0 }, { 8.0, 330.0 } };
+            pg.arcs.push_back (a);
+            return pg;
+        };
+        upic::Envelope flat; flat.presetFlat();
+        std::vector<upic::Envelope> envs { flat };
+        auto waves = upic::defaultWaveforms();
+        std::vector<upic::SampleSlot> slots { sineSlot (220.0) };
+
+        // One run of `blocks` render calls. `writeAt` is the block in which the mode is written (or
+        // prepare() is called) BEFORE that block renders, which is what the host does from the message
+        // thread; -1 means "never", i.e. the control. `occ` is sampled after the write and before the render,
+        // which is the only window a clear by prepare() has at all: the render re-acquires the slot it dropped.
+        auto run = [&] (int pinned, int newMode, int writeAt, bool reprepare, std::vector<int>* occ) {
+            std::vector<float> out ((size_t) total, 0.0f);
+            UpicEngine e; e.prepare ((double) sr, 8192); e.setOverloadGuardEnabled (false);
+            for (int b = 0; b < blocks; ++b)
+            {
+                if (b == writeAt)
+                {
+                    if (reprepare) e.prepare ((double) sr, 8192);
+                    else e.setSamplePitchMode (newMode);
+                }
+                if (occ != nullptr) occ->push_back (SelfTestAccess::sampleOccupancy (e));
+                e.render (pinPage (pinned), (double) (b * blk) / (double) sr, waves, envs, slots,
+                          out.data() + (size_t) b * blk, nullptr, blk, 1.0f);
+            }
+            return out;
+        };
+        auto firstDiff = [total] (const std::vector<float>& x, const std::vector<float>& y) {
+            for (int i = 0; i < total; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            return -1;
+        };
+        auto tailDiff = [total] (const std::vector<float>& x, const std::vector<float>& y, int from) {
+            double m = 0.0;
+            for (int i = from; i < total; ++i) m = juce::jmax (m, (double) std::abs (x[(size_t) i] - y[(size_t) i]));
+            return m;
+        };
+        auto peakOf = [] (const std::vector<float>& b) {
+            float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
+        };
+        auto joined = [] (const std::vector<int>& o) {
+            juce::String s; for (int v : o) s += juce::String (v) + " "; return s.trimEnd();
+        };
+        auto onset = [total] (const std::vector<float>& b) {
+            for (int i = 0; i < total; ++i) if (b[(size_t) i] != 0.0f) return i;
+            return -1;
+        };
+
+        // How long a FRESH vocoder voice is silent, written out of the two constants rather than measured.
+        // VocoderCore starts with frameCount = kFftSize and reloads it with kHop on every frame it runs
+        // (LivePitch.h:456-460), so the first analysis frame is fed at output index kFftSize - 1 and each
+        // further one kHop later. processFrame leaves tailComplete = j * kHop - 2 after frame j (:584) and
+        // next() returns 0.0f while tailComplete < kPrime (:464), which frame 4 fails by two samples. The
+        // first sample a voice can make a sound at is therefore:
+        const int K = upic::VocoderCore::kFftSize
+                    + (upic::VocoderCore::kPrime / upic::VocoderCore::kHop) * upic::VocoderCore::kHop - 1;
+
+        // The arc pins mode 2 (the vocoder). The global atomic starts at its default and is moved to 1, so
+        // the pinned arc's ALGORITHM never changes - only its voice does.
+        std::vector<int> occCtl, occFlip, occSame, occPrep, occLate;
+        const int lateAt = flipAt - 1;                              // the same write one block earlier
+        const auto control = run (2, 0, -1, false, &occCtl);
+        const auto switched = run (2, 1, flipAt, false, &occFlip);
+        const auto late = run (2, 1, lateAt, false, &occLate);       // the same switch, one block sooner
+        const auto sameWrite = run (2, 0, flipAt, false, &occSame);  // writes the value already applied
+        const auto prepared = run (2, 0, flipAt, true, &occPrep);    // prepare() at the same place
+        const auto preparedLate = run (2, 0, lateAt, true, nullptr); // prepare() at the earlier place
+        const double pkCtl = peakOf (control), pkSw = peakOf (switched);
+        const double dTail = tailDiff (control, switched, blk * flipAt);
+        const int fd = firstDiff (control, switched);
+
+        check (pkCtl > 0.01f && fd >= blk * flipAt && dTail > 1.0e-3,
+               "U25 a global pitch-mode change clears every sample voice, including one that pins its own mode",
+               "the arc pins mode 2 and the global was moved 0 -> 1 at block " + juce::String (flipAt)
+                   + ", so its algorithm never changed and its effective mode is mode 2 on both sides of it"
+                     " (:233). Nothing differs in the " + juce::String (blk * flipAt) + " samples up to the"
+                   + " write; past it the switched run differs by " + juce::String (dTail, 6) + " (peaks "
+                   + juce::String (pkCtl, 4) + " against " + juce::String (pkSw, 4) + "), first differing at"
+                   + " index " + juce::String (fd) + ". The slot count cannot show the clear: occupancy read "
+                   + joined (occFlip) + ", because the render call that releases the slot acquires it again"
+                     " before anything can look (:1207, and releaseSampleSlots only sets id = -1 at :982)");
+
+        // The reset itself IS at the top of the call (:279 reads the atomic before the sample loop), so the
+        // voice is destroyed at blk * flipAt. What follows it is not a tail of queued sound: v.reset (UpicEngine.cpp:1233)
+        // runs clearState() (LivePitch.h:479-496), which puts frameCount back to kFftSize and started back to
+        // false, so the re-acquired voice has to prime from nothing and cannot emit a single non-zero sample
+        // until K samples AFTER the block it was reset in. That is why the divergence against a never-reset
+        // control lands on the control's own onset whichever block the write is in - move the write a whole
+        // block earlier and the onsets move by blk while the divergence index does not move at all.
+        const int fdLate = firstDiff (control, late);
+        const int onCtl = onset (control), onSw = onset (switched), onLate = onset (late);
+        check (onCtl == K && onSw == blk * flipAt + K && onLate == blk * lateAt + K
+                   && fd == K && fdLate == K,
+               "U25 a pitch-mode change restarts the vocoder's priming silence, so the arc goes mute again mid-note",
+               juce::String ("a fresh VocoderCore says nothing for its first ") + juce::String (K)
+                   + " samples - kFftSize " + juce::String (upic::VocoderCore::kFftSize) + " feeds frame 1"
+                     " (:456-460), then kHop " + juce::String (upic::VocoderCore::kHop) + " per frame until"
+                     " tailComplete " + juce::String ((upic::VocoderCore::kPrime / upic::VocoderCore::kHop) * upic::VocoderCore::kHop)
+                   + " clears kPrime " + juce::String (upic::VocoderCore::kPrime) + " at :464. The control's"
+                     " first non-silent sample is " + juce::String (onCtl) + ". Written at block "
+                   + juce::String (flipAt) + " the switch resets the voice at sample "
+                   + juce::String (blk * flipAt) + " and that run's onset is " + juce::String (onSw)
+                   + "; written at block " + juce::String (lateAt) + " the onset is " + juce::String (onLate)
+                   + ". Each onset is exactly " + juce::String (blk) + " behind the one before it, and the"
+                     " first sample differing from the control is " + juce::String (fd) + " in the first pair"
+                     " and " + juce::String (fdLate) + " in the second - the reset voice is still silent at"
+                     " the moment the control becomes audible, which is a silence restarting, not a queue"
+                     " draining. The same run with the write aimed at the value already applied differs"
+                     " nowhere (first differing index " + juce::String (firstDiff (control, sameWrite))
+                   + " over " + juce::String (total) + ")");
+
+        check (firstDiff (control, sameWrite) == -1 && pkCtl > 0.01f,
+               "U25 writing the same mode again costs nothing, because the clear hangs off the change not the value",
+               juce::String (total) + " samples bit-identical when the atomic is written with the value the"
+                   + " engine already applied - the comparison at :280 is against samplePitchModeApplied, so"
+                     " a knob set and left alone pays no re-anchor. Occupancy through that run: "
+                   + joined (occSame));
+
+        check (occPrep.size() == (size_t) blocks && occPrep[(size_t) flipAt] == 0
+                   && occCtl[(size_t) flipAt] == 1 && occPrep[(size_t) (flipAt + 1)] == 1
+                   && firstDiff (control, prepared) > blk * flipAt
+                   && onset (prepared) == blk * flipAt + K && onset (preparedLate) == blk * lateAt + K,
+               "U25 preparing the engine empties the sample pool, so a device change re-anchors every voice",
+               juce::String ("prepare() on the SAME rate and block size, read after the write and before the"
+                             " render: the")
+                   + " control's occupancy is " + joined (occCtl) + " and this run's is " + joined (occPrep)
+                   + ", so the slot is gone at the block where prepare() ran and back at the next (:30 clears"
+                     " all five pools, :1207 acquires again). A mode switch is invisible in the same vector -"
+                   + " it reads " + joined (occFlip) + " - because that clear happens inside render, so the"
+                   + " pool has already re-filled by the time anything can look. The sound is the same priming"
+                   + " silence as the mode switch, for the same reason: prepare() at block "
+                   + juce::String (flipAt) + " leaves the voice silent until sample " + juce::String (onset (prepared))
+                   + " (= " + juce::String (blk * flipAt) + " + K, K being " + juce::String (K) + ") while the"
+                     " control was audible from " + juce::String (onCtl) + ", so they first differ at "
+                   + juce::String (firstDiff (control, prepared)) + " (max " + juce::String (tailDiff (control, prepared, blk * flipAt), 6)
+                   + ", peak " + juce::String (peakOf (prepared), 4) + "); prepare() a block earlier onsets at "
+                   + juce::String (onset (preparedLate)) + " against a reset at " + juce::String (blk * lateAt)
+                   + " and still differs at " + juce::String (firstDiff (control, preparedLate))
+                   + " - the engine-side twin of U23's finding that preparing the device throws the master's"
+                     " ramp away");
+    }
 }
 
