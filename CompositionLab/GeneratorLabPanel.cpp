@@ -44,6 +44,17 @@ struct ParamMeta
 
 constexpr std::array<const char*, 4> graftKeys {"graftA", "graftB", "graftC", "graftD"};
 
+juce::String graftLabel (const juce::String& text)
+{
+    if (! text.startsWith ("score:"))
+        return text;
+    const auto info = guerrero::generator::LSystemGenerator::inspectScoreGraft (text.toStdString());
+    if (info.tones == 0)
+        return "Invalid score graft";
+    return juce::String ("Score / ") + juce::String ((int) info.tones) + (info.tones == 1 ? " tone / " : " tones / ")
+        + juce::String ((int) info.voices) + (info.voices == 1 ? " voice" : " voices");
+}
+
 juce::StringArray camposRgbSwatches()
 {
     juce::StringArray rows;
@@ -6168,6 +6179,17 @@ void GeneratorLabPanel::rebuildForGenerator()
             {
                 const auto slot = (size_t) (graft - graftKeys.begin());
                 const auto label = "Graft " + juce::String::charToString ('A' + (int) slot);
+                row.list->setTitle (label);
+                row.list->setItemFormatter (graftLabel);
+                row.list->setValidator ([list = row.list.get()] (const juce::String& text) -> juce::String
+                {
+                    const auto entries = list->getItems();
+                    if (! entries.isEmpty() && (entries[0].startsWith ("score:") || text.startsWith ("score:")))
+                        return "Remove the current graft first.";
+                    if (text.startsWith ("score:") && ! guerrero::generator::LSystemGenerator::inspectScoreGraft (text.toStdString()).tones)
+                        return "Invalid score graft.";
+                    return {};
+                });
                 row.capture = std::make_unique<juce::TextButton> ("From score");
                 row.capture->setTitle (label + " from score");
                 row.capture->setTooltip ("Replace this slot with the current score selection");
@@ -6933,10 +6955,13 @@ void GeneratorLabPanel::showGraftSlots (bool capture)
         menu.addSectionHeader (selection.summary);
     for (size_t slot = 0; slot < graftKeys.size(); ++slot)
     {
-        const bool occupied = ! juce::String (params.at (graftKeys[slot]).text).trim().isEmpty();
-        const auto label = capture && occupied ? "Replace graft " : "Graft ";
-        menu.addItem ((int) slot + 1, label + juce::String::charToString ('A' + (int) slot),
-                      capture || occupied);
+        const auto body = juce::String (params.at (graftKeys[slot]).text).trim();
+        const bool occupied = body.isNotEmpty();
+        juce::String label = capture && occupied ? "Replace graft " : "Graft ";
+        label << juce::String::charToString ('A' + (int) slot);
+        if (body.startsWith ("score:"))
+            label << "    " << graftLabel (body);
+        menu.addItem ((int) slot + 1, label, capture || occupied);
     }
     auto& button = capture ? captureGraftButton : seeGraftButton;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button),
@@ -8767,6 +8792,14 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
         else if (! decodeValue (spec, values.getProperty (key, {}), params))
             return fail ("invalid parameter " + juce::String (spec.label) + ".");
     }
+
+    if (id == "l-system")
+        for (const auto* key : graftKeys)
+        {
+            const auto body = juce::String (params.at (key).text).trim();
+            if (body.startsWith ("score:") && ! guerrero::generator::LSystemGenerator::inspectScoreGraft (body.toStdString()).tones)
+                return fail ("invalid score graft in slot " + juce::String (key).getLastCharacters (1) + ".");
+        }
 
     guerrero::generator::GeneratorParams companion, suspended;
     if (id == "fractal-scape" && (root.hasProperty ("linkedMatrix") || root.hasProperty ("suspendedMatrices")))

@@ -4623,6 +4623,7 @@ public:
             auto& panel = lab->generatorPanelForTest();
             panel.selectGenerator ("l-system");
             const auto priorUndoCount = document.undoCount();
+            compositionlab::ui::LabListField* graftList = nullptr;
             juce::Button* captureB = nullptr;
             juce::Button* inspectA = nullptr;
             juce::Button* inspectB = nullptr;
@@ -4630,6 +4631,8 @@ public:
             {
                 for (auto* child : parent.getChildren())
                 {
+                    if (child->getTitle() == "Graft B")
+                        graftList = dynamic_cast<compositionlab::ui::LabListField*> (child);
                     if (auto* button = dynamic_cast<juce::Button*> (child))
                     {
                         if (button->getTitle() == "Graft B from score") captureB = button;
@@ -4662,6 +4665,8 @@ public:
             const auto captured = panel.getParameterListForTest ("graftB");
             const auto* notes = panel.previewEvents();
             ok = ok && captured.size() == 1 && captured[0].startsWith ("score:")
+                 && graftList && graftList->itemLabel (0) == "Score / 3 tones / 2 voices"
+                 && ! graftList->addItem ("F") && graftList->getItems() == captured
                  && panel.getParameterListForTest ("graftA").isEmpty()
                  && notes != nullptr && notes->size() == 2
                  && (*notes)[0].startTime == RationalBeatTime (0, 1)
@@ -4766,6 +4771,17 @@ public:
                  && ! recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
                  && recipeReader.getParameterListForTest ("graftB") == captured
                  && recipeReader.previewHashForTest() == frozen;
+            // Reject malformed score data even in an unused slot before replacing any settings.
+            if (auto* values = invalidRecipe["parameters"].getDynamicObject())
+            {
+                values->setProperty ("graftB", "F");
+                values->setProperty ("graftC", "score:0,1,0,1,7;bad");
+                ok = ok && graftRecipe.getFile().replaceWithText (juce::JSON::toString (invalidRecipe))
+                    && ! recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
+                    && recipeReader.getParameterListForTest ("graftB") == captured
+                    && recipeReader.getParameterListForTest ("graftC").isEmpty()
+                    && recipeReader.previewHashForTest() == frozen;
+            }
             lab->scoreViewForTest().clearSelection();
             auto* fromCampos = findLabButton (panel, "From Campos...");
             const auto priorModal = juce::ModalComponentManager::getInstance()->getModalComponent (0);

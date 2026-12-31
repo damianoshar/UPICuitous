@@ -696,10 +696,24 @@ public:
         entryEditor.setInputRestrictions (maxLength, allowed);
     }
 
+    // Format when the list changes. Painting a captured score should not
+    // reparse or lay out a potentially large serialized graft on every frame.
+    void setItemFormatter (std::function<juce::String (const juce::String&)> format)
+    {
+        itemFormatter = std::move (format);
+        refreshLabels();
+    }
+
+    juce::String itemLabel (int index) const
+    {
+        return itemFormatter ? itemLabels[index] : items[index];
+    }
+
     void setItems (const juce::StringArray& newItems)
     {
         items = newItems;
-        listBox.updateContent();
+        setFeedback ({});
+        refreshLabels();
         refreshRemoveButton();
         repaint();
     }
@@ -786,7 +800,7 @@ public:
         }
 
         items.add (text);
-        listBox.updateContent();
+        refreshLabels();
         listBox.selectRow ((int) items.size() - 1);
         setFeedback ({});
         refreshRemoveButton();
@@ -811,7 +825,7 @@ public:
         if (row < 0 || row >= (int) items.size())
             return false;
         items.remove (row);
-        listBox.updateContent();
+        refreshLabels();
         if (items.isEmpty())
             listBox.deselectAllRows();
         else
@@ -842,7 +856,7 @@ public:
         }
         g.setColour (labTextColour());
         g.setFont (labFont (12.0f));
-        g.drawText (items[row], 6, 0, width - 10, height,
+        g.drawText (itemLabel (row), 6, 0, width - 10, height,
                     juce::Justification::centredLeft, true);
     }
 
@@ -881,6 +895,16 @@ private:
         entryEditor.setTooltip (text.isEmpty() ? baseTooltip : text);
     }
 
+    void refreshLabels()
+    {
+        itemLabels.clear();
+        if (itemFormatter)
+            for (const auto& item : items)
+                itemLabels.add (itemFormatter (item));
+        listBox.updateContent();
+        listBox.repaint();
+    }
+
     void refreshRemoveButton()
     {
         removeButton.setEnabled (isEnabled() && listBox.getSelectedRow() >= 0);
@@ -891,7 +915,8 @@ private:
     bool allowDuplicates = false;
     bool useChoices = false;
     std::function<juce::String (const juce::String&)> validator;
-    juce::StringArray items;
+    juce::StringArray items, itemLabels;
+    std::function<juce::String (const juce::String&)> itemFormatter;
 
     juce::Label label, feedback;
     juce::ListBox listBox;
