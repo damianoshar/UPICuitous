@@ -3735,6 +3735,12 @@ public:
                                        && original.duration == event.duration && original.pitch == event.pitch;
                             }), "event identity and placement") && ok;
                 }
+            ok = checked (panel.setParameterBoolean ("lsystemBranchEnabled", false)
+                 && ! panel.statusTextForTest().contains ("Showing branch")
+                 && panel.getParameterNumberForTest ("lsystemBranch") == 2
+                 && panel.previewHashForTest() == hash
+                 && panel.setParameterBoolean ("lsystemBranchEnabled", true)
+                 && panel.previewEvents() && panel.previewEvents()->size() == 2, "branch switch") && ok;
             ok = checked (panel.setParameterNumber ("lsystemBranch", 4)
                  && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
                  && panel.previewEvents()->front().id == 6, "graft branch") && ok;
@@ -3757,6 +3763,24 @@ public:
                  && restored.statusTextForTest().contains ("Showing branch 2")
                  && restored.preview() != nullptr && restored.preview()->objectPoints.size() == 3,
                  "recipe reload") && ok;
+            ok = checked (restored.setParameterBoolean ("lsystemBranchEnabled", false)
+                 && restored.setParameterBoolean ("lsystemMaterialFilterEnabled", false)
+                 && restored.setParameterBoolean ("lsystemFillEnabled", false)
+                 && restored.setParameterList ("lsystemMaterialFilter", {"255"})
+                 && restored.setParameterNumber ("lsystemFillPoints", 5)
+                 && restored.setParameterNumber ("lsystemFillGap", 1)
+                 && restored.saveGeneratorSettingsForTest (branchRecipe.getFile())
+                 && panel.loadGeneratorSettingsForTest (branchRecipe.getFile())
+                 && ! panel.getParameterBooleanForTest ("lsystemBranchEnabled")
+                 && ! panel.getParameterBooleanForTest ("lsystemMaterialFilterEnabled")
+                 && ! panel.getParameterBooleanForTest ("lsystemFillEnabled")
+                 && panel.getParameterListForTest ("lsystemMaterialFilter") == juce::StringArray {"255"}
+                 && panel.getParameterNumberForTest ("lsystemFillPoints") == 5
+                 && panel.getParameterNumberForTest ("lsystemFillGap") == 1
+                 && panel.getParameterNumberForTest ("lsystemBranch") == 2
+                 && panel.preview() && panel.preview()->objectPoints.size() > 3
+                 && panel.setParameterBoolean ("lsystemBranchEnabled", true)
+                 && panel.preview() && panel.preview()->objectPoints.size() == 3, "disabled filters reload") && ok;
             std::cout << (ok ? "L-system branches: trunk, nested branches, grafts and isolated transfer"
                              : "FAIL L-system branch numbering or isolation") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -3780,6 +3804,11 @@ public:
                  && panel.setParameterNumber ("lsystemFillPoints", 2);
             geometry = panel.preview();
             ok = ok && geometry != nullptr && geometry->objectPoints.size() == 8
+                 && panel.setParameterBoolean ("lsystemFillEnabled", false)
+                 && panel.preview() && panel.preview()->objectPoints.size() == 4
+                 && panel.getParameterNumberForTest ("lsystemFillPoints") == 2
+                 && panel.setParameterBoolean ("lsystemFillEnabled", true)
+                 && panel.preview() && panel.preview()->objectPoints.size() == 8
                  && panel.setParameterNumber ("lsystemFillGap", 0.2);
             geometry = panel.preview();
             ok = ok && geometry != nullptr && geometry->objectPoints.size() == 4
@@ -4410,6 +4439,12 @@ public:
                  && panel.setParameterNumber ("graftMaterialD", 67)
                  && panel.setParameterList ("lsystemMaterialFilter", {"67"})
                  && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
+                 && panel.previewEvents()->front().materialId == 67
+                 && panel.setParameterBoolean ("lsystemMaterialFilterEnabled", false)
+                 && panel.previewEvents() && panel.previewEvents()->size() == 2
+                 && panel.getParameterListForTest ("lsystemMaterialFilter") == juce::StringArray {"67"}
+                 && panel.setParameterBoolean ("lsystemMaterialFilterEnabled", true)
+                 && panel.previewEvents() && panel.previewEvents()->size() == 1
                  && panel.previewEvents()->front().materialId == 67;
 
             const auto openPalette = [&]() -> juce::DialogWindow*

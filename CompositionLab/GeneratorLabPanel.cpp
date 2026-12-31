@@ -7477,7 +7477,7 @@ void GeneratorLabPanel::showLSystemWork()
     }
     auto params = collectParams();
     auto& branch = params.at ("lsystemBranch");
-    const auto initialBranch = branch.integer;
+    const auto initialBranch = params.at ("lsystemBranchEnabled").boolean ? branch.integer : -1;
     branch = guerrero::generator::GeneratorParam::makeInteger (-1);
     if (params.at ("seedFromDocument").boolean && composition != nullptr)
     {
@@ -7674,7 +7674,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     if (id == "l-system")
     {
         const auto branch = params.at ("lsystemBranch").integer;
-        if (branch >= 0)
+        if (params.at ("lsystemBranchEnabled").boolean && branch >= 0)
             message << " · Showing branch " << (juce::int64) branch;
         message << " · Branches 0–" << (juce::int64) previewResult.lsystemLastBranch;
     }
