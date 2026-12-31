@@ -110,6 +110,7 @@ public:
     bool loadGrammarModelForTest (size_t index) { return loadGrammarModel (index); }
     bool removeGrammarModelForTest (size_t index) { return removeGrammarModel (index); }
     bool writeExpandedGrammarForTest (const juce::File& file);
+    static bool saveDraftForTest (juce::Component&, const juce::File&);
     juce::String validateGrammarForTest (bool rules)
     {
         validateGrammar (rules);

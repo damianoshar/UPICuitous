@@ -2283,6 +2283,42 @@ void openTerritoryCopyDialog (juce::Component& target, int levels, bool contour,
     alert->enterModalState (true, nullptr, true);
 }
 
+using GrammarParams = guerrero::generator::GeneratorParams;
+
+GrammarParams modelSettings (const GrammarParams& params)
+{
+    GrammarParams model;
+    for (const auto* key : {"lsystemSymbolDurations", "lsystemSectionSplits", "lsystemSectionMaterials",
+                            "lsystemSectionVoices", "lsystemSymbolInstruments", "lsystemAbsoluteDurations"})
+        model.emplace (key, params.at (key));
+    return model;
+}
+
+bool saveGrammarText (const juce::File& file, const juce::String& text, juce::Label& feedback)
+{
+    const bool saved = file.replaceWithText (text);
+    feedback.setText (saved ? "Saved expanded grammar to " + file.getFileName()
+                            : "Could not write " + file.getFullPathName(), juce::dontSendNotification);
+    return saved;
+}
+
+void chooseGrammarText (std::unique_ptr<juce::FileChooser>& picker, juce::Label& feedback, juce::String text)
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    picker = std::make_unique<juce::FileChooser> (
+        "Save resulting L-system text", folder.getChildFile ("l-system.txt"), "*.txt");
+    const auto safe = juce::Component::SafePointer<juce::Label> (&feedback);
+    picker->launchAsync (juce::FileBrowserComponent::saveMode
+                             | juce::FileBrowserComponent::canSelectFiles
+                             | juce::FileBrowserComponent::warnAboutOverwriting,
+        [safe, text = std::move (text)] (const juce::FileChooser& chooser)
+        {
+            const auto file = chooser.getResult();
+            if (safe && file != juce::File())
+                saveGrammarText (file, text, *safe);
+        });
+}
+
 class LSystemGrammarEditor final : public juce::Component
 {
     using Params = guerrero::generator::GeneratorParams;
@@ -2294,8 +2330,11 @@ class LSystemGrammarEditor final : public juce::Component
 
 public:
     LSystemGrammarEditor (const Params& input, const std::optional<Params>& saved,
-                          std::function<void (const Params&, const std::optional<Params>&)> commit)
-        : reserved (saved), alternateFallback (input.at ("growthAlternateAxes").text)
+                          const std::vector<Params>& bank, std::optional<size_t> selected,
+                          std::function<void (const Params&, const std::optional<Params>&,
+                                              const std::vector<Params>&, std::optional<size_t>)> commit)
+        : models (bank), current (selected), settings (modelSettings (input)),
+          reserved (saved), alternateFallback (input.at ("growthAlternateAxes").text)
     {
         hint.setText ("Enter the F production alone or use explicit rules such as F=FF;A=F[+F].",
                       juce::dontSendNotification);
@@ -2371,6 +2410,49 @@ public:
             }
             showProductions (draft);
         };
+        model.setTitle ("Draft model");
+        model.setComponentID ("draftModel");
+        model.setTextWhenNothingSelected ("Choose model");
+        model.onChange = [this]
+        {
+            const int index = model.getSelectedItemIndex();
+            if (index >= 0)
+                loadModel ((size_t) index);
+        };
+        addAndMakeVisible (model);
+        for (auto* button : {&add, &remove, &previous, &next, &save})
+            addAndMakeVisible (*button);
+        previous.onClick = [this] { loadModel (current.value_or (models.size()) - 1); };
+        next.onClick = [this] { loadModel (current ? *current + 1 : 0); };
+        add.onClick = [this]
+        {
+            const auto draft = parameters();
+            if (! expand (draft))
+                return;
+            auto snapshot = settings;
+            for (const auto* key : keys)
+                snapshot.emplace (key, draft.at (key));
+            snapshot.emplace ("iterations", draft.at ("iterations"));
+            models.push_back (std::move (snapshot));
+            current = models.size() - 1;
+            refreshModels();
+            report ({}, "Added model " + juce::String ((int) models.size()) + ". Apply to keep it.");
+        };
+        remove.onClick = [this]
+        {
+            if (! current)
+                return;
+            models.erase (models.begin() + (std::ptrdiff_t) *current);
+            current.reset();
+            refreshModels();
+            report ({}, "Removed model from the draft. Apply to keep this change.");
+        };
+        save.onClick = [this]
+        {
+            if (expand (parameters()))
+                chooseGrammarText (picker, message, result.getText());
+        };
+        refreshModels();
         iterations.setTitle ("Iterations");
         iterations.setComponentID ("iterations");
         for (int i = 0; i <= 6; ++i)
@@ -2396,12 +2478,12 @@ public:
             const auto candidate = parameters();
             if (expand (candidate))
             {
-                commit (candidate, reserved);
+                commit (candidate, reserved, models, current);
                 close (1);
             }
         };
         cancel.onClick = [this] { close (0); };
-        setSize (640, 590);
+        setSize (640, 610);
         expand (parameters());
     }
 
@@ -2415,6 +2497,13 @@ public:
             labels[i].setBounds (row.removeFromLeft (58));
             fields[i].setBounds (row);
         }
+        auto library = body.removeFromTop (34).reduced (0, 4);
+        previous.setBounds (library.removeFromLeft (30));
+        model.setBounds (library.removeFromLeft (144).reduced (3, 0));
+        next.setBounds (library.removeFromLeft (30));
+        add.setBounds (library.removeFromLeft (102).reduced (3, 0));
+        remove.setBounds (library.removeFromLeft (124));
+        save.setBounds (library.removeFromRight (162));
         auto growth = body.removeFromTop (96).reduced (0, 3);
         auto grid = growth.removeFromLeft (322);
         for (size_t i = 0; i < axes.size(); ++i)
@@ -2443,7 +2532,37 @@ public:
         result.setBounds (body);
     }
 
+    bool saveDraft (const juce::File& file)
+    {
+        return expand (parameters()) && saveGrammarText (file, result.getText(), message);
+    }
+
 private:
+    void refreshModels()
+    {
+        model.clear (juce::dontSendNotification);
+        for (size_t i = 0; i < models.size(); ++i)
+            model.addItem ("Model " + juce::String ((int) i + 1), (int) i + 1);
+        model.setSelectedId (current ? (int) *current + 1 : 0, juce::dontSendNotification);
+        model.setEnabled (! models.empty());
+        remove.setEnabled (current.has_value());
+        previous.setEnabled (current.value_or (models.size()) > 0);
+        next.setEnabled ((current ? *current + 1 : 0) < models.size());
+    }
+
+    void loadModel (size_t index)
+    {
+        if (index >= models.size())
+            return;
+        current = index;
+        const auto& snapshot = models[index];
+        settings = modelSettings (snapshot);
+        fields[1].setText (fieldText (snapshot, 1), false);
+        iterations.setSelectedId ((int) snapshot.at ("iterations").integer + 1, juce::dontSendNotification);
+        showProductions (snapshot);
+        refreshModels();
+    }
+
     static juce::String fieldText (const Params& params, size_t i)
     {
         auto text = juce::String (params.at (keys[i]).text);
@@ -2479,7 +2598,7 @@ private:
 
     Params parameters() const
     {
-        Params params;
+        Params params = settings;
         params["growthIterations"] = Param::makeInteger (passes.getSelectedId());
         params["growthAvoidFirst"] = Param::makeBoolean (skipFirst.getToggleState());
         params["growthLastBranch"] = Param::makeBoolean (includeLast.getToggleState());
@@ -2531,6 +2650,12 @@ private:
     }
 
     static constexpr std::array<const char*, 3> axisKeys {"growthAxes", "growthAlternateAxes", "growthReverseAxes"};
+    std::vector<Params> models;
+    std::optional<size_t> current;
+    Params settings;
+    juce::ComboBox model;
+    juce::TextButton add {"Add model"}, remove {"Remove model"}, previous {"<"}, next {">"}, save {"Save resulting text"};
+    std::unique_ptr<juce::FileChooser> picker;
     std::optional<Params> reserved;
     std::string alternateFallback;
     std::array<juce::Label, 3> axisLabels;
@@ -5878,11 +6003,15 @@ void GeneratorLabPanel::rebuildForGenerator()
                     const juce::Component::SafePointer<GeneratorLabPanel> safe (this);
                     juce::DialogWindow::LaunchOptions options;
                     options.content.setOwned (new LSystemGrammarEditor (collectParams(), reservedRules,
-                        [safe] (const auto& grammar, const auto& saved)
+                        grammarModels, grammarModelIndex, [safe] (const auto& grammar, const auto& saved,
+                                                                  const auto& bank, auto selected)
                         {
                             if (! safe || safe->selectedId() != "l-system")
                                 return;
                             const juce::ScopedValueSetter<bool> guard (safe->suppressPreview, true);
+                            safe->grammarModels = bank;
+                            safe->grammarModelIndex = selected;
+                            safe->updateGrammarModelNavigation();
                             safe->reservedRules = saved;
                             safe->restoreRulesButton.setEnabled (saved.has_value());
                             safe->setParameterNumber ("growthIterations", (double) grammar.at ("growthIterations").integer, false);
@@ -7367,28 +7496,18 @@ void GeneratorLabPanel::chooseExpandedGrammarFile()
     std::string text;
     if (! collectExpandedGrammar (text))
         return;
-    const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    fileChooser = std::make_unique<juce::FileChooser> (
-        "Save resulting L-system text", folder.getChildFile ("l-system.txt"), "*.txt");
-    const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
-    fileChooser->launchAsync (juce::FileBrowserComponent::saveMode
-                                  | juce::FileBrowserComponent::canSelectFiles
-                                  | juce::FileBrowserComponent::warnAboutOverwriting,
-        [safe, text = std::move (text)] (const juce::FileChooser& chooser)
-        {
-            const auto file = chooser.getResult();
-            if (safe != nullptr && file != juce::File())
-                safe->writeExpandedGrammar (file, text);
-        });
+    chooseGrammarText (fileChooser, status, juce::String::fromUTF8 (text.c_str()));
 }
 
 bool GeneratorLabPanel::writeExpandedGrammar (const juce::File& file, const std::string& text)
 {
-    const bool saved = file.replaceWithText (juce::String::fromUTF8 (text.c_str()));
-    status.setText (saved ? "Saved expanded grammar to " + file.getFileName()
-                          : "Could not write " + file.getFullPathName(),
-                    juce::dontSendNotification);
-    return saved;
+    return saveGrammarText (file, juce::String::fromUTF8 (text.c_str()), status);
+}
+
+bool GeneratorLabPanel::saveDraftForTest (juce::Component& editor, const juce::File& file)
+{
+    auto* draft = dynamic_cast<LSystemGrammarEditor*> (&editor);
+    return draft && draft->saveDraft (file);
 }
 
 bool GeneratorLabPanel::writeExpandedGrammarForTest (const juce::File& file)

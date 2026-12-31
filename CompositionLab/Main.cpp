@@ -3429,7 +3429,38 @@ public:
                 bool valid = output->isReadOnly() && output->getText().length() == 700
                     && (juce::uint64) output->getText().hashCode64() == 0xe785b3821a6915e6ULL
                     && panel->previewHashForTest() == prior;
+                auto* add = findLabButton (editor, "Add model");
+                auto* remove = findLabButton (editor, "Remove model");
+                auto* nextModel = findLabButton (editor, ">");
+                auto* previousModel = findLabButton (editor, "<");
+                auto* saveText = findLabButton (editor, "Save resulting text");
+                if (! add || ! remove || ! previousModel || ! nextModel || ! saveText)
+                {
+                    dialog->exitModalState (0);
+                    return false;
+                }
+                const juce::TemporaryFile draftFile (".txt");
+                valid = valid && ! remove->isEnabled() && ! previousModel->isEnabled() && ! nextModel->isEnabled()
+                    && ! saveText->getBounds().isEmpty()
+                    && GeneratorLabPanel::saveDraftForTest (editor, draftFile.getFile())
+                    && draftFile.getFile().getSize() == 700
+                    && draftFile.getFile().loadFileAsString() == output->getText();
+                add->onClick();
+                count->setSelectedId (2, juce::sendNotificationSync);
+                add->onClick();
+                valid = valid && previousModel->isEnabled() && ! nextModel->isEnabled();
+                previousModel->onClick();
+                valid = valid && count->getSelectedId() == 4 && output->getText().length() == 700;
+                nextModel->onClick();
+                valid = valid && count->getSelectedId() == 2 && output->getText().length() == 40;
+                remove->onClick();
+                valid = valid && ! remove->isEnabled() && output->getText().length() == 40;
+                previousModel->onClick();
                 w->setText ("F{", false);
+                add->onClick();
+                valid = valid && ! previousModel->isEnabled() && ! nextModel->isEnabled()
+                    && ! GeneratorLabPanel::saveDraftForTest (editor, draftFile.getFile())
+                    && (juce::uint64) draftFile.getFile().loadFileAsString().hashCode64() == 0xe785b3821a6915e6ULL;
                 apply->onClick();
                 if (juce::Component::getCurrentlyModalComponent() != dialog)
                     return false;
@@ -3491,7 +3522,10 @@ public:
                 && panel->getParameterListForTest ("rules") == juce::StringArray {"F=FF[+QF]"};
             if (! buildOk)
                 std::cout << "FAIL Build L-system grammar preview, validation, cancel or apply\n";
-            bool ok = buildOk && recoveryOk && panel->setParameterNumber ("iterations", 3)
+            bool ok = buildOk && recoveryOk && panel->loadGrammarModelForTest (0)
+                      && ! panel->loadGrammarModelForTest (1) && panel->previewEvents()
+                      && panel->previewEvents()->size() == 192
+                      && panel->setParameterNumber ("iterations", 3)
                       && panel->setParameterList ("rules", {})
                       && panel->setParameterText ("axiom", "FWX>Y<Z")
                       && panel->setParameterText ("localRulesW", "(45)+F")
