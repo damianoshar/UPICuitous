@@ -5640,6 +5640,9 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
     window->getComboBoxComponent ("scope")->setSelectedId (1, juce::dontSendNotification);
     window->getComboBoxComponent ("scope")->setTooltip (
         "Sounding selection includes earlier fitted pitches until release. Only new attacks move.");
+    window->addTextEditor ("ranges", "", "Voice ranges (optional)");
+    window->getTextEditor ("ranges")->setTooltip (
+        "Enter voice, low and high in quarter tones, e.g. 1 60 96 | 4 72 112. Recorded instrument limits still apply.");
     window->addTextEditor ("seed", "", "Unguided seed (optional)");
     window->getTextEditor ("seed")->setTooltip (
         "Use an unsigned whole number to choose among tied chords when no sealed notes sound. Blank uses a fixed order.");
@@ -5659,13 +5662,13 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
             safe->editHarmonicGuides (std::nullopt, dialog->getTextEditorContents ("shapes"),
                                       dialog->getTextEditorContents ("material"), settings,
                                       dialog->getComboBoxComponent ("scope")->getSelectedId() == 1,
-                                      dialog->getTextEditorContents ("seed"));
+                                      dialog->getTextEditorContents ("seed"), dialog->getTextEditorContents ("ranges"));
         }), true);
 }
 
 bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text,
     const juce::String& material, std::optional<std::pair<juce::String, juce::String>> scaleSettings,
-    bool sounding, const juce::String& seed)
+    bool sounding, const juce::String& seed, const juce::String& ranges)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
@@ -5746,6 +5749,28 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
         }
         guerrero::HarmonyFitOptions options;
         options.includeSustains = sounding;
+        if (ranges.trim().isNotEmpty())
+        {
+            std::set<guerrero::VoiceId> eligible;
+            for (const auto& note : work)
+                if (! note.isSealed())
+                    eligible.insert (note.voiceId);
+            for (const auto& row : juce::StringArray::fromTokens (ranges, "|", {}))
+            {
+                auto fields = juce::StringArray::fromTokens (row, " ,\t", {});
+                fields.removeEmptyStrings();
+                std::uint32_t voice = 0, low = 0, high = 0;
+                if (fields.size() != 3 || ! readUnsignedNumber (fields[0], voice)
+                    || ! readUnsignedNumber (fields[1], low) || ! readUnsignedNumber (fields[2], high)
+                    || low > high || high > (std::uint32_t) std::numeric_limits<int>::max()
+                    || ! eligible.count (voice) || ! options.voiceRanges.emplace (voice, std::make_pair ((int) low, (int) high)).second)
+                {
+                    status.setText ("Enter each selected unsealed voice once with low and high pitches, e.g. 1 60 96 | 4 72 112.",
+                                    juce::dontSendNotification);
+                    return false;
+                }
+            }
+        }
         if (seed.trim().isNotEmpty())
         {
             std::uint32_t value = 0;

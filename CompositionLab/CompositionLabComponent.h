@@ -347,8 +347,8 @@ public:
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
     bool sealForTest (bool on) { return editHarmonicGuides (on); }
     bool fitHarmonyForTest (const juce::String& shapes, const juce::String& material = {},
-                            bool sounding = true, const juce::String& seed = {})
-    { return editHarmonicGuides (std::nullopt, shapes, material, {}, sounding, seed); }
+                            bool sounding = true, const juce::String& seed = {}, const juce::String& ranges = {})
+    { return editHarmonicGuides (std::nullopt, shapes, material, {}, sounding, seed, ranges); }
     bool fitScaleForTest (const juce::String& scale, const juce::String& interval,
                           const juce::String& tones, const juce::String& material)
     { return editHarmonicGuides (std::nullopt, scale, material, std::make_pair (interval, tones)); }
@@ -413,7 +413,7 @@ private:
     bool editHarmonicGuides (std::optional<bool> seal, const juce::String& shapes = {},
                              const juce::String& material = {},
                              std::optional<std::pair<juce::String, juce::String>> scaleSettings = {},
-                             bool sounding = true, const juce::String& seed = {});
+                             bool sounding = true, const juce::String& seed = {}, const juce::String& ranges = {});
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
     void showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material);
     bool shapeDynamics (bool contour, const juce::String& a, const juce::String& b,

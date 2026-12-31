@@ -8864,6 +8864,21 @@ public:
                 if (! verticalOk)
                     std::cout << "FAIL sustained selection harmony, legacy attacks or invalid seed undo\n";
                 ok &= verticalOk;
+                lab->undoDocument();
+                bool registerOk = doc.identity() == beforeVertical && pickAttacks();
+                for (auto ranges : {"1 90 60", "1 60 96 | 1 72 112", "3 60 96", "1 96 96 | 4 73 73"})
+                    registerOk = registerOk && ! lab->fitHarmonyForTest ("0", "", true, "", ranges)
+                        && doc.identity() == beforeVertical;
+                registerOk = registerOk && lab->fitHarmonyForTest ("0", "", true, "", "1 96 108 | 4 42 54")
+                    && doc.composition().events[0].pitch->value == 96
+                    && doc.composition().events[1].pitch->value == 48
+                    && doc.composition().secondLayer.front().pitch->value == 72;
+                lab->undoDocument();
+                if (! registerOk || doc.identity() != beforeVertical)
+                {
+                    std::cout << "FAIL harmonic register limits, sealed voice or range rollback\n";
+                    ok = false;
+                }
             }
             const auto taste = [&fallback] (int material, std::uint8_t flavour)
             {
