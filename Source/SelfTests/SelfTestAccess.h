@@ -1245,6 +1245,31 @@ struct SelfTestAccess
         return count;
     }
 
+    // U31: a released pool keeps its size and its floats - releasePhaseSlots clears ids only
+    // (UpicEngine.cpp:974) - so occupancy alone cannot tell "destroyed" from "unreachable". These three
+    // read the pool's shape and the contents of one slot by index, which is the only way to name a slot
+    // whose id has been wiped.
+    static int phasePoolSize (const UpicEngine& engine)
+    {
+        return (int) engine.phases.size();
+    }
+
+    static int phaseIdAt (const UpicEngine& engine, int i)
+    {
+        return i >= 0 && (size_t) i < engine.phases.size() ? engine.phases[(size_t) i].id : -2;
+    }
+
+    static double phaseValueAt (const UpicEngine& engine, int i)
+    {
+        return i >= 0 && (size_t) i < engine.phases.size() ? engine.phases[(size_t) i].phase : -1.0;
+    }
+
+    // The two buffers prepare() sizes behind its `if (blockSize > 0)` guard (:34). Their sizes are what
+    // a render is judged against at :253 and :266, so a row that asks what an un-sized prepare leaves
+    // needs them rather than the engine's silence.
+    static int scratchSamples (const UpicEngine& engine) { return (int) engine.scratch.size(); }
+    static int chanBufSamples (const UpicEngine& engine) { return (int) engine.chanBuf.size(); }
+
     static void injectRaw (MidiHub& hub, int type, int channel, int number, int value)
     {
         hub.publishRaw (type, channel, number, value);

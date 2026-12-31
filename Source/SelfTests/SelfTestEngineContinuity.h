@@ -1642,5 +1642,121 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         }
     }
 
+    // --- U31: an offline render on a live engine, and the one-argument prepare() that empties it ---
+    // UpicEngine.cpp:788 calls `prepare (rate)` with the block size omitted, :801 saves the phase pool and
+    // releases it, :824 writes the save back, and the comment above the save promises "the offline pass
+    // cannot touch the realtime voices". The order says otherwise: prepare() has already set every id to -1
+    // (:29 -> :974) before the vector is copied, so what comes back is a pool of free slots holding values
+    // nothing can name - and phaseFor zeroes a re-taken slot (:957). The export still sounds because
+    // renderPageBlocks prepares (sr, 8192) itself at UpicEngine.h:236, which is also the only thing that
+    // sizes the two buffers for an engine that never got an explicit block size.
+    {
+        const double srD = 44100.0;
+        const int blk = 2048;
+        auto waves = upic::defaultWaveforms();
+        auto envs = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlots;
+
+        upic::Page pg; pg.durationSec = 1.0;
+        upic::Arc a; a.id = 1; a.intensity = 1.0f;
+        a.points = { { 0.0, 233.0 }, { 0.9, 233.0 } };   // not an integer number of cycles in the window
+        pg.arcs.push_back (a);
+
+        upic::Page opg; opg.durationSec = 0.5;
+        upic::Arc oa; oa.id = 7; oa.intensity = 1.0f;
+        oa.points = { { 0.0, 330.0 }, { 0.45, 330.0 } };
+        opg.arcs.push_back (oa);
+
+        UpicEngine e;
+        e.prepare (srD, 8192);
+        e.setOverloadGuardEnabled (false);
+        std::vector<float> b1 ((size_t) blk, 0.0f), b2 ((size_t) blk, 0.0f);
+        e.render (pg, 0.0, waves, envs, noSlots, b1.data(), nullptr, blk, 1.0f);
+        e.render (pg, (double) blk / srD, waves, envs, noSlots, b2.data(), nullptr, blk, 1.0f);
+
+        const int heldBefore = SelfTestAccess::phaseOccupancy (e);
+        const int sizeBefore = SelfTestAccess::phasePoolSize (e);
+        const double walked = SelfTestAccess::phaseValueAt (e, 0);
+
+        juce::AudioBuffer<float> off (2, 22050);
+        off.clear();
+        e.renderPageOffline (opg, waves, envs, noSlots, off, srD, 1.0f);
+
+        const int heldAfter = SelfTestAccess::phaseOccupancy (e);
+        const int sizeAfter = SelfTestAccess::phasePoolSize (e);
+        const double kept = SelfTestAccess::phaseValueAt (e, 0);
+        const int keptId = SelfTestAccess::phaseIdAt (e, 0);
+        double offPeak = 0.0;
+        for (int i = 0; i < off.getNumSamples(); ++i)
+            offPeak = juce::jmax (offPeak, (double) std::abs (off.getSample (0, i)));
+
+        check (heldBefore == 1 && heldAfter == 0 && sizeAfter == sizeBefore && sizeAfter == 1
+                   && offPeak > 0.01,
+               "U31 an offline render leaves the realtime engine holding no phase ids",
+               juce::String (heldBefore) + " id held before the pass and " + juce::String (heldAfter)
+                   + " after, pool size " + juce::String (sizeBefore) + " -> " + juce::String (sizeAfter)
+                   + ", the offline page peaked " + juce::String (offPeak, 4));
+
+        check (kept == walked && walked > 0.0 && keptId < 0,
+               "U31 the offline pass keeps the phase float and loses the way back to it",
+               "slot 0 holds " + juce::String (walked, 8) + " before the pass and " + juce::String (kept, 8)
+                   + " after, its id is " + juce::String (keptId));
+
+        // the audible half: the third block after an offline render, against the same third block on an
+        // engine that took nothing in between. Same page, same playhead, same call.
+        std::vector<float> after ((size_t) blk, 0.0f), ref ((size_t) blk, 0.0f);
+        e.render (pg, 2.0 * (double) blk / srD, waves, envs, noSlots, after.data(), nullptr, blk, 1.0f);
+        {
+            UpicEngine f; f.prepare (srD, 8192); f.setOverloadGuardEnabled (false);
+            std::vector<float> warm ((size_t) blk, 0.0f);
+            f.render (pg, 0.0, waves, envs, noSlots, warm.data(), nullptr, blk, 1.0f);
+            f.render (pg, (double) blk / srD, waves, envs, noSlots, warm.data(), nullptr, blk, 1.0f);
+            f.render (pg, 2.0 * (double) blk / srD, waves, envs, noSlots, ref.data(), nullptr, blk, 1.0f);
+        }
+        int first = -1, diff = 0;
+        double maxd = 0.0, pkAfter = 0.0, pkRef = 0.0;
+        for (int i = 0; i < blk; ++i)
+        {
+            const double d = std::abs ((double) after[(size_t) i] - (double) ref[(size_t) i]);
+            if (d > 0.0) { if (first < 0) first = i; ++diff; }
+            maxd = juce::jmax (maxd, d);
+            pkAfter = juce::jmax (pkAfter, (double) std::abs (after[(size_t) i]));
+            pkRef = juce::jmax (pkRef, (double) std::abs (ref[(size_t) i]));
+        }
+        check (diff > 0 && first == 0,
+               "U31 the block after an offline render restarts the oscillator at phase 0",
+               juce::String (diff) + " of " + juce::String (blk) + " samples differ, from sample "
+                   + juce::String (first) + ", max diff " + juce::String (maxd, 4) + ", peaks "
+                   + juce::String (pkAfter, 4) + " against " + juce::String (pkRef, 4));
+
+        // the sizing half: the one-argument prepare() runs the releases and skips both sizings, so an
+        // engine prepared that way renders nothing at all - and says nothing while doing it.
+        UpicEngine g;
+        g.prepare (srD);
+        const int sc0 = SelfTestAccess::scratchSamples (g);
+        const int cb0 = SelfTestAccess::chanBufSamples (g);
+        std::vector<float> sentinel (512, 0.25f);
+        g.render (pg, 0.0, waves, envs, noSlots, sentinel.data(), nullptr, 512, 1.0f);
+        int keptSent = 0;
+        for (int i = 0; i < 512; ++i) if (sentinel[(size_t) i] == 0.25f) ++keptSent;
+        const int taken = SelfTestAccess::activeVoiceCount (g);
+        juce::AudioBuffer<float> off2 (2, 22050);
+        off2.clear();
+        g.renderPageOffline (opg, waves, envs, noSlots, off2, srD, 1.0f);
+        double pk2 = 0.0;
+        for (int i = 0; i < off2.getNumSamples(); ++i)
+            pk2 = juce::jmax (pk2, (double) std::abs (off2.getSample (0, i)));
+        check (sc0 == 0 && cb0 == 0 && keptSent == 512 && taken == 0 && pk2 > 0.01
+                   && SelfTestAccess::scratchSamples (g) == 8192
+                   && SelfTestAccess::chanBufSamples (g) == 17 * 8192,
+               "U31 the defaulted prepare sizes nothing, and the offline pass survives only because the "
+               "block loop prepares again",
+               "prepare (44100.0) left scratch " + juce::String (sc0) + " and chanBuf " + juce::String (cb0)
+                   + "; the refused call kept " + juce::String (keptSent) + " of 512 sentinels and took "
+                   + juce::String (taken) + " slots; the offline pass peaks " + juce::String (pk2, 4)
+                   + " and leaves " + juce::String (SelfTestAccess::scratchSamples (g)) + " / "
+                   + juce::String (SelfTestAccess::chanBufSamples (g)));
+    }
+
 }
 
