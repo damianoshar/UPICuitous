@@ -760,5 +760,184 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                    + " - the engine-side twin of U23's finding that preparing the device throws the master's"
                      " ramp away");
     }
+
+    // --- U26: an oversized block is a SKIPPED block, not a silent one ---------------------------------------
+    // The comment at UpicEngine.cpp:250-252 tells a host that breaking the documented block limit "gets
+    // silence for the oversized request instead of an allocation". The guard at :253 returns before the mix
+    // is cleared at :254, before the routed check at :263-266, before the pitch-mode application at
+    // :272-284 and before the per-sample loop at :1288-1357 - and it writes neither `left` nor `right`. So
+    // the caller keeps whatever was in its buffer: silence is a property of the CALLER, not of render().
+    // U14 wrote it up as silence (BACKLOG.md:3393-3398) because the buffer in gate78's fixture happened to be
+    // zeroed, and nothing has ever been built to show the difference. No in-app call site can, either: all
+    // four of them clear their target first (MainComponentAudio.cpp:1111-1112, :1192-1193, :634-635) and the
+    // host's own channels are cleared at :600-602, so the promise is discharged by convention among callers
+    // rather than by the callee. The ceiling is also not the size prepared for - prepare() sizes scratch to
+    // jmax (blockSize, kMaxBlockSize) at :39 with kMaxBlockSize = 8192 (UpicEngine.h:43), and a smaller
+    // blockSize never shrinks it, so an engine prepared for 512 accepts 8,192 samples and refuses 8,193.
+    {
+        const int blk = 512, blocks = 9, flipAt = 3, total = blk * blocks;
+        const int lim = UpicEngine::kMaxBlockSize;   // 8192, read off the class rather than from `blk`
+        const int over = lim + 1;                    // 8193, the first width the guard refuses
+        const float sentinel = 0.25f;                // a value no render of this fixture can produce
+        auto page0 = [] (int pinned) {
+            upic::Page pg; pg.durationSec = 8.0;
+            upic::Arc a; a.id = 1; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0;
+            a.pitchMode = pinned; a.intensity = 1.0f;
+            a.points = { { 0.0, 330.0 }, { 8.0, 330.0 } };
+            pg.arcs.push_back (a);
+            return pg;
+        };
+        upic::Envelope flat; flat.presetFlat();
+        std::vector<upic::Envelope> envs { flat };
+        auto waves = upic::defaultWaveforms();
+        std::vector<upic::SampleSlot> slots { sineSlot (220.0) };
+
+        auto firstDiff = [total] (const std::vector<float>& x, const std::vector<float>& y) {
+            for (int i = 0; i < total; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            return -1;
+        };
+        auto tailDiff = [total] (const std::vector<float>& x, const std::vector<float>& y, int from) {
+            double m = 0.0;
+            for (int i = from; i < total; ++i) m = juce::jmax (m, (double) std::abs (x[(size_t) i] - y[(size_t) i]));
+            return m;
+        };
+        auto peakOf = [] (const std::vector<float>& b) {
+            float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
+        };
+        auto onset = [total] (const std::vector<float>& b) {
+            for (int i = 0; i < total; ++i) if (b[(size_t) i] != 0.0f) return i;
+            return -1;
+        };
+        // "It rendered the whole request" measured across the LAST block rather than on the final sample, so
+        // the claim does not rest on one float landing away from a zero of the material.
+        auto tailPeak = [blk] (const std::vector<float>& b) {
+            float p = 0.0f;
+            for (int i = (int) b.size() - blk; i < (int) b.size(); ++i) p = juce::jmax (p, std::abs (b[(size_t) i]));
+            return p;
+        };
+        auto sentinels = [over, sentinel] (const std::vector<float>& b) {
+            int k = 0; for (int i = 0; i < over; ++i) if (b[(size_t) i] == sentinel) ++k; return k;
+        };
+        const int K = upic::VocoderCore::kFftSize
+                    + (upic::VocoderCore::kPrime / upic::VocoderCore::kHop) * upic::VocoderCore::kHop - 1;
+
+        // Nine 512-sample windows at playheads 0..8. `writeAt` is the block whose top the GLOBAL sample pitch
+        // mode is moved in - the same event U25 measures, written before that block renders. `oversAt` is a
+        // window replaced by one oversized call, `skipAt` a window nobody renders at all. The oversized call
+        // writes into its own sentinel buffer so `total` stays nine 512-blocks and both onsets remain inside
+        // it: with eight blocks the refused run's onset would fall past the end and the row would be vacuous.
+        auto runSeries = [&] (int pinned, int newMode, int writeAt, int oversAt, int skipAt,
+                              std::vector<float>& big) {
+            std::vector<float> out ((size_t) total, 0.0f);
+            big.assign ((size_t) over, sentinel);
+            UpicEngine e; e.prepare ((double) sr, blk); e.setOverloadGuardEnabled (false);
+            for (int b = 0; b < blocks; ++b)
+            {
+                const double ph = (double) (b * blk) / (double) sr;
+                if (b == writeAt) e.setSamplePitchMode (newMode);
+                if (b == oversAt)
+                {
+                    e.render (page0 (pinned), ph, waves, envs, slots, big.data(), nullptr, over, 1.0f);
+                    continue;
+                }
+                if (b == skipAt) continue;
+                e.render (page0 (pinned), ph, waves, envs, slots, out.data() + (size_t) b * blk,
+                          nullptr, blk, 1.0f);
+            }
+            return out;
+        };
+
+        // A page that is demonstrably sounding, then asked for one sample more than it may have.
+        std::vector<float> warm ((size_t) blk, 0.0f);
+        std::vector<float> big1 ((size_t) over, sentinel);
+        {
+            UpicEngine e; e.prepare ((double) sr, blk); e.setOverloadGuardEnabled (false);
+            e.render (page0 (0), 0.0, waves, envs, slots, warm.data(), nullptr, blk, 1.0f);
+            e.render (page0 (0), (double) blk / (double) sr, waves, envs, slots, big1.data(), nullptr,
+                      over, 1.0f);
+        }
+        const double pkWarm = peakOf (warm);
+        const int kept1 = sentinels (big1);
+        check (kept1 == over && pkWarm > 0.01,
+               "U26 an oversized block is refused before anything is written, so the caller keeps its own buffer",
+               "the same page peaks " + juce::String (pkWarm, 4) + " across its first " + juce::String (blk)
+                   + " samples, so this is a sounding arc being skipped and not a silent one. The next call"
+                     " asked for " + juce::String (over) + " samples - one wider than the engine's own limit"
+                     " of " + juce::String (lim) + " - and " + juce::String (kept1) + " of those "
+                   + juce::String (over) + " slots still hold the " + juce::String (sentinel, 2)
+                   + " the fixture wrote. render() returned at :253 without clearing the mix at :254 and"
+                     " without touching the caller's pointer at all, so what a host hears in that window is"
+                     " whatever its buffer already contained. The comment at :250-252 promises silence; a"
+                     " caller that cleared first hears silence, and that is the only reason the app has"
+                     " never heard anything else.");
+
+        // The same boundary from the other side: exactly the limit is accepted, by an engine that was told
+        // sixteen times fewer samples than that.
+        std::vector<float> wide ((size_t) lim, 0.0f);
+        {
+            UpicEngine e; e.prepare ((double) sr, blk); e.setOverloadGuardEnabled (false);
+            e.render (page0 (0), 0.0, waves, envs, slots, wide.data(), nullptr, lim, 1.0f);
+        }
+        const double pkWide = peakOf (wide), tpWide = tailPeak (wide);
+        std::vector<float> big2 ((size_t) over, sentinel);
+        {
+            UpicEngine e; e.prepare ((double) sr, blk); e.setOverloadGuardEnabled (false);
+            e.render (page0 (0), 0.0, waves, envs, slots, big2.data(), nullptr, over, 1.0f);
+        }
+        const int kept2 = sentinels (big2);
+        check (pkWide > 0.01 && tpWide > 0.01 && kept2 == over,
+               "U26 the block limit is the constant, not the block size you prepared for",
+               "prepared for " + juce::String (blk) + " samples, the engine took a call of "
+                   + juce::String (lim) + " and made sound across the whole of it: peak "
+                   + juce::String (pkWide, 4) + " overall against " + juce::String (tpWide, 4) + " across the"
+                   + " final " + juce::String (blk) + ", so it did not stop short at the prepared size. One"
+                     " sample wider - " + juce::String (over) + " - and all " + juce::String (kept2)
+                   + " sentinel samples survive. The step is UpicEngine::kMaxBlockSize at UpicEngine.h:43,"
+                     " reached through prepare()'s jmax (blockSize, kMaxBlockSize) at :39, which a smaller"
+                     " blockSize never lowers and a larger one never raises.");
+
+        // U25 read this write as landing "at the next block". It lands at the next block that FITS.
+        std::vector<float> bigC, bigP;
+        const auto ctl3 = runSeries (2, 1, flipAt, -1, -1, bigC);
+        const auto per3 = runSeries (2, 1, flipAt, flipAt, -1, bigP);
+        const int onCtl3 = onset (ctl3), onPer3 = onset (per3), fd3 = firstDiff (ctl3, per3);
+        const int kept3 = sentinels (bigP);
+        check (onCtl3 == blk * flipAt + K && onPer3 == blk * (flipAt + 1) + K
+                   && fd3 == blk * flipAt + K,
+               "U26 a refused block does not apply a pending pitch-mode change, so the reset waits for a block that fits",
+               "the oversized call at block " + juce::String (flipAt) + " held the mode change up by one"
+                 " block, because :253 returns before the atomic is read at :279 and before the pool is"
+                   " released at :283. The control's first sounding sample is " + juce::String (onCtl3)
+                   + " = " + juce::String (blk) + " x " + juce::String (flipAt) + " + " + juce::String (K)
+                   + "; the refused run's is " + juce::String (onPer3) + " = " + juce::String (blk) + " x "
+                   + juce::String (flipAt + 1) + " + " + juce::String (K) + ". The two first differ at "
+                   + juce::String (fd3) + " - the control's own onset, at which the other run is still inside"
+                     " its priming silence. " + juce::String (kept3) + " of " + juce::String (over)
+                   + " sentinel samples survived the refused call, so the delay is not a partial render.");
+
+        // Three runs of the same nine playheads: all of them, one refused window, one window never asked for.
+        std::vector<float> bigA, bigB, bigE;
+        const auto all4 = runSeries (0, 0, -1, -1, -1, bigA);
+        const auto ref4 = runSeries (0, 0, -1, flipAt, -1, bigB);
+        const auto skip4 = runSeries (0, 0, -1, -1, flipAt, bigE);
+        const int fdBE = firstDiff (ref4, skip4);
+        const int fdAB = firstDiff (all4, ref4);
+        const double dLag = tailDiff (all4, ref4, blk * 4);
+        const int kept4 = sentinels (bigB);
+        check (fdBE == -1 && fdAB >= blk * 3 && fdAB < blk * 4 && dLag > 1.0e-3,
+               "U26 a refusal is a skipped block, not a silent one, because no position advances",
+               "mode 0 advances v.pos at :1351 inside the per-sample loop, and a refused call never reaches"
+                 " the loop, so the engine cannot tell a refusal from a block nobody asked for: "
+                   + juce::String (fdBE) + " is how many samples of " + juce::String (total)
+                   + " differ between the refused run and the run that skipped window "
+                   + juce::String (flipAt) + " outright - they are bit-identical. Rendering window "
+                   + juce::String (flipAt) + " instead of refusing it parts the two at sample "
+                   + juce::String (fdAB) + ", inside the " + juce::String (blk * 3) + " to "
+                   + juce::String (blk * 4) + " window that was lost, and the two never meet again: the tail"
+                     " past sample " + juce::String (blk * 4) + " differs by " + juce::String (dLag, 6)
+                   + ", because the material position only moved in the calls that ran while the host's"
+                     " playhead moved on. " + juce::String (kept4) + " of " + juce::String (over)
+                   + " sentinel samples survived the refused call.");
+    }
 }
 
