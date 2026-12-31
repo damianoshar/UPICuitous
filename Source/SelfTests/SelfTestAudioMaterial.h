@@ -721,7 +721,8 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                    + juce::String (flipAt) + " the switch resets the voice at sample "
                    + juce::String (blk * flipAt) + " and that run's onset is " + juce::String (onSw)
                    + "; written at block " + juce::String (lateAt) + " the onset is " + juce::String (onLate)
-                   + ". Each onset is exactly " + juce::String (blk) + " behind the one before it, and the"
+                   + ". The earlier write's onset sits exactly " + juce::String (blk) + " samples before the"
+                     " later one's, and the"
                      " first sample differing from the control is " + juce::String (fd) + " in the first pair"
                      " and " + juce::String (fdLate) + " in the second - the reset voice is still silent at"
                      " the moment the control becomes audible, which is a silence restarting, not a queue"
