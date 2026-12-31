@@ -397,7 +397,7 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (scaleDurationsToggle);
     addAndMakeVisible (joinChordsToggle);
     addAndMakeVisible (splitVoicesToggle);
-    splitVoicesToggle.setTooltip ("Route overlapping pitches to consecutive voices starting at 1, grouped by source voice. Overrides chord joining.");
+    splitVoicesToggle.setTooltip ("Reserve each imported line's peak pitch count from voice 1. Expand for new overlaps. Overrides chord joining.");
     addAndMakeVisible (projectPerspectiveToggle);
     addAndMakeVisible (oneTickDurationsToggle);
     addAndMakeVisible (axesToggle);
@@ -1530,6 +1530,9 @@ void Station3DPanel::showModelInformation()
         report << "\nEvents: " << (int) projection.events.size()
                << "\nDropped points: " << (int) projection.dropped
                << "\nPeak simultaneous pitches: " << (int) polyphony.peakPolyphony;
+        if (projection.allocatedVoices > 0)
+            report << "\nVoices allocated: " << (int) projection.allocatedVoices
+                   << " (" << (int) polyphony.voicesUsed << " sounding)";
     }
     else
     {
@@ -1630,6 +1633,8 @@ void Station3DPanel::refreshPreviewNow()
                                + " events, dropped "
                                + juce::String ((int) previewResult.dropped)
                                + " - not applied";
+    if (previewResult.allocatedVoices > 0)
+        message << " / " << (int) previewResult.allocatedVoices << " voices allocated";
     if (polyphonyReport.needsAllocationWarning)
         message << "; allocation warning: "
                 << polyphonyWarningSummary (polyphonyReport);

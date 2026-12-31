@@ -14221,7 +14221,23 @@ private:
             && score.events[2].chord == chord.chord && score.events[2].duration == chord.duration
             && score.events[3].voiceId == 5 && score.events[3].startTime == RationalBeatTime (5)
             && score.events[3].chord == overlay.chord && score.events[3].dynamics == overlay.dynamics;
-        const bool ok = compatible && overflow && stationFile && fileImport && legacy && pasted && workspace
+        // The sequential reading removes every overlap, but the second
+        // instrument must still start after the first instrument's three slots.
+        const bool sequence = captured && station.setViewChoiceForTest ("pitchReading", "Pitch from Y")
+            && station.setToggleForTest ("splitVoices", true);
+        const auto* lines = station.previewEvents();
+        const bool reserved = sequence && lines && lines->size() == 5
+            && (*lines)[0].voiceId == 1 && (*lines)[2].voiceId == 1 && (*lines)[3].voiceId == 4
+            && station.statusTextForTest().contains ("5 voices allocated")
+            && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (7, 25)
+            && score.events.size() == 9 && score.events[4].voiceId == 7 && score.events[7].voiceId == 10
+            && station.keepWorkspaceForTest();
+        const auto splitFile = saveComposition (score);
+        const auto reloaded = splitFile.success ? loadComposition (splitFile.text) : CompositionLoadResult {};
+        const auto& savedStation = reloaded.composition.stationWorkspace;
+        const bool preserved = reserved && reloaded.success && savedStation
+            && projectBack (savedStation->source, savedStation->projection).allocatedVoices == 5;
+        const bool ok = preserved && compatible && overflow && stationFile && fileImport && legacy && pasted && workspace
             && snappedToGrid && reloadedGrid && refusesEmptyGrid && captured;
         if (ok)
             std::cout << "Station chords: tick collisions, distinct attributes, overflow, paste and settings reload\n";
@@ -14230,7 +14246,7 @@ private:
                       << " file=" << stationFile << " import=" << fileImport << " legacy=" << legacy << " paste=" << pasted
                       << " workspace=" << workspace << " grid=" << snappedToGrid
                       << " grid reload=" << reloadedGrid << " empty grid=" << refusesEmptyGrid
-                      << " selection capture=" << captured << '\n';
+                      << " selection capture=" << captured << " source widths=" << reserved << " reload=" << preserved << '\n';
         return ok;
     }
 
