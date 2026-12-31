@@ -33,7 +33,8 @@ public:
         size_t index;
         guerrero::geometry::Point3 position;
     };
-    std::optional<SegmentHit> segmentAt (juce::Point<float> screen) const;
+    std::optional<SegmentHit> segmentAt (juce::Point<float> screen,
+                                         std::optional<juce::Point<double>>* planePosition = nullptr) const;
     void inspectPointAt (juce::Point<float> screen);
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
@@ -62,6 +63,8 @@ public:
 
     std::function<void (double deltaYawDegrees, double deltaPitchDegrees)> onRotate;
     std::function<void (std::optional<SegmentHit>)> onSegmentHover;
+    std::function<void (juce::Point<double>)> onPlaneHover;
+    std::function<void (double)> onZoomChanged;
     std::function<void (const guerrero::station::StationPoint*)> onPointHover;
     std::function<juce::Colour (size_t)> segmentColour;
     std::function<bool (size_t)> segmentVisible;

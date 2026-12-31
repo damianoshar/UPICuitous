@@ -3845,6 +3845,7 @@ public:
                 juce::ComboBox* plane = nullptr;
                 juce::TextEditor* text = nullptr;
                 juce::Label* coordinates = nullptr;
+                juce::Label* scaleReadout = nullptr;
                 juce::ComboBox* drawingColour = nullptr;
                 juce::Label* loudest = nullptr;
                 juce::ComboBox* drawingSource = nullptr;
@@ -3854,6 +3855,8 @@ public:
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
+                    if (child->getTitle() == "L-system drawing scale")
+                        scaleReadout = dynamic_cast<juce::Label*> (child);
                     if (child->getTitle() == "Drawing dynamics 127")
                         loudest = dynamic_cast<juce::Label*> (child);
                     if (auto* box = dynamic_cast<juce::ComboBox*> (child))
@@ -3889,14 +3892,16 @@ public:
                     auto* zoom = findLabButton (workView, "Zoom in");
                     auto* reset = findLabButton (workView, "Reset view");
                     bool navigationOk = right != nullptr && up != nullptr && zoom != nullptr && reset != nullptr
-                        && right->isVisible() && zoom->isVisible();
+                        && right->isVisible() && zoom->isVisible() && scaleReadout && scaleReadout->isVisible()
+                        && scaleReadout->getText() == "Scale 1.00" && scaleReadout->getWidth() > 0;
                     if (navigationOk)
                     {
                         right->onClick();
                         up->onClick();
                         zoom->onClick();
                         navigationOk = shape->getPan() == juce::Point<float> (32, -32)
-                            && shape->getZoom() == 1.25 && panel.previewHashForTest() == previewHash;
+                            && shape->getZoom() == 1.25 && scaleReadout->getText() == "Scale 1.25"
+                            && panel.previewHashForTest() == previewHash;
                         reset->onClick();
                         navigationOk = navigationOk && shape->getPan() == juce::Point<float>()
                             && shape->getZoom() == 1.0;
@@ -3927,19 +3932,26 @@ public:
                         && shape->segmentColour (0) == compositionlab::instrumentColour (1)
                         && shape->segmentColour (1) == compositionlab::instrumentColour (2)
                         && panel.previewHashForTest() == previewHash;
-                    const auto hover = [&] (double z)
+                    const auto inspectPixel = [&] (juce::Point<float> pixel)
                     {
-                        const auto pixel = shape->projectPointForTest ({0.0, 0.0, z});
                         const auto now = juce::Time::getCurrentTime();
                         shape->mouseMove (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(),
                             pixel, {}, 0, 0, 0, 0, 0, shape, shape, now, pixel, now, 0, false));
                         return coordinates->getText();
                     };
+                    const auto hover = [&] (double z)
+                    {
+                        return inspectPixel (shape->projectPointForTest ({0.0, 0.0, z}));
+                    };
+                    const auto cursorAt = [&] (double z)
+                    {
+                        return hover (z) == "Cursor   X 0.0000   Z " + juce::String (z, 4);
+                    };
                     const auto first = hover (0.05);
                     drawingOk = drawingOk && first.contains ("Z 0.0500")
                         && first.contains ("Branch 0") && first.contains ("Material 0")
                         && first.contains ("Level 0.167")
-                        && hover (0.15).isEmpty();
+                        && cursorAt (0.15);
                     drawingColour->setSelectedId (6, juce::sendNotificationSync);
                     drawingOk = drawingOk && shape->showsZBands()
                         && shape->segmentColour (0) == juce::Colour (0xffd6b8ff)
@@ -3965,7 +3977,7 @@ public:
                     if (horizontal != nullptr)
                     {
                         horizontal->setToggleState (true, juce::sendNotificationSync);
-                        drawingOk = drawingOk && hover (0.05).isEmpty() && hover (0.25).isEmpty()
+                        drawingOk = drawingOk && cursorAt (0.05) && cursorAt (0.25)
                             && panel.previewHashForTest() == previewHash;
                         horizontal->setToggleState (false, juce::sendNotificationSync);
                         drawingOk = drawingOk && hover (0.05).contains ("Branch 0");
@@ -3983,13 +3995,25 @@ public:
                         && ! branchPalette->isVisible() && shape->isVisible()
                         && drawingColour->getSelectedId() == 3 && panel.previewHashForTest() == previewHash
                         && shape->projectPointForTest ({0.0, 0.0, 0.25}) == branchPoint
-                        && hover (0.05).isEmpty() && hover (0.25).contains ("Branch 1");
+                        && cursorAt (0.05) && hover (0.25).contains ("Branch 1");
                     allBranches->onClick();
                     drawingOk = drawingOk && ! allBranches->isEnabled()
                         && hover (0.05).contains ("Branch 0");
                     shape->setZoom (1.5);
                     shape->setPan ({10.0f, 4.0f});
-                    drawingOk = drawingOk && hover (0.2).contains ("Z 0.2000");
+                    drawingOk = drawingOk && hover (0.2).contains ("Z 0.2000")
+                        && scaleReadout->getText() == "Scale 1.50"
+                        && inspectPixel (shape->projectPointForTest ({-0.04, 0, 0.15})) == "Cursor   X -0.0400   Z 0.1500";
+                    plane->setSelectedId (3, juce::sendNotificationSync);
+                    drawingOk = drawingOk && scaleReadout->getText() == "Scale 1.00"
+                        && inspectPixel (shape->projectPointForTest ({0, 0.02, 0.15})) == "Cursor   Y 0.0200   Z 0.1500";
+                    plane->setSelectedId (1, juce::sendNotificationSync);
+                    const auto blank = shape->getLocalBounds().getCentre().toFloat() + juce::Point<float> (90, 0);
+                    drawingOk = drawingOk && inspectPixel (blank).startsWith ("Cursor   X ")
+                        && coordinates->getText().contains ("   Y ");
+                    plane->setSelectedId (4, juce::sendNotificationSync);
+                    drawingOk = drawingOk && inspectPixel (blank).isEmpty();
+                    plane->setSelectedId (2, juce::sendNotificationSync);
                     choice->setSelectedId (2, juce::sendNotificationSync);
                     drawingOk = drawingOk && text->isVisible() && text->isReadOnly()
                         && text->getText() == "Ff[A]" && ! shape->isVisible() && ! branch->isVisible();
@@ -4006,7 +4030,7 @@ public:
                             && hover (0.25).isEmpty();
                         drawingSource->setSelectedId (1, juce::sendNotificationSync);
                         drawingOk = drawingOk && branch->getValue() == 1 && hover (0.25).contains ("Graft A")
-                            && hover (0.05).isEmpty() && panel.previewHashForTest() == previewHash;
+                            && cursorAt (0.05) && panel.previewHashForTest() == previewHash;
                     }
                 }
                 dialog->exitModalState (0);

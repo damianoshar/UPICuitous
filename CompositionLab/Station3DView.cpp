@@ -60,9 +60,12 @@ void Station3DView::setSegmentModel (const guerrero::station::StationModel* newM
     repaint();
 }
 
-std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<float> screen) const
+std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (
+    juce::Point<float> screen, std::optional<juce::Point<double>>* planePosition) const
 {
-    if (! drawSegments || model == nullptr || ! drawingArea().contains (screen))
+    if (planePosition)
+        planePosition->reset();
+    if (! drawSegments || model == nullptr || model->points.empty() || ! drawingArea().contains (screen))
         return std::nullopt;
     const auto frame = projectionFrame();
     float bestDistanceSquared = 8.0f * 8.0f;
@@ -88,6 +91,17 @@ std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (juce::Point<f
                                      from.y + t * (to.y - from.y),
                                      from.z + t * (to.z - from.z)}};
         }
+    }
+    // Reuse the hit-test frame. A free cursor determines two coordinates
+    // only in an orthographic axis view.
+    if (! hit && planePosition && axisView != AxisView::Arbitrary && perspective == 0.0 && ! frame.plot.isEmpty())
+    {
+        const auto centre = frame.plot.getCentre();
+        const auto base = centre + (screen - viewPan - centre) / (float) viewZoom;
+        const double u = (base.x - frame.plot.getX()) / frame.plot.getWidth();
+        const double v = (frame.plot.getBottom() - base.y) / frame.plot.getHeight();
+        *planePosition = juce::Point<double> (frame.minH + u * std::max (1.0e-9, frame.maxH - frame.minH),
+                                             frame.minV + v * std::max (1.0e-9, frame.maxV - frame.minV));
     }
     return hit;
 }
@@ -132,6 +146,8 @@ void Station3DView::setTracerMode (TracerMode mode)
 void Station3DView::setZoom (double newZoom)
 {
     viewZoom = juce::jlimit (0.25, 8.0, newZoom);
+    if (onZoomChanged)
+        onZoomChanged (viewZoom);
     clearPointHover();
     repaint();
 }
@@ -145,10 +161,8 @@ void Station3DView::setPan (juce::Point<float> newPan)
 
 void Station3DView::resetView()
 {
-    viewZoom = 1.0;
     viewPan = { 0.0f, 0.0f };
-    clearPointHover();
-    repaint();
+    setZoom (1.0);
 }
 
 int Station3DView::zBandLevel (double z) const
@@ -509,8 +523,15 @@ void Station3DView::clearPointHover()
 void Station3DView::mouseMove (const juce::MouseEvent& e)
 {
     inspectPointAt (e.position);
-    if (onSegmentHover)
-        onSegmentHover (segmentAt (e.position));
+    if (onSegmentHover || onPlaneHover)
+    {
+        std::optional<juce::Point<double>> position;
+        const auto hit = segmentAt (e.position, &position);
+        if (position && onPlaneHover)
+            onPlaneHover (*position);
+        else if (onSegmentHover)
+            onSegmentHover (hit);
+    }
 }
 
 void Station3DView::mouseExit (const juce::MouseEvent&)
@@ -598,6 +619,8 @@ void Station3DView::updatePinch()
     const float distance = juce::jmax (1.0f, p1.getDistanceFrom (p2));
     const double ratio = (double) distance / (double) pinchStartDistance;
     viewZoom = juce::jlimit (0.25, 8.0, pinchStartZoom * ratio);
+    if (onZoomChanged)
+        onZoomChanged (viewZoom);
     const auto centre = plotArea().getCentre();
     const float cx = centroid.x - centre.x;
     const float cy = centroid.y - centre.y;

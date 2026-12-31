@@ -3074,7 +3074,24 @@ public:
         horizontalOnly.setTooltip ("Show only segments that are horizontal in XY in this drawing");
         horizontalOnly.onClick = [this] { updateBranch(); };
         addChildComponent (horizontalOnly);
+        zoomLevel.setTitle ("L-system drawing scale");
+        zoomLevel.setJustificationType (juce::Justification::centred);
+        addChildComponent (zoomLevel);
+        shape.onZoomChanged = [this] (double scale)
+        {
+            zoomLevel.setText ("Scale " + juce::String (scale, 2), juce::dontSendNotification);
+            coordinates.setText ({}, juce::dontSendNotification);
+        };
+        shape.onZoomChanged (shape.getZoom());
         coordinates.setTitle ("L-system segment coordinates");
+        shape.onPlaneHover = [this] (juce::Point<double> p)
+        {
+            const auto view = shape.getAxisView();
+            const auto value = [] (double n) { return juce::String (std::abs (n) < 0.00005 ? 0.0 : n, 4); };
+            coordinates.setText (juce::String ("Cursor   ") + (view == Station3DView::AxisView::YZ ? "Y " : "X ")
+                + value (p.x) + (view == Station3DView::AxisView::XY ? "   Y " : "   Z ") + value (p.y),
+                juce::dontSendNotification);
+        };
         shape.onSegmentHover = [this] (const auto& hit)
         {
             if (! hit)
@@ -3276,6 +3293,7 @@ public:
         if (shape.isVisible())
         {
             auto navigation = bounds.removeFromTop (28);
+            zoomLevel.setBounds (navigation.removeFromRight (94));
             const auto buttons = navigationButtons();
             const auto width = std::min (76, navigation.getWidth() / static_cast<int> (buttons.size()));
             for (auto* button : buttons)
@@ -3506,6 +3524,7 @@ private:
         allBranches.setVisible (drawing);
         for (auto* button : navigationButtons())
             button->setVisible (drawing);
+        zoomLevel.setVisible (drawing);
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing && ! palette);
@@ -3607,7 +3626,7 @@ private:
     compositionlab::ui::LabNumberField branch {"Branch", -1, 0, 1};
     juce::TextButton allBranches {"All branches"};
     juce::Label summary;
-    juce::Label coordinates;
+    juce::Label coordinates, zoomLevel;
     juce::Label generationLabel;
 };
 
