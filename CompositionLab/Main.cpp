@@ -3783,6 +3783,19 @@ public:
                         mode->setSelectedId (6, juce::sendNotificationSync);
                         stepsOk = stepsOk && instrumentsOk
                             && expanded->getText().contains ("4\tF\t2\t3\t1\t7\t8,4");
+                        auto* split = findLabButton (view, "Subdivide");
+                        auto* undoSplit = findLabButton (view, "Undo split");
+                        stepsOk = stepsOk && split && undoSplit && split->isVisible() && ! undoSplit->isEnabled();
+                        if (split && undoSplit)
+                        {
+                            split->onClick();
+                            stepsOk = stepsOk && expanded->getText().contains ("4\tF\t2\t3/4\t1/4\t7\t8,4")
+                                && expanded->getText().contains ("7\tF\t2\t3\t1\t7\t8,4") && undoSplit->isEnabled();
+                            split->onClick();
+                            stepsOk = stepsOk && expanded->getText().contains ("1\tF\t2\t0\t1/16");
+                            undoSplit->onClick();
+                            stepsOk = stepsOk && expanded->getText().contains ("1\tF\t2\t0\t1/4");
+                        }
                         previous->onClick();
                         stepsOk = stepsOk && expanded->getText().contains ("2\tF\t2\t2\t2\t7\t8,4");
                         previous->onClick();
@@ -3808,7 +3821,8 @@ public:
                     == juce::StringArray {"W,12", "F,8,4"}
                 && instrumentRestored.getParameterListForTest ("lsystemSymbolDurations")
                     == juce::StringArray {"W,3", "F,0.125"}
-                && instrumentRestored.getParameterBooleanForTest ("lsystemAbsoluteDurations");
+                && instrumentRestored.getParameterBooleanForTest ("lsystemAbsoluteDurations")
+                && instrumentRestored.getParameterListForTest ("lsystemSectionSplits") == juce::StringArray {"2,1"};
             if (! instrumentRecipeOk)
                 std::cout << "FAIL L-system instrument recipe: " << instrumentRestored.statusTextForTest() << '\n';
             stepsOk = stepsOk && instrumentRecipeOk;
@@ -7962,11 +7976,12 @@ public:
                 && document.identity() == identity && document.undoCount() == undo && ! view.editPosition();
             auto& panel = lab->generatorPanelForTest();
             panel.selectGenerator ("l-system");
-            bool planOk = panel.setParameterText ("axiom", "F[+F]F")
+            bool planOk = panel.setParameterText ("axiom", "E[+G]E")
                 && panel.setParameterNumber ("iterations", 0)
                 && panel.setParameterNumber ("startBeat", 2)
                 && panel.setParameterNumber ("durationBeats", 5)
-                && panel.setParameterList ("lsystemSymbolDurations", {"F,1"});
+                && panel.setParameterList ("lsystemSymbolDurations", {"E,1", "G,1"})
+                && panel.setParameterList ("lsystemSectionSplits", {"0,2"});
             const auto priorSender = panel.makeSectionSender();
             auto* work = findLabButton (panel, "Work L-system...");
             planOk = planOk && work != nullptr;
@@ -8002,10 +8017,11 @@ public:
             planOk = planOk && priorSender && priorSender (5, {}).contains ("score changed");
             const auto planned = saveComposition (document.composition());
             const auto reopened = loadComposition (planned.text);
-            planOk = planOk && planned.success && reopened.success && reopened.composition.sections.size() == 6
+            planOk = planOk && planned.success && reopened.success && reopened.composition.sections.size() == 8
                 && reopened.composition.sections[3].massIds == std::vector<MassId> {5}
                 && reopened.composition.sections[4].startTime == RationalBeatTime (11, 3)
-                && reopened.composition.sections[5].duration == RationalBeatTime (5, 3)
+                && reopened.composition.sections[5].duration == RationalBeatTime (5, 9)
+                && reopened.composition.sections[7].duration == RationalBeatTime (5, 3)
                 && document.undoCount() == undo + 1 && lab->jumpToSectionForTest (reopened.composition.sections[4].id);
             lab->undoDocument();
             planOk = planOk && document.identity() == identity;

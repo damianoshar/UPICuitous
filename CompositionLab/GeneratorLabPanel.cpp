@@ -2245,9 +2245,11 @@ public:
     };
 
     LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch,
-                     std::array<bool, 4> occupiedGrafts, std::function<Stage (int, int)> readStage,
-                     const guerrero::Composition* score, GeneratorLabPanel::SectionSender sendSections)
-        : generation (depth), maxGeneration (depth), loadStage (std::move (readStage))
+                     std::array<bool, 4> occupiedGrafts, std::function<Stage (int, int, const juce::StringArray&)> readStage,
+                     const guerrero::Composition* score, GeneratorLabPanel::SectionSender sendSections,
+                     juce::StringArray splits, GeneratorLabPanel& panel)
+        : generation (depth), maxGeneration (depth), loadStage (std::move (readStage)),
+          splitRows (std::move (splits)), generator (&panel)
     {
         shape.setSegmentModel (&model);
         branch.setTooltip ("Enter -1 for all branches or a branch number to isolate it in this drawing.");
@@ -2443,6 +2445,13 @@ public:
         addChildComponent (massChoice);
         addChildComponent (addSections);
         addChildComponent (copyPlan);
+        sectionNumber.setCaptionWidth (56);
+        subdivide.setTooltip ("Fit this generation's original pattern into the numbered section.");
+        subdivide.onClick = [this] { editSplit (false); };
+        undoSplit.onClick = [this] { editSplit (true); };
+        addChildComponent (sectionNumber);
+        addChildComponent (subdivide);
+        addChildComponent (undoSplit);
         viewChoice.onChange = [this]
         {
             preferredView = viewChoice.getSelectedId();
@@ -2467,7 +2476,7 @@ public:
             if (graftSlot < 0)
                 grammarBranch = activeBranch;
             graftSlot = drawingSource.getSelectedId() - 2;
-            showStage (loadStage (generation, graftSlot), graftSlot < 0 ? grammarBranch : -1);
+            showStage (loadStage (generation, graftSlot, splitRows), graftSlot < 0 ? grammarBranch : -1);
         };
         if (std::any_of (occupiedGrafts.begin(), occupiedGrafts.end(), [] (bool occupied) { return occupied; }))
             addAndMakeVisible (drawingSource);
@@ -2483,11 +2492,20 @@ public:
         auto controls = bounds.removeFromTop (28);
         viewChoice.setBounds (controls.removeFromLeft (152));
         controls.removeFromLeft (8);
-        plane.setBounds (controls.removeFromLeft (76));
-        controls.removeFromLeft (8);
-        resetView.setBounds (controls.removeFromLeft (104));
-        controls.removeFromLeft (8);
-        drawingColour.setBounds (controls.removeFromLeft (148));
+        if (sectionNumber.isVisible())
+        {
+            undoSplit.setBounds (controls.removeFromRight (108).reduced (2, 0));
+            subdivide.setBounds (controls.removeFromRight (108).reduced (2, 0));
+            sectionNumber.setBounds (controls);
+        }
+        else
+        {
+            plane.setBounds (controls.removeFromLeft (76));
+            controls.removeFromLeft (8);
+            resetView.setBounds (controls.removeFromLeft (104));
+            controls.removeFromLeft (8);
+            drawingColour.setBounds (controls.removeFromLeft (148));
+        }
         auto steps = bounds.removeFromTop (30);
         previousGeneration.setBounds (steps.removeFromLeft (116).reduced (0, 3));
         steps.removeFromLeft (6);
@@ -2594,7 +2612,45 @@ private:
         if (graftSlot >= 0 || next < 0 || next > maxGeneration)
             return;
         generation = next;
-        showStage (loadStage (generation, graftSlot), activeBranch);
+        showStage (loadStage (generation, graftSlot, splitRows), activeBranch);
+    }
+
+    int lastSplit() const
+    {
+        for (int i = splitRows.size(); --i >= 0;)
+            if (splitRows[i].upToFirstOccurrenceOf (",", false, false).trim().getIntValue() == generation)
+                return i;
+        return -1;
+    }
+
+    void editSplit (bool undo)
+    {
+        if (generator == nullptr || graftSlot >= 0)
+            return;
+        auto rows = splitRows;
+        if (undo)
+        {
+            const int last = lastSplit();
+            if (last < 0)
+                return;
+            rows.remove (last);
+        }
+        else
+        {
+            if (! sectionNumber.commit())
+                return;
+            rows.add (juce::String (generation) + "," + juce::String ((int) sectionNumber.getValue()));
+        }
+        auto candidate = loadStage (generation, graftSlot, rows);
+        if (! undo && candidate.planError.isNotEmpty())
+        {
+            summary.setText (candidate.planError, juce::dontSendNotification);
+            return;
+        }
+        if (! generator->setParameterList ("lsystemSectionSplits", rows, false))
+            return;
+        splitRows = std::move (rows);
+        showStage (std::move (candidate), activeBranch);
     }
 
     void showStage (Stage stage, std::int64_t requestedBranch)
@@ -2641,6 +2697,7 @@ private:
         materialText = std::move (stage.materialText);
         instrumentText = std::move (stage.instrumentText);
         plan = std::move (stage.plan);
+        sectionNumber.setRange (1.0, std::max (1.0, (double) plan.size()));
         planError = std::move (stage.planError);
         viewChoice.setItemEnabled (1, ! model.points.empty());
         const auto wantsGeometry = preferredView == 1 || preferredView == 5;
@@ -2701,6 +2758,12 @@ private:
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing && ! palette);
         branchPalette.setVisible (palette);
+        sectionNumber.setVisible (mode == 6 && graftSlot < 0);
+        subdivide.setVisible (mode == 6 && graftSlot < 0);
+        undoSplit.setVisible (mode == 6 && graftSlot < 0);
+        sectionNumber.setEnabled (plan.size() >= 2);
+        subdivide.setEnabled (plan.size() >= 2);
+        undoSplit.setEnabled (lastSplit() >= 0);
         copyPlan.setVisible (mode == 6);
         copyPlan.setEnabled (! plan.empty());
         massChoice.setVisible (mode == 6);
@@ -2757,7 +2820,11 @@ private:
     std::int64_t activeBranch = -1;
     std::int64_t lastBranch = 0;
     int generation, maxGeneration;
-    std::function<Stage (int, int)> loadStage;
+    std::function<Stage (int, int, const juce::StringArray&)> loadStage;
+    juce::StringArray splitRows;
+    juce::Component::SafePointer<GeneratorLabPanel> generator;
+    compositionlab::ui::LabNumberField sectionNumber {"Section", 1, 4096, 1};
+    juce::TextButton subdivide {"Subdivide"}, undoSplit {"Undo split"};
     std::int64_t grammarBranch = -1;
     int graftSlot = -1;
     int preferredView = 1;
@@ -5856,6 +5923,12 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
     {
         setParameterText ("axiom", juce::String (params.at ("axiom").text), false);
         setParameterNumber ("iterations", (double) params.at ("iterations").integer, false);
+        if (params.count ("lsystemSymbolDurations"))
+        {
+            for (const auto* key : {"lsystemSymbolDurations", "lsystemSectionSplits"})
+                setParameterList (key, splitListItems (juce::String (params.at (key).text), ';'), false);
+            setParameterBoolean ("lsystemAbsoluteDurations", params.at ("lsystemAbsoluteDurations").boolean, false);
+        }
     }
     refreshPreviewNow();
 }
@@ -6392,7 +6465,8 @@ bool GeneratorLabPanel::addGrammarModel()
     }
     guerrero::generator::GeneratorParams model;
     for (const auto* key : {"axiom", "iterations", "rules", "localRulesW",
-                            "localRulesX", "localRulesY", "localRulesZ"})
+                            "localRulesX", "localRulesY", "localRulesZ", "lsystemSymbolDurations",
+                            "lsystemSectionSplits", "lsystemAbsoluteDurations"})
         model.emplace (key, std::move (params.at (key)));
     grammarModels.push_back (std::move (model));
     grammarModelIndex = grammarModels.size() - 1;
@@ -6472,10 +6546,13 @@ void GeneratorLabPanel::showLSystemWork()
     std::array<bool, 4> occupiedGrafts {};
     for (size_t slot = 0; slot < graftKeys.size(); ++slot)
         occupiedGrafts[slot] = juce::String (params.at (graftKeys[slot]).text).trim().isNotEmpty();
-    auto readStage = [params = std::move (params), seed] (int generation, int graftSlot)
+    auto splitRows = splitListItems (juce::String (params.at ("lsystemSectionSplits").text), ';');
+    auto readStage = [params = std::move (params), seed] (int generation, int graftSlot, const juce::StringArray& splits)
     {
         using namespace guerrero::generator;
         auto stepParams = params;
+        stepParams["lsystemSectionSplits"] = GeneratorParam::makeText (
+            graftSlot >= 0 ? std::string() : splits.joinIntoString (";").toStdString());
         if (graftSlot >= 0)
             isolateGraft (stepParams, (size_t) graftSlot);
         else
@@ -6512,9 +6589,10 @@ void GeneratorLabPanel::showLSystemWork()
             stage.planError = juce::String (stage.error);
         return stage;
     };
-    auto initial = readStage (depth, -1);
+    auto initial = readStage (depth, -1, splitRows);
     auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, occupiedGrafts, std::move (readStage),
-                                                   composition, makeSectionSender ? makeSectionSender() : SectionSender {});
+                                                   composition, makeSectionSender ? makeSectionSender() : SectionSender {},
+                                                   std::move (splitRows), *this);
     work->setSize (560, 426);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (work.release());
