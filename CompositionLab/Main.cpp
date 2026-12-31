@@ -6308,7 +6308,7 @@ public:
                       && inverseWithRanges.provenance.outputHash == inverse.provenance.outputHash
                       && ! invalid.success && invalid.error.find ("iteration range") != std::string::npos;
             const auto editWorkRange = [&] (int start, int end, bool checkReversed, int maxIterations = 64,
-                                            double radius = 4.0, bool useCampos = false)
+                                            double radius = 4.0, bool useCampos = false, bool groupRange = false)
             {
                 auto matrixView = settingsPanel.makeFractalMatrixForTest();
                 if (matrixView == nullptr)
@@ -6316,7 +6316,13 @@ public:
                 const auto rangeLabel = "Iterations " + juce::String (start) + juce::String::charToString (0x2013) + juce::String (end);
                 auto* editRange = findLabButton (*matrixView, "Iteration filter");
                 if (editRange == nullptr)
-                    editRange = findLabButton (*matrixView, rangeLabel);
+                    for (auto* child : matrixView->getChildren())
+                        if (auto* button = dynamic_cast<juce::Button*> (child);
+                            button && button->getButtonText().startsWith ("Iterations "))
+                        {
+                            editRange = button;
+                            break;
+                        }
                 if (editRange == nullptr || ! editRange->isEnabled())
                     return false;
                 editRange->onClick();
@@ -6328,6 +6334,7 @@ public:
                 auto* enable = findLabButton (picker, "Filter by iteration");
                 auto* campos = findLabButton (picker, "Campos sampling (squared radius)");
                 auto* modeOne = findLabButton (picker, "Campos colour mode 1");
+                auto* group = findLabButton (picker, "One colour for range");
                 auto* apply = findLabButton (picker, "Apply");
                 compositionlab::ui::LabNumberField* first = nullptr;
                 compositionlab::ui::LabNumberField* last = nullptr;
@@ -6342,7 +6349,7 @@ public:
                         if (field->getCaption() == "Escape value") escapeRadius = field;
                     }
                 if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr
-                    || iterationLimit == nullptr || escapeRadius == nullptr || campos == nullptr || modeOne == nullptr)
+                    || iterationLimit == nullptr || escapeRadius == nullptr || campos == nullptr || modeOne == nullptr || group == nullptr)
                 {
                     dialog->exitModalState (0);
                     return false;
@@ -6350,6 +6357,7 @@ public:
                 enable->setToggleState (true, juce::sendNotificationSync);
                 campos->setToggleState (useCampos, juce::sendNotificationSync);
                 modeOne->setToggleState (useCampos, juce::sendNotificationSync);
+                group->setToggleState (groupRange, juce::sendNotificationSync);
                 iterationLimit->setValue (maxIterations);
                 escapeRadius->setValue (radius);
                 bool rejected = true;
@@ -6437,6 +6445,23 @@ public:
                 || settingsPanel.previewHashForTest() != reference.provenance.outputHash)
             {
                 std::cout << "FAIL Campos sampling editor or settings replay\n";
+                ok = false;
+            }
+            samplingParams["mandelbrotFilterMax"] = GeneratorParam::makeInteger (6);
+            samplingParams["mandelbrotFilterGroup"] = GeneratorParam::makeBoolean (true);
+            samplingParams["matrixMaterials"] = GeneratorParam::makeBoolean (true);
+            const auto groupedReading = engine.generate (samplingParams, 0);
+            if (! groupedReading.success || ! settingsPanel.setParameterBoolean ("matrixMaterials", true)
+                || ! editWorkRange (2, 6, false, 28, 2.5, true, true)
+                || settingsPanel.previewHashForTest() != groupedReading.provenance.outputHash
+                || settingsPanel.getParameterBooleanForTest ("juliaFilterGroup")
+                || ! settingsPanel.saveGeneratorSettingsForTest (rangeRecipe.getFile())
+                || ! settingsPanel.setParameterBoolean ("mandelbrotFilterGroup", false)
+                || settingsPanel.previewHashForTest() == groupedReading.provenance.outputHash
+                || ! settingsPanel.loadGeneratorSettingsForTest (rangeRecipe.getFile())
+                || settingsPanel.previewHashForTest() != groupedReading.provenance.outputHash)
+            {
+                std::cout << "FAIL one-colour range editor, isolation or replay\n";
                 ok = false;
             }
             std::cout << (ok ? "Fractal matrix: class and palette transfer, navigation, area filters and settings round-trip"

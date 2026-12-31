@@ -219,6 +219,7 @@ struct FractalIterationRange
 {
     bool enabled;
     int first, last;
+    bool group;
 };
 
 struct FractalSampling
@@ -256,6 +257,9 @@ public:
         last.setCaptionWidth (112);
         first.setValue (initial.range.first);
         last.setValue (initial.range.last);
+        group.setToggleState (initial.range.group, juce::dontSendNotification);
+        group.setTooltip ("Use the first iteration as the colour class for all included points. Select a cell to inspect its original count.");
+        addAndMakeVisible (group);
         enabled.setToggleState (initial.range.enabled, juce::dontSendNotification);
         enabled.onClick = [this] { updateFields(); };
         updateFields();
@@ -272,6 +276,7 @@ public:
             next.sampling = {(int) maxIterations.getValue(), escapeRadius.getValue(), campos.getToggleState(),
                              colourModeOne.getToggleState()};
             next.range.enabled = enabled.getToggleState();
+            next.range.group = group.getToggleState();
             if (next.range.enabled)
             {
                 if (! first.commit() || ! last.commit() || first.getValue() > last.getValue())
@@ -290,7 +295,7 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (318, 268);
+        setSize (318, 296);
     }
 
     void resized() override
@@ -301,6 +306,7 @@ public:
         campos.setBounds (area.removeFromTop (28));
         colourModeOne.setBounds (area.removeFromTop (28));
         enabled.setBounds (area.removeFromTop (28));
+        group.setBounds (area.removeFromTop (28));
         first.setBounds (area.removeFromTop (28).reduced (2));
         last.setBounds (area.removeFromTop (28).reduced (2));
         status.setBounds (area.removeFromTop (24));
@@ -310,6 +316,7 @@ public:
 private:
     void updateFields()
     {
+        group.setEnabled (enabled.getToggleState());
         first.setEnabled (enabled.getToggleState());
         last.setEnabled (enabled.getToggleState());
     }
@@ -319,6 +326,7 @@ private:
     juce::ToggleButton colourModeOne {"Campos colour mode 1"};
     compositionlab::ui::LabNumberField escapeRadius {"Escape value", 1.5, 16, 0.1, 1};
     juce::ToggleButton enabled {"Filter by iteration"};
+    juce::ToggleButton group {"One colour for range"};
     compositionlab::ui::LabNumberField first {"First iteration", 0, 511, 1};
     compositionlab::ui::LabNumberField last {"Last iteration", 0, 511, 1};
     juce::Label status;
@@ -1839,7 +1847,9 @@ private:
             message << separator << juce::String (x, 5) << ", " << juce::String (y, 5)
                     << separator << (sample.sourceClass < 0 ? juce::String ("Background")
                                                           : "Class " + juce::String (sample.sourceClass));
-            if (usesPalette)
+            if (sample.escapeCount >= 0)
+                message << separator << "Iteration " << sample.escapeCount;
+            if (usesPalette && sample.paletteIndex >= 0)
                 message << separator << "Palette ID " << sample.paletteIndex;
             if (sample.edgeMaterial >= 0)
                 message << separator << "Edge material " << sample.edgeMaterial;
@@ -7437,7 +7447,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
     {
         return FractalIterationRange {params.at (prefix + "Enabled").boolean,
                                      (int) params.at (prefix + "Min").integer,
-                                     (int) params.at (prefix + "Max").integer};
+                                     (int) params.at (prefix + "Max").integer, params.at (prefix + "Group").boolean};
     };
     const std::array<FractalIterationRange, 2> filters {
         iterationRange ("mandelbrotFilter"), iterationRange ("juliaFilter")};
@@ -7589,6 +7599,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                     safe->setParameterNumber (prefix + "Min", edit.range.first, false);
                     safe->setParameterNumber (prefix + "Max", edit.range.last, false);
                     safe->setParameterBoolean (prefix + "Enabled", edit.range.enabled, false);
+                    safe->setParameterBoolean (prefix + "Group", edit.range.group, false);
                     safe->setParameterNumber ("maxIterations", edit.sampling.maxIterations, false);
                     safe->setParameterNumber ("escapeRadius", edit.sampling.escapeRadius, false);
                     safe->setParameterBoolean ("camposSampling", edit.sampling.campos, false);
@@ -7596,7 +7607,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 };
                 const auto before = safe->collectParams();
                 const FractalIterationEdit previous {{before.at (prefix + "Enabled").boolean,
-                    (int) before.at (prefix + "Min").integer, (int) before.at (prefix + "Max").integer},
+                    (int) before.at (prefix + "Min").integer, (int) before.at (prefix + "Max").integer,
+                    before.at (prefix + "Group").boolean},
                     {(int) before.at ("maxIterations").integer, before.at ("escapeRadius").number,
                      before.at ("camposSampling").boolean, before.at ("camposColour").boolean}};
                 applyIterations (*iterationEdit);
