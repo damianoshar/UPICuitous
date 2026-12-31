@@ -20,6 +20,15 @@
 #include <string>
 #include <vector>
 
+struct FractalCursor
+{
+    juce::Point<int> index;
+    juce::Point<double> coordinate;
+
+    static FractalCursor at (juce::Point<int>, juce::Rectangle<int>,
+                             const guerrero::generator::FractalWorkMatrix&);
+};
+
 class GeneratorLabPanel : public juce::Component
 {
 public:

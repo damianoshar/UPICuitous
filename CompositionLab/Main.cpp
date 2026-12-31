@@ -5220,6 +5220,19 @@ public:
                                                 [] (const auto& cell) { return cell.transferred; });
             bool ok = baseline.success && matrix.columns == 24 && matrix.rows == 16
                       && matrix.cells.size() == 384 && (size_t) visible == baseline.material.events.size();
+            guerrero::generator::FractalWorkMatrix window;
+            window.centreX = -0.75;
+            window.span = window.verticalSpan = 3.0;
+            window.centreY = 0.0;
+            const auto wide = FractalCursor::at ({474, 147}, {10, 20, 501, 501}, window);
+            window.centreX = -1.254;
+            window.centreY = 0.3528;
+            window.span = window.verticalSpan = 0.12;
+            const auto close = FractalCursor::at ({522, 288}, {0, 0, 1001, 501}, window);
+            ok = ok && wide.index == juce::Point<int> (214, 123)
+                 && wide.coordinate.getDistanceFrom ({0.534, 0.738}) < 1e-10
+                 && close.index == juce::Point<int> (11, -38)
+                 && close.coordinate.getDistanceFrom ({-1.25136, 0.34368}) < 1e-10;
             const auto empty = FractalScapeGenerator().generate (
                 {{"matrixClass", GeneratorParam::makeInteger (512)}}, 0);
             ok = ok && ! empty.success && empty.material.events.empty()

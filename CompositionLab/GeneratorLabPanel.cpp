@@ -18,6 +18,22 @@
 #include <map>
 #include <utility>
 
+FractalCursor FractalCursor::at (juce::Point<int> p, juce::Rectangle<int> bounds,
+                                 const guerrero::generator::FractalWorkMatrix& matrix)
+{
+    // Campos cursor units are independent of the sampled score grid.
+    const auto offset = [] (int pixel, int size)
+    {
+        if (size <= 1)
+            return 0;
+        return juce::roundToInt (500.0 * juce::jlimit (0, size - 1, pixel) / (size - 1)) - 250;
+    };
+    const int x = offset (p.x - bounds.getX(), bounds.getWidth());
+    const int y = offset (bounds.getBottom() - 1 - p.y, bounds.getHeight());
+    return {{x, y}, {matrix.centreX + x * matrix.span / 500.0,
+                     matrix.centreY + y * matrix.verticalSpan / 500.0}};
+}
+
 namespace {
 
 struct ParamMeta
@@ -1003,6 +1019,8 @@ public:
         details.setBorderSize ({0, 4, 0, 4});
         details.setFont (juce::FontOptions (13.0f));
         addAndMakeVisible (details);
+        cursorReadout.setFont (juce::FontOptions (13.0f));
+        addChildComponent (cursorReadout);
         back.onClick = [this]
         {
             if (update (history.back().viewport, history.back().comparisonVisible))
@@ -1147,6 +1165,7 @@ public:
         auto detailRow = area.removeFromBottom (30);
         soloColour.setBounds (detailRow.removeFromRight (110).reduced (2, 2));
         details.setBounds (detailRow);
+        cursorReadout.setBounds (detailRow);
         auto cloudActions = area.removeFromBottom (28);
         cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
         saveCloud.setBounds (cloudActions.removeFromRight (100).reduced (2, 0));
@@ -1278,8 +1297,42 @@ public:
         }
     }
 
+    void hideCursor()
+    {
+        cursorReadout.setVisible (false);
+        details.setVisible (true);
+    }
+
+    void mouseExit (const juce::MouseEvent&) override { hideCursor(); }
+
+    void mouseMove (const juce::MouseEvent& event) override
+    {
+        const auto p = event.getPosition();
+        const bool linked = comparison && comparisonGrid.contains (p);
+        if (! isPairedFractalMode (view.mode) || (! linked && ! grid.contains (p)))
+            return hideCursor();
+
+        const auto [index, coord] = linked ? FractalCursor::at (p, comparisonGrid, comparison->matrix)
+                                           : FractalCursor::at (p, grid, matrix);
+        juce::String text;
+        text << "X " << index.x << "   Y " << index.y << "     (" << juce::String (coord.x, 7)
+             << ", " << juce::String (coord.y, 7) << ")    ";
+        if (linked && view.mode == "mandelbrot")
+            text << "Click to work on Julia";
+        else if (std::abs (coord.x) > 2.0 || std::abs (coord.y) > 2.0)
+            text << "Outside centre range";
+        else if (linked)
+            text << "Shift-click to set Julia c";
+        else if (view.span > 0.01 || matrix.verticalSpan > 0.01)
+            text << "Shift-click to zoom";
+        cursorReadout.setText (text, juce::dontSendNotification);
+        details.setVisible (false);
+        cursorReadout.setVisible (true);
+    }
+
     void mouseDown (const juce::MouseEvent& event) override
     {
+        hideCursor();
         if (comparisonGrid.contains (event.getPosition()))
         {
             if (view.mode == "mandelbrot")
@@ -1289,7 +1342,13 @@ public:
             }
             const auto& source = comparison->matrix;
             const auto point = cellAt (event.getPosition(), source, comparisonGrid);
-            const auto [x, y] = coordinates (point, source);
+            auto [x, y] = coordinates (point, source);
+            if (event.mods.isShiftDown())
+            {
+                const auto c = FractalCursor::at (event.getPosition(), comparisonGrid, source).coordinate;
+                x = c.x;
+                y = c.y;
+            }
             if (std::abs (x) <= 2.0 && std::abs (y) <= 2.0
                 && (std::abs (x - view.juliaReal) > 1e-12 || std::abs (y - view.juliaImag) > 1e-12))
             {
@@ -1302,6 +1361,20 @@ public:
         }
         if (! grid.contains (event.getPosition()))
             return;
+        if (event.mods.isShiftDown() && isPairedFractalMode (view.mode))
+        {
+            const auto c = FractalCursor::at (event.getPosition(), grid, matrix).coordinate;
+            if (std::abs (c.x) <= 2.0 && std::abs (c.y) <= 2.0
+                && (view.span > 0.01 || matrix.verticalSpan > 0.01))
+            {
+                auto next = view;
+                next.x = c.x;
+                next.y = c.y;
+                scaleSpans (next, 0.5);
+                navigate (std::move (next));
+            }
+            return;
+        }
         selected = cellAt (event.getPosition(), matrix, grid);
         pendingArea = {};
         updateControls();
@@ -1818,7 +1891,7 @@ private:
     juce::TextButton clearArea {"Clear area"};
     std::optional<juce::Colour> displayColour;
     juce::TextButton soloColour {"Solo colour"};
-    juce::Label details;
+    juce::Label details, cursorReadout;
 };
 
 guerrero::generator::GeneratorResult generateVisibleSpectrum (
