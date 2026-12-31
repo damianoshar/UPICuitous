@@ -4610,7 +4610,7 @@ public:
             event.dynamics = 0.75;
             event.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Fermata);
-            event.writtenTechnique = 6;
+            event.writtenTechnique = 32; // Pedal release, beyond the original 30 techniques.
             event.flavour = 211;
             event.articulation = 0;
             event.flags = 16;
@@ -4678,7 +4678,7 @@ public:
                  && (*notes)[1].duration == RationalBeatTime (2, 1)
                  && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
                  && ! (*notes)[1].hasDynamicMark()
-                 && (*notes)[1].flavour == 211 && (*notes)[1].writtenTechnique == 6
+                 && (*notes)[1].flavour == 211 && (*notes)[1].writtenTechnique == 32
                  && (*notes)[1].articulation == 0 && (*notes)[1].flags == 16
                  && (*notes)[1].hasWrittenArticulation (guerrero::WrittenArticulation::Fermata)
                  && document.undoCount() == priorUndoCount;
@@ -4710,7 +4710,7 @@ public:
                         && pasted[3].writtenArticulations == source.secondLayer[0].writtenArticulations
                         && pasted[3].articulation == source.secondLayer[0].articulation
                         && pasted[3].flags == source.secondLayer[0].flags
-                        && pasted[3].flavour == source.secondLayer[0].flavour && pasted[3].writtenTechnique == 6
+                        && pasted[3].flavour == source.secondLayer[0].flavour && pasted[3].writtenTechnique == 32
                         && document.undoCount() == priorUndoCount + 1;
                     lab->undoDocument();
                     pasteOk = pasteOk && document.identity() == graftPasteIdentity;
@@ -12609,6 +12609,23 @@ private:
         if (! articulationOk)
             std::cout << "FAIL written articulation selection, rendering, interchange or undo\n";
         ok = ok && articulationOk;
+        const auto beforePedal = document.identity();
+        const auto pedalMidi = guerrero::exportCompositionMidi (document.composition());
+        bool pedalOk = lab->selectEventInScoreForTest (true, 0) && lab->setSelectedTechnique (31)
+            && lab->selectEventInScoreForTest (true, 1) && lab->setSelectedTechnique (32);
+        const auto pedalXml = guerrero::exportCompositionMusicXml (document.composition());
+        const auto afterPedalMidi = guerrero::exportCompositionMidi (document.composition());
+        const auto down = pedalXml.text.find ("<pedal type=\"start\"");
+        const auto releasePedal = pedalXml.text.find ("<pedal type=\"stop\"");
+        pedalOk = pedalOk && pedalXml.success && down < releasePedal && releasePedal != std::string::npos
+            && pedalMidi.success && afterPedalMidi.success && pedalMidi.bytes == afterPedalMidi.bytes;
+        lab->undoDocument();
+        lab->undoDocument();
+        if (! pedalOk || document.identity() != beforePedal)
+        {
+            std::cout << "FAIL second-layer pedal directions, MIDI or undo\n";
+            ok = false;
+        }
         score.events[0].materialId = 23;
         score.events[1].materialId = 7;
         score.secondLayer[0].materialId = 23;

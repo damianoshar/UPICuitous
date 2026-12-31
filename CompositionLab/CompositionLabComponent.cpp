@@ -6198,18 +6198,27 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
         articulationMenu.addItem (itemId++, option.label, hasPitchedSelection, hasPitchedSelection && allMarked);
     }
     menu.addSubMenu ("Articulations", articulationMenu);
-    juce::PopupMenu techniques;
+    juce::PopupMenu techniques, strings, mutes, sticks, accordion, piano;
     for (size_t i = 0; i < std::size (guerrero::kWrittenTechniques); ++i)
     {
         const auto allMarked = std::all_of (selected.begin(), selected.end(), [i] (const auto& event)
         {
             return event.isRest() || event.writtenTechnique == i;
         });
-        techniques.addItem (firstTechnique + (int) i, i == 0 ? "Clear technique" : guerrero::kWrittenTechniques[i],
-                            hasPitchedSelection, hasPitchedSelection && allMarked);
+        // Preserve the stored technique IDs regardless of menu grouping.
+        auto& group = i == 0 ? techniques : i <= 11 ? strings : i <= 23 ? mutes : i <= 28 ? sticks
+                    : i <= 30 ? accordion : i <= 32 ? piano : techniques;
+        group.addItem (firstTechnique + (int) i, i == 0 ? "Clear technique" : guerrero::kWrittenTechniques[i],
+                       hasPitchedSelection, hasPitchedSelection && allMarked);
         if (i == 0)
             techniques.addSeparator();
     }
+    techniques.addSeparator();
+    techniques.addSubMenu ("Strings", strings);
+    techniques.addSubMenu ("Mutes", mutes);
+    techniques.addSubMenu ("Sticks", sticks);
+    techniques.addSubMenu ("Accordion", accordion);
+    techniques.addSubMenu ("Piano", piano);
     menu.addSubMenu ("Techniques", techniques);
     menu.addSeparator();
     menu.addItem (buildPattern, "Build pattern from selection", hasPitchedSelection);
