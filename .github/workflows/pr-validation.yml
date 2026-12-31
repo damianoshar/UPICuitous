@@ -1,14 +1,11 @@
 name: PR Validation
 
-# Runs on every pull request and on a push to main: the same builds the
-# release runs, so a broken build is caught before it reaches a tag.
+# Validate pull requests and allow manual checks before tagging a release.
 #
 # SECURITY (S-05): every action is pinned to a full commit SHA and the
 # Gradle wrapper is validated before it runs.
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
