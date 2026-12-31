@@ -1076,5 +1076,155 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                  " (MainComponentAudio.cpp:472), so the largest block a session ever negotiates is the limit"
                  " for the rest of that engine's life.");
     }
+
+    // --- U28: what the routed right channel carries, and what the bus count moves -----------------
+    // U27's leftover list records that in the app's own layout the host's right channel IS a stem - one array is
+    // handed to render() in three roles, outputs[0] as left, outputs[1] as right and outputs.data() as
+    // routedOutputs (MainComponentAudio.cpp:1404, :1407) - and no row had said what lands there. routeToHost at
+    // UpicEngine.cpp:665 is (routedOutputs != nullptr && routedChannelCount > 2), so TWO offered buses take the
+    // mirror at :741-749 (the same float into both ears) while a third switches the right pointer to the stem
+    // loop at :730-738, which writes one bucket's row scaled by that bucket's own weight and nothing else. The
+    // loop runs output < routedChannelCount and :714 refuses to map a bucket past it, so a bus the layout has no
+    // room for is summed into `left` at :725 instead of getting a bus; a bus with no bucket behind it is never
+    // written at all (:732). The app clears every bus it offers each block (MainComponentAudio.cpp:634-635), so
+    // its host hears silence in an unwritten bus; this caller does not clear, so the caller's own samples show.
+    // All six bus pointers are wired on every call below and only the COUNT varies - the same thing the app's
+    // scoreChannelCount does (:609) - so an unwritten bus here is the engine declining to write it, not a pointer
+    // the caller withheld.
+    {
+        const int blk = 512, kBuses = 6;              // a width the block guard accepts, buses offered
+        const float sentinel = 0.25f;                  // a value no render of this fixture can produce
+        upic::Envelope flat; flat.presetFlat();
+        std::vector<upic::Envelope> envs { flat };
+        auto waves = upic::defaultWaveforms();
+        std::vector<upic::SampleSlot> slots { sineSlot (220.0) };
+        auto mixOf = [] (std::vector<int> ids) {
+            std::vector<upic::Channel> ch;
+            for (int id : ids) {
+                upic::Channel c; c.id = id; c.name = "C" + juce::String (id); c.gain = 1.0f;
+                ch.push_back (c);
+            }
+            return upic::buildChannelMix (ch);
+        };
+        auto pageOf = [] (const std::vector<int>& chs) {
+            upic::Page pg; pg.durationSec = 2.0;
+            int id = 940;
+            for (int ch : chs) {
+                upic::Arc a; a.id = id; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0; a.intensity = 1.0f;
+                a.channelId = ch; a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+                pg.arcs.push_back (a);
+                ++id;
+            }
+            return pg;
+        };
+        const auto mix4 = mixOf ({ 4, 7, 9, 11 });     // buckets 1, 2, 3, 4 in bank order (Channel.h:113)
+        const auto mix1 = mixOf ({ 4 });               // one bucket, so outputs 1..5 have nothing behind them
+        const upic::Page pAll = pageOf ({ 4, 7, 9, 11 });
+        const upic::Page pTwo = pageOf ({ 7 });        // the bank's second channel alone, same arc parameters
+        auto peak = [] (const std::vector<float>& b) {
+            float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
+        };
+        auto kept = [sentinel] (const std::vector<float>& b) {
+            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+        };
+        auto firstDiff = [] (const std::vector<float>& x, const std::vector<float>& y) {
+            const int m = (int) juce::jmin (x.size (), y.size ());
+            for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            return -1;
+        };
+        auto diffCount = [] (const std::vector<float>& x, const std::vector<float>& y) {
+            const int m = (int) juce::jmin (x.size (), y.size ());
+            int k = 0; for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) ++k;
+            return k;
+        };
+        // One call over the full six-bus layout with `buses` negotiated. The engine sees every pointer and chooses
+        // which to write, which is the only way :714, :725 and :732 can be told apart from a caller that never
+        // offered the bus.
+        auto call = [&] (UpicEngine& e, const upic::Page& pg, const std::vector<upic::ChannelMix>& mix,
+                         int buses, std::vector<std::vector<float>>& outs) {
+            outs.assign ((size_t) kBuses, std::vector<float> ((size_t) blk, sentinel));
+            std::vector<float*> ptrs ((size_t) kBuses);
+            for (int k = 0; k < kBuses; ++k) ptrs[(size_t) k] = outs[(size_t) k].data ();
+            e.render (pg, 0.5, waves, envs, slots, ptrs[0], ptrs[1], blk, 1.0f, 1.0, false,
+                      nullptr, nullptr, nullptr, &mix, ptrs.data (), buses);
+        };
+        auto arm = [&] (UpicEngine& e) {
+            e.prepare ((double) sr, blk);
+            e.setOverloadGuardEnabled (false);
+            e.setChannelFilter (-1);
+        };
+        std::vector<std::vector<float>> o2, o6, oAll, oTwo, o3, o6b, oOne;
+        UpicEngine e1, e2, e3, e4, e5, e6, e7;
+        arm (e1); call (e1, pAll, mix4, 2, o2);
+        arm (e2); call (e2, pAll, mix4, 6, o6);
+        arm (e3); call (e3, pAll, mix4, 6, oAll);
+        arm (e4); call (e4, pTwo, mix4, 6, oTwo);
+        arm (e5); call (e5, pAll, mix4, 3, o3);
+        arm (e6); call (e6, pAll, mix4, 6, o6b);
+        arm (e7); call (e7, pAll, mix1, 6, oOne);
+
+        check (firstDiff (o2[0], o2[1]) == -1 && peak (o2[0]) > 0.01f
+               && firstDiff (o2[0], o6[0]) != -1 && firstDiff (o2[1], o6[1]) != -1
+               && peak (o6[0]) < peak (o2[0]),
+               "U28 two offered buses mirror the mix and a third stops mirroring it",
+               "U28 the same four-channel bank and page through two buses: no sample of output 0 differs from"
+                 " output 1 - " + juce::String (diffCount (o2[0], o2[1])) + " of " + juce::String (blk)
+                 + " (firstDiff's not-found sentinel is "
+                 + juce::String (firstDiff (o2[0], o2[1])) + ") and both peak "
+                 + juce::String (peak (o2[0]), 4) + ", because routeToHost wants routedChannelCount > 2"
+                 " (UpicEngine.cpp:665) and the mirror at :741-749 adds one float to both ears - that float"
+                 " being the sum of every bucket (:744-746). Negotiate six buses and each pointer changes"
+                 " against its own two-bus self: output 0 first differs at sample "
+                 + juce::String (firstDiff (o2[0], o6[0])) + " (" + juce::String (diffCount (o2[0], o6[0]))
+                 + " of " + juce::String (blk) + " samples), output 1 at "
+                 + juce::String (firstDiff (o2[1], o6[1])) + ", and the left ear falls from "
+                 + juce::String (peak (o2[0]), 4) + " to " + juce::String (peak (o6[0]), 4)
+                 + " because :721-727 leaves it Main plus the first bucket and gives the rest their own buses."
+                 " The two routed pointers still agree with each other here ("
+                 + juce::String (diffCount (o6[0], o6[1])) + " of " + juce::String (blk)
+                 + " differ) because every channel in this bank carries the same arc, so bucket 1 and bucket 2"
+                 " are the same audio by construction - different quantities this fixture makes numerically"
+                 " equal, which is why the next row proves the right bus is one channel by silencing the others"
+                 " rather than by comparing it with the left. MainComponentAudio.cpp:609 pins standalone at two"
+                 " buses, so a host that wants the stems is the only way this branch runs at all.");
+
+        check (firstDiff (oAll[1], oTwo[1]) == -1 && peak (oAll[1]) > 0.01f
+               && firstDiff (oAll[0], oTwo[0]) != -1,
+               "U28 the host's right channel on a routed session is one channel's stem, not the show",
+               "U28 six buses, four channels: silence every arc but the one on the bank's second channel and"
+                 " output 1 does not change by a single bit - " + juce::String (diffCount (oAll[1], oTwo[1]))
+                 + " of " + juce::String (blk) + " samples differ, peaks " + juce::String (peak (oAll[1]), 4)
+                 + " against " + juce::String (peak (oTwo[1]), 4) + " - while output 0, the host's left ear,"
+                 " parts at sample " + juce::String (firstDiff (oAll[0], oTwo[0])) + " ("
+                 + juce::String (diffCount (oAll[0], oTwo[0])) + " samples differ, peaks "
+                 + juce::String (peak (oAll[0]), 4) + " against " + juce::String (peak (oTwo[0]), 4) + ")."
+                 " The stem loop at :730-738 writes routedOutputs[output] from that bucket's own row scaled by"
+                 " that bucket's own weight, so what a host hears on its second output is one channel of the"
+                 " bank, not a mix of them.");
+
+        check (kept (o3[3]) == blk && firstDiff (o3[0], o6b[0]) != -1 && peak (o3[0]) > peak (o6b[0]),
+               "U28 a bus the layout has no room for is summed into the left ear instead",
+               "U28 four channels offered six pointers and three buses: the fourth bucket has no bus, so"
+                 " output 3 keeps all " + juce::String (kept (o3[3])) + " of " + juce::String (blk)
+                 + " sentinel samples while output 2 - the third bucket, which does fit - peaks "
+                 + juce::String (peak (o3[2]), 4) + ". The same channel is audible in the host's left ear:"
+                 " :714 declines to map it and :725 folds it into main, so left parts from the six-bus render at"
+                 " sample " + juce::String (firstDiff (o3[0], o6b[0])) + " ("
+                 + juce::String (diffCount (o3[0], o6b[0])) + " of " + juce::String (blk) + " samples differ)"
+                 " and peaks " + juce::String (peak (o3[0]), 4) + " against " + juce::String (peak (o6b[0]), 4)
+                 + ". How many buses a host negotiates changes what its stereo pair carries, not only what its"
+                 " extra buses carry.");
+
+        check (kept (oOne[1]) == blk && peak (oOne[0]) > 0.01f && kept (oOne[2]) == blk,
+               "U28 a single-channel bank leaves the routed right channel entirely unwritten",
+               "U28 a bank of one channel with six buses offered: output 0 peaks "
+                 + juce::String (peak (oOne[0]), 4) + " and every one of outputs 1 through 5 keeps all "
+                 + juce::String (kept (oOne[1])) + " sentinel samples (output 2 counted at "
+                 + juce::String (kept (oOne[2])) + "), because an arc with no bucket carrying it is routed to"
+                 " bucket 0 by :418-421, bucket 0 is summed into main at :721 and never into a stem, and the"
+                 " stem loop skips a null source at :732. This caller never cleared its buffers, so the host's"
+                 " right ear would hear its own previous block; the app clears each bus it offers every block"
+                 " (MainComponentAudio.cpp:634-635), which is the only reason the same layout is silent there.");
+    }
 }
 
