@@ -2429,6 +2429,15 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
         upic::file_picker::detail::launcherOverride() = {};
     }
 
+    // --- U23: the master fader's ramp --------------------------------------
+    // mixMasterGain itself is public (MainComponent.h:220); the state it ramps
+    // is not (:1478). The store writes the same atomic the master knob writes
+    // (MainComponent.cpp:1625), and the rows read the target back so that the
+    // bypass is visible rather than assumed.
+    static float masterSmoothed (const MainComponent& mc) { return mc.masterSmoothed; }
+    static float masterTarget (const MainComponent& mc)   { return mc.masterGain.load (std::memory_order_relaxed); }
+    static void setMasterTarget (MainComponent& mc, float v) { mc.masterGain.store (v); }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {
