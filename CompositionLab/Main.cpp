@@ -8845,6 +8845,25 @@ public:
                 if (! scaleOk)
                     std::cout << "FAIL harmonic scale fit, material scope or undo\n";
                 ok &= scaleOk;
+
+                score.secondLayer.resize (1);
+                score.secondLayer.front().duration = {3, 1};
+                score.events[0].startTime = {0, 1};
+                score.events[0].duration = {3, 2};
+                score.events[1].startTime = {1, 1};
+                score.events[1].pitch = guerrero::QuarterTonePitch {75};
+                doc.setComposition (score);
+                lab->setDocument (&doc);
+                const auto beforeVertical = doc.identity();
+                bool verticalOk = pickAttacks() && ! lab->fitHarmonyForTest ("0 4", "", true, "4294967296")
+                    && doc.identity() == beforeVertical && lab->fitHarmonyForTest ("0 4", "", true, "0")
+                    && doc.composition().events[0].pitch->value == 76 && doc.composition().events[1].pitch->value == 76;
+                lab->undoDocument();
+                verticalOk = verticalOk && doc.identity() == beforeVertical && pickAttacks()
+                    && lab->fitHarmonyForTest ("0 4", "", false) && doc.composition().events[1].pitch->value == 72;
+                if (! verticalOk)
+                    std::cout << "FAIL sustained selection harmony, legacy attacks or invalid seed undo\n";
+                ok &= verticalOk;
             }
             const auto taste = [&fallback] (int material, std::uint8_t flavour)
             {

@@ -5636,6 +5636,13 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
         window->addTextEditor ("tones", "6", "Tones per shape");
     }
     window->addTextEditor ("material", "", "Material ID (optional)");
+    window->addComboBox ("scope", {"Sounding selection", "New attacks only"}, "Match pitches");
+    window->getComboBoxComponent ("scope")->setSelectedId (1, juce::dontSendNotification);
+    window->getComboBoxComponent ("scope")->setTooltip (
+        "Sounding selection includes earlier fitted pitches until release. Only new attacks move.");
+    window->addTextEditor ("seed", "", "Unguided seed (optional)");
+    window->getTextEditor ("seed")->setTooltip (
+        "Use an unsigned whole number to choose among tied chords when no sealed notes sound. Blank uses a fixed order.");
     window->addButton ("Fit", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
@@ -5650,12 +5657,15 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
             if (fromScale)
                 settings.emplace (dialog->getTextEditorContents ("interval"), dialog->getTextEditorContents ("tones"));
             safe->editHarmonicGuides (std::nullopt, dialog->getTextEditorContents ("shapes"),
-                                      dialog->getTextEditorContents ("material"), settings);
+                                      dialog->getTextEditorContents ("material"), settings,
+                                      dialog->getComboBoxComponent ("scope")->getSelectedId() == 1,
+                                      dialog->getTextEditorContents ("seed"));
         }), true);
 }
 
 bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text,
-    const juce::String& material, std::optional<std::pair<juce::String, juce::String>> scaleSettings)
+    const juce::String& material, std::optional<std::pair<juce::String, juce::String>> scaleSettings,
+    bool sounding, const juce::String& seed)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
@@ -5734,7 +5744,19 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
                 return false;
             }
         }
-        const auto error = guerrero::fitSealedHarmony (work, shapes);
+        guerrero::HarmonyFitOptions options;
+        options.includeSustains = sounding;
+        if (seed.trim().isNotEmpty())
+        {
+            std::uint32_t value = 0;
+            if (! readUnsignedNumber (seed, value))
+            {
+                status.setText ("Enter an unguided seed from 0 to 4294967295 or leave it blank.", juce::dontSendNotification);
+                return false;
+            }
+            options.unguidedSeed = value;
+        }
+        const auto error = guerrero::fitSealedHarmony (work, shapes, options);
         if (! error.empty())
         {
             status.setText (juce::String (error), juce::dontSendNotification);
