@@ -4984,6 +4984,15 @@ GeneratorLabPanel::GeneratorLabPanel()
     resetMandelbulbButton.onClick = [this] { resetMandelbulbSettings(); };
     resetMandelbulbButton.setTooltip ("Restore the Mandelbulb bounds, escape and sampling settings");
     addChildComponent (resetMandelbulbButton);
+    planeDown.onClick = [this] { syncBulbPlanes (-1); };
+    planeUp.onClick = [this] { syncBulbPlanes (1); };
+    planeDown.setTooltip ("Move the start one Z plane lower");
+    planeUp.setTooltip ("Move the start one Z plane higher");
+    planeRange.setJustificationType (juce::Justification::centred);
+    planeRange.setTitle ("Selected Z planes");
+    addChildComponent (planeDown);
+    addChildComponent (planeUp);
+    addChildComponent (planeRange);
     imageContourViewButton.onClick = [this] { showImageContourView(); };
     addChildComponent (imageContourViewButton);
     imageContourMatrixButton.onClick = [this] { showImageContourView (true); };
@@ -5458,6 +5467,7 @@ void GeneratorLabPanel::rebuildForGenerator()
     openObjectButton.setVisible (producesObjects);
     openObjectFileButton.setVisible (chaos);
     resetMandelbulbButton.setVisible (false);
+    syncBulbPlanes();
     imageContourViewButton.setVisible (imageContours);
     imageContourMatrixButton.setVisible (imageContours);
     territoryPickerButton.setVisible (imageContours);
@@ -5873,7 +5883,8 @@ void GeneratorLabPanel::rebuildForGenerator()
             auto* field = row.number.get();
             const bool pitch = row.isPitch;
             const bool matrix = row.isMatrix;
-            row.number->onValueChanged = [this, field, pitch, matrix, baseUnit]
+            const bool planes = spec.key == "bulbSamples" || spec.key == "bulbStartPlane" || spec.key == "bulbPlaneCount";
+            row.number->onValueChanged = [this, field, pitch, matrix, baseUnit, planes]
             {
                 if (pitch)
                     field->setUnit (baseUnit + " ("
@@ -5882,6 +5893,8 @@ void GeneratorLabPanel::rebuildForGenerator()
                         + ")");
                 if (matrix)
                     syncMatrixPreset();
+                if (planes)
+                    syncBulbPlanes();
                 if (autoPreview && ! suppressPreview)
                     requestPreview();
             };
@@ -6087,7 +6100,15 @@ void GeneratorLabPanel::resized()
         objects.removeFromLeft (4);
         openObjectButton.setBounds (objects.removeFromLeft (juce::jmin (132, buttonWidth)));
         if (resetMandelbulbButton.isVisible())
+        {
             resetMandelbulbButton.setBounds (objects.removeFromLeft (buttonWidth + 4).withTrimmedLeft (4));
+            area.removeFromTop (4);
+            auto planes = area.removeFromTop (26);
+            const int width = juce::jmin (92, planes.getWidth() / 3);
+            planeDown.setBounds (planes.removeFromLeft (width));
+            planeUp.setBounds (planes.removeFromRight (width));
+            planeRange.setBounds (planes);
+        }
         if (openObjectFileButton.isVisible())
             openObjectFileButton.setBounds (objects.removeFromLeft (buttonWidth + 4).withTrimmedLeft (4));
         if (imageContourViewButton.isVisible())
@@ -7552,6 +7573,7 @@ void GeneratorLabPanel::syncFractalControlMode()
     if (showReset != resetMandelbulbButton.isVisible())
     {
         resetMandelbulbButton.setVisible (showReset);
+        syncBulbPlanes();
         resized();
     }
     const auto previous = std::exchange (fractalControlMode, current);
@@ -7584,6 +7606,36 @@ void GeneratorLabPanel::syncFractalControlMode()
     }
     else if (areLinkedFractals (previous, linkedFractalViewport.at ("mode").text))
         suspendedFractalViewport = capturePrevious();
+}
+
+void GeneratorLabPanel::syncBulbPlanes (int step)
+{
+    const bool active = resetMandelbulbButton.isVisible();
+    planeDown.setVisible (active);
+    planeUp.setVisible (active);
+    planeRange.setVisible (active);
+    if (! active)
+        return;
+
+    const auto params = collectParams();
+    const int size = (int) params.at ("bulbSamples").integer;
+    const int start = (int) params.at ("bulbStartPlane").integer;
+    const int count = (int) params.at ("bulbPlaneCount").integer;
+    // A count of zero follows the top of the grid as the start changes.
+    const int lastStart = size - std::max (1, count);
+    planeDown.setEnabled (start > 0 && lastStart >= 0);
+    planeUp.setEnabled (start < lastStart);
+    if (step != 0 && lastStart >= 0)
+    {
+        const int next = std::clamp (start + step, 0, lastStart);
+        if (start != next)
+            setParameterNumber ("bulbStartPlane", next, false);
+        return;
+    }
+    const int end = count == 0 ? size - 1 : start + count - 1;
+    planeRange.setText (start > lastStart ? "Out of range"
+        : "Z " + juce::String (start) + (end == start ? "" : " to " + juce::String (end)),
+        juce::dontSendNotification);
 }
 
 void GeneratorLabPanel::resetMandelbulbSettings()

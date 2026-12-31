@@ -6749,6 +6749,36 @@ public:
                      && station->importObjectForTest (file)
                      && station->basePointCountForTest() == pointCount;
             }
+            auto* up = findLabButton (*generator, "Plane +");
+            auto* down = findLabButton (*generator, "Plane -");
+            bool planesOk = up && down && up->isVisible() && down->isVisible()
+                && generator->getLocalBounds().contains (up->getBounds()) && up->getWidth() >= 60
+                && down->getRight() < up->getX();
+            if (planesOk)
+            {
+                const auto before = generator->previewHashForTest();
+                up->onClick();
+                generator->flushPreviewForTest();
+                const auto* advanced = generator->preview();
+                planesOk = advanced && ! advanced->objectPoints.empty()
+                    && generator->getParameterNumberForTest ("bulbStartPlane") == 5
+                    && generator->getParameterNumberForTest ("bulbPlaneCount") == 2
+                    && generator->getParameterNumberForTest ("bulbPlaneSpacing") == 2
+                    && std::all_of (advanced->objectPoints.begin(), advanced->objectPoints.end(),
+                        [] (const auto& p) { return p.z == 0.078125 || p.z == 0.109375; });
+                down->onClick();
+                generator->flushPreviewForTest();
+                planesOk = planesOk && generator->previewHashForTest() == before
+                    && generator->setParameterNumber ("bulbStartPlane", 15) && ! up->isEnabled()
+                    && generator->setParameterNumber ("bulbPlaneCount", 0) && up->isEnabled();
+                up->onClick();
+                generator->flushPreviewForTest();
+                planesOk = planesOk && ! up->isEnabled() && down->isEnabled()
+                    && generator->getParameterNumberForTest ("bulbStartPlane") == 16;
+            }
+            if (! planesOk)
+                std::cout << "FAIL Mandelbulb plane stepping or bounds\n";
+            ok = ok && planesOk;
             juce::TextButton* reset3D = nullptr;
             for (auto* child : generator->getChildren())
                 if (auto* button = dynamic_cast<juce::TextButton*> (child);
@@ -6767,6 +6797,7 @@ public:
                 resetOk = restored != nullptr && ! restored->objectPoints.empty()
                     && std::any_of (restored->objectPoints.begin(), restored->objectPoints.end(),
                                     [] (const auto& point) { return point.x < -0.5; })
+                    && down && up && ! down->isEnabled() && up->isEnabled()
                     && generator->getParameterNumberForTest ("bulbSamples") == 24
                     && generator->getParameterNumberForTest ("bulbPower") == 8
                     && generator->getParameterNumberForTest ("bulbEscape") == 16
@@ -6778,7 +6809,7 @@ public:
                     && std::abs (generator->getParameterNumberForTest ("span") - 0.1) < 1e-12
                     && generator->getParameterNumberForTest ("matrixClass") == 3
                     && generator->setParameterChoice ("mode", "julia")
-                    && ! reset3D->isVisible();
+                    && ! reset3D->isVisible() && ! up->isVisible() && ! down->isVisible();
             }
             if (! resetOk)
                 std::cout << "FAIL scoped Mandelbulb defaults\n";

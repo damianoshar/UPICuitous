@@ -225,6 +225,7 @@ private:
     bool saveObject (const juce::File& file);
     bool openObject();
     void resetMandelbulbSettings();
+    void syncBulbPlanes (int step = 0);
     void showElementPicker();
     void showSpectrumChart();
     void showImageContourView (bool startInMatrix = false);
@@ -332,6 +333,8 @@ private:
     juce::TextButton brownianModelFileButton {"From 3D file..."};
     juce::TextButton drawBrownianPathButton {"Draw path..."};
     juce::TextButton resetMandelbulbButton {"3D defaults"};
+    juce::TextButton planeDown {"Plane -"}, planeUp {"Plane +"};
+    juce::Label planeRange;
     juce::TextButton elementsButton {"Periodic table..."};
     juce::TextButton spectrumButton {"Spectrum..."};
     juce::TextButton mosaicButton {"Mosaic..."};
