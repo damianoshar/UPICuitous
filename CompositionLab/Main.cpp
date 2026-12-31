@@ -5687,7 +5687,14 @@ public:
                 drag ({280.0f, 85.0f}, {400.0f, 225.0f});
                 switchOk = switchOk && press ("Preserve area") && eventCount() > 0;
                 const auto juliaReading = panel.previewHashForTest();
-                switchOk = switchOk && press ("Work on Mandelbrot")
+                switchOk = switchOk && press ("Work on Mandelbrot") && press ("Left")
+                    && press ("Work on Julia") && press ("J. back")
+                    && panel.getParameterChoiceTextForTest ("mode") == "Julia"
+                    && panel.getParameterNumberForTest ("centreX") == 0.0
+                    && panel.getParameterChoiceTextForTest ("fractalArea") == "Preserve area"
+                    && press ("Back") && panel.previewHashForTest() == juliaReading
+                    && press ("Work on Mandelbrot") && panel.getParameterNumberForTest ("centreX") == -1.25
+                    && press ("M. back")
                     && panel.getParameterChoiceTextForTest ("mode") == "Mandelbrot"
                     && panel.previewHashForTest() == baseline.provenance.outputHash && press ("Left");
                 pickAt ({110.0f, 80.0f});

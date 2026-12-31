@@ -1043,10 +1043,38 @@ public:
         addAndMakeVisible (details);
         cursorReadout.setFont (juce::FontOptions (13.0f));
         addChildComponent (cursorReadout);
+        addChildComponent (matrixBack);
+        matrixBack.setTooltip ("Restore the active matrix's previous bounds, retaining filters and the Julia point");
+        matrixBack.onClick = [this]
+        {
+            auto& past = boundsHistory[view.mode == "julia" ? 1 : 0];
+            if (past.empty())
+                return;
+            auto next = view;
+            const auto prior = past.back();
+            next.x = prior.x;
+            next.y = prior.y;
+            next.span = prior.span;
+            next.verticalSpan = prior.verticalSpan;
+            if (navigate (std::move (next), std::nullopt, std::nullopt, true))
+            {
+                past.pop_back();
+                updateControls();
+            }
+        };
         back.onClick = [this]
         {
+            if (history.empty())
+                return;
+            const auto oldBounds = boundsOf (view);
+            const auto change = history.back().boundsChange;
             if (update (history.back().viewport, history.back().comparisonVisible))
             {
+                auto& past = boundsHistory[view.mode == "julia" ? 1 : 0];
+                if (change == BoundsChange::Restore)
+                    past.push_back (oldBounds);
+                else if (change == BoundsChange::Move && ! past.empty())
+                    past.pop_back();
                 history.pop_back();
                 selected = {-1, -1};
                 pendingArea = {};
@@ -1200,6 +1228,9 @@ public:
         cursorReadout.setBounds (detailRow);
         auto cloudActions = area.removeFromBottom (28);
         compareSource.setBounds (cloudActions.removeFromLeft (96).reduced (2, 0));
+        matrixBack.setVisible (isPairedFractalMode (view.mode));
+        if (matrixBack.isVisible())
+            matrixBack.setBounds (cloudActions.removeFromLeft (82).reduced (2, 0));
         cloudOrderLabel.setVisible (cloudActions.getWidth() >= 510);
         if (cloudOrderLabel.isVisible())
             cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
@@ -1788,11 +1819,20 @@ private:
     }
 
     bool navigate (FractalViewport next, std::optional<bool> showComparison = std::nullopt,
-                   std::optional<ScoreReading> reading = std::nullopt)
+                   std::optional<ScoreReading> reading = std::nullopt, bool restoreBounds = false)
     {
         HistoryEntry previous {view, comparisonVisible};
         if (update (next, showComparison, std::nullopt, reading))
         {
+            if (restoreBounds)
+                previous.boundsChange = BoundsChange::Restore;
+            else if (view.mode == previous.viewport.mode && isPairedFractalMode (view.mode)
+                     && (view.x != previous.viewport.x || view.y != previous.viewport.y
+                         || view.span != previous.viewport.span || view.verticalSpan != previous.viewport.verticalSpan))
+            {
+                boundsHistory[view.mode == "julia" ? 1 : 0].push_back (boundsOf (previous.viewport));
+                previous.boundsChange = BoundsChange::Move;
+            }
             history.push_back (std::move (previous));
             selected = {-1, -1};
             pendingArea = {};
@@ -1812,6 +1852,8 @@ private:
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
         back.setEnabled (! history.empty());
+        matrixBack.setButtonText (view.mode == "julia" ? "J. back" : "M. back");
+        matrixBack.setEnabled (! boundsHistory[view.mode == "julia" ? 1 : 0].empty());
         switchMatrix.setVisible (comparison.has_value() && areLinkedFractals (view.mode, comparison->viewport.mode));
         editModel.setVisible (view.mode == "score-model");
         inverseJulia.setVisible (view.mode == "julia" || view.mode == "inverse-julia");
@@ -1917,7 +1959,19 @@ private:
         details.setTooltip (message);
     }
 
-    struct HistoryEntry { FractalViewport viewport; bool comparisonVisible; };
+    struct MatrixBounds { double x, y, span, verticalSpan; };
+    static MatrixBounds boundsOf (const FractalViewport& window)
+    {
+        return {window.x, window.y, window.span, window.verticalSpan};
+    }
+    std::array<std::vector<MatrixBounds>, 2> boundsHistory;
+    enum class BoundsChange { None, Move, Restore };
+    struct HistoryEntry
+    {
+        FractalViewport viewport;
+        bool comparisonVisible;
+        BoundsChange boundsChange = BoundsChange::None;
+    };
     Matrix matrix;
     std::optional<Comparison> comparison;
     bool comparisonVisible = false;
@@ -1959,7 +2013,7 @@ private:
     bool showSource = false;
     juce::TextButton compareSource {"See source"};
     juce::Rectangle<int> pendingArea;
-    juce::TextButton back {"Back"};
+    juce::TextButton back {"Back"}, matrixBack;
     juce::TextButton zoom {"Zoom in"};
     juce::TextButton togglePalette {"Add palette ID"};
     juce::TextButton addLine {"Add exclusion line"};
