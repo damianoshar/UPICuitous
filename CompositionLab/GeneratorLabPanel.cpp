@@ -3945,6 +3945,10 @@ public:
         auditionThreshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
         auditionThreshold.onValueChange = [this] { updateAudition(); };
         addAndMakeVisible (auditionThreshold);
+        auditionLimit.setTitle ("Audition line limit");
+        auditionLimit.setTooltip ("Keep the strongest eligible lines before removing repeated pitches. Only affects listening.");
+        auditionLimit.onChange = [this] { updateAudition(); };
+        addAndMakeVisible (auditionLimit);
         addAndMakeVisible (sendStatus);
         for (auto* button : {&listen, &stopButton})
             addAndMakeVisible (*button);
@@ -4006,6 +4010,12 @@ public:
             strongest = std::max (strongest, line.relativeIntensity);
         threshold.setEnabled (strongest > 0);
         auditionThreshold.setEnabled (strongest > 0);
+        auditionLimit.clear (juce::dontSendNotification);
+        auditionLimit.addItem ("All " + juce::String ((int) lines.size()) + " lines", 1);
+        for (int count = 1; count < (int) lines.size(); ++count)
+            auditionLimit.addItem ("Strongest " + juce::String (count), count + 1);
+        auditionLimit.setSelectedId (1, juce::dontSendNotification);
+        auditionLimit.setEnabled (strongest > 0 && lines.size() > 1);
         for (auto& band : bands)
         {
             band.setEnabled (strongest > 0);
@@ -4063,6 +4073,7 @@ public:
         auditionLine.setBounds (lineAudition.reduced (2, 0));
         auto auditionFilter = area.removeFromBottom (28);
         auditionThresholdLabel.setBounds (auditionFilter.removeFromLeft (168));
+        auditionLimit.setBounds (auditionFilter.removeFromRight (142).reduced (2, 0));
         auditionThreshold.setBounds (auditionFilter);
         auto repeats = area.removeFromBottom (28);
         uniqueSend.setBounds (repeats.removeFromLeft (repeats.getWidth() / 2));
@@ -4281,12 +4292,24 @@ private:
         const auto prior = auditionLine.getSelectedId();
         auditionLine.clear (juce::dontSendNotification);
         const auto mapping = pitchMapping();
-        std::bitset<128> seen;
+        std::vector<size_t> eligible;
         for (size_t i = 0; i < lines.size(); ++i)
+            if (visible (lines[i]) && passesMinimum (lines[i], auditionThreshold.getValue()))
+                eligible.push_back (i);
+
+        const auto limit = auditionLimit.getSelectedItemIndex();
+        if (limit > 0 && (size_t) limit < eligible.size())
+        {
+            // Keep earlier wavelengths on intensity ties, then restore reading order.
+            std::stable_sort (eligible.begin(), eligible.end(), [this] (size_t a, size_t b)
+                { return lines[a].relativeIntensity > lines[b].relativeIntensity; });
+            eligible.resize ((size_t) limit);
+            std::sort (eligible.begin(), eligible.end());
+        }
+        std::bitset<128> seen;
+        for (const auto i : eligible)
         {
             const auto& line = lines[i];
-            if (! visible (line) || ! passesMinimum (line, auditionThreshold.getValue()))
-                continue;
             if (uniqueAudition.getToggleState())
             {
                 const auto pitch = mapping.map (line);
@@ -4483,7 +4506,7 @@ private:
     juce::TextButton nextLine {"Next line"};
     juce::TextButton listenToLine {"Listen to line"};
     juce::ComboBox timbre;
-    juce::ComboBox auditionLine;
+    juce::ComboBox auditionLine, auditionLimit;
     juce::ToggleButton uniqueSend {"Unique pitches on send"};
     juce::ToggleButton uniqueAudition {"Unique pitches in audition"};
     juce::Label auditionThresholdLabel;

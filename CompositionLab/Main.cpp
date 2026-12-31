@@ -1483,6 +1483,7 @@ public:
                 juce::ComboBox* firstLine = nullptr;
                 juce::ComboBox* secondLine = nullptr;
                 juce::ComboBox* selectedAuditionLine = nullptr;
+                juce::ComboBox* auditionLimit = nullptr;
                 juce::ComboBox* spectrumView = nullptr;
                 juce::ComboBox* spectrumColour = nullptr;
                 juce::Label* interval = nullptr;
@@ -1516,6 +1517,7 @@ public:
                         if (box->getTitle() == "First interval line") firstLine = box;
                         if (box->getTitle() == "Second interval line") secondLine = box;
                         if (box->getTitle() == "Audition line") selectedAuditionLine = box;
+                        if (box->getTitle() == "Audition line limit") auditionLimit = box;
                         if (box->getTitle() == "Spectrum view") spectrumView = box;
                         if (box->getTitle() == "Spectrum colour") spectrumColour = box;
                     }
@@ -1524,6 +1526,7 @@ public:
                         interval = label;
                 }
                 if (table != nullptr && filter != nullptr && auditionFilter != nullptr
+                    && auditionLimit != nullptr && selectedAuditionLine != nullptr
                     && listen != nullptr && stop != nullptr
                     && unfiltered != nullptr && softest != nullptr && loudest != nullptr && timbre != nullptr
                     && firstLine != nullptr && secondLine != nullptr && interval != nullptr && contractor != nullptr
@@ -1656,6 +1659,20 @@ public:
                     chartOk = chartOk && independentFilter;
                     auditionFilter->setValue (0, juce::sendNotificationSync);
                     chartOk = chartOk && ! stop->isEnabled() && table->getText() == full;
+                    auditionLimit->setSelectedItemIndex (2, juce::sendNotificationSync);
+                    listen->onClick();
+                    bool limitOk = auditionLimit->getWidth() > 0 && heard.events.size() == 2
+                        && selectedAuditionLine->getNumItems() == 2
+                        && selectedAuditionLine->getItemText (0) == "486.1 nm"
+                        && selectedAuditionLine->getItemText (1) == "656.3 nm"
+                        && table->getText() == full && score.events.empty();
+                    auditionLimit->setSelectedItemIndex (1, juce::sendNotificationSync);
+                    limitOk = limitOk && ! stop->isEnabled() && selectedAuditionLine->getNumItems() == 1
+                        && selectedAuditionLine->getText() == "656.3 nm";
+                    auditionLimit->setSelectedItemIndex (0, juce::sendNotificationSync);
+                    if (! limitOk)
+                        std::cout << "FAIL Elements strongest-line audition count, order or isolation\n";
+                    chartOk = chartOk && limitOk;
                     contractor->setValue (0, true);
                     listen->onClick();
                     chartOk = chartOk && table->getText().contains ("Pitch (q.t.)")
@@ -1686,6 +1703,12 @@ public:
                         stepOk = selectedAuditionLine->getNumItems() == 1
                             && selectedAuditionLine->getText() == "410.2 nm"
                             && ! previous->isEnabled() && ! next->isEnabled();
+                        // With all pitches contracted to one, ranking first retains
+                        // the shorter of the two strongest lines, not the first of all four.
+                        auditionLimit->setSelectedItemIndex (2, juce::sendNotificationSync);
+                        stepOk = stepOk && selectedAuditionLine->getNumItems() == 1
+                            && selectedAuditionLine->getText() == "486.1 nm";
+                        auditionLimit->setSelectedItemIndex (0, juce::sendNotificationSync);
                         auto* unique = findLabButton (chart, "Unique pitches in audition");
                         if (unique != nullptr)
                         {
@@ -1721,6 +1744,7 @@ public:
                         std::cout << "FAIL Elements stepped line audition\n";
                     chartOk = chartOk && stepOk;
 
+                    auditionLimit->setSelectedItemIndex (1, juce::sendNotificationSync);
                     auto* changeElement = findLabButton (chart, "Element: Hydrogen");
                     if (changeElement != nullptr)
                         changeElement->onClick();
@@ -1738,7 +1762,8 @@ public:
                         else
                             spectraPicker->exitModalState (0);
                     }
-                    switchOk = switchOk && findLabButton (chart, "Element: Copper") != nullptr
+                    switchOk = switchOk && auditionLimit->getSelectedItemIndex() == 0
+                        && findLabButton (chart, "Element: Copper") != nullptr
                         && filter->isEnabled() && auditionFilter->isEnabled()
                         && table->getText().contains ("324.7540000") && ! table->getText().contains ("656.3000000")
                         && selectedAuditionLine != nullptr && selectedAuditionLine->getText() == "324.754 nm"
@@ -1948,6 +1973,12 @@ public:
                     {
                         if (slider->getTitle() == "Chart minimum intensity") threshold = slider;
                         if (slider->getTitle() == "Audition minimum intensity") auditionThreshold = slider;
+                    }
+                    if (auto* limit = dynamic_cast<juce::ComboBox*> (child);
+                        limit != nullptr && limit->getTitle() == "Audition line limit")
+                    {
+                        limit->setSelectedItemIndex (1, juce::sendNotificationSync);
+                        ok = ok && limit->getSelectedItemIndex() == 1;
                     }
                     if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child);
                         toggle != nullptr)
