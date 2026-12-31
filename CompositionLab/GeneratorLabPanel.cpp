@@ -3839,6 +3839,12 @@ private:
     juce::Label transferStatus;
 };
 
+static constexpr std::array<const char*, 7> bandNames {"ppp", "pp", "p", "mf", "f", "ff", "fff"};
+static constexpr std::array<juce::uint32, bandNames.size()> bandColours {
+    // Median RGB of the seven swatches in Elements frame 162637.
+    0xffffffff, 0xffdee43c, 0xff00ff00, 0xff008dff, 0xff0400ff, 0xffe828e7, 0xfff90000};
+
+
 class SpectrumChart final : public juce::Component
 {
 public:
@@ -4201,11 +4207,6 @@ public:
     }
 
 private:
-    static constexpr std::array<const char*, 7> bandNames {"ppp", "pp", "p", "mf", "f", "ff", "fff"};
-    static constexpr std::array<juce::uint32, bandNames.size()> bandColours {
-        // Median RGB of the seven swatches in Elements frame 162637.
-        0xffffffff, 0xffdee43c, 0xff00ff00, 0xff008dff, 0xff0400ff, 0xffe828e7, 0xfff90000};
-
     bool verticalSpectrum() const { return chartView.getSelectedId() == 3; }
 
     float axisPosition (double value) const
@@ -4557,6 +4558,7 @@ class ElementPicker final : public juce::Component
                         const ElementFamily& family, bool expanded)
         {
             atomicNumber = juce::String (number);
+            elementName = element.name;
             accent = juce::Colour (family.accent);
             using namespace guerrero::generator;
             if (*element.wavelengthsNm == '\0')
@@ -4569,6 +4571,36 @@ class ElementPicker final : public juce::Component
                 strongest = std::max (strongest, line.relativeIntensity);
         }
 
+        std::function<void()> preview;
+        void focusGained (FocusChangeType cause) override
+        {
+            juce::TextButton::focusGained (cause);
+            if (preview)
+                preview();
+        }
+
+        bool stacked = false;
+        juce::String elementName;
+
+        juce::String countText() const
+        {
+            return lines.empty() ? "No preset" : juce::String ((int) lines.size()) + (lines.size() == 1 ? " line" : " lines");
+        }
+
+        void drawStack (juce::Graphics& g, juce::Rectangle<int> plot) const
+        {
+            g.setColour (juce::Colour (0xff0b0d11));
+            g.fillRect (plot);
+            for (const auto& line : lines)
+            {
+                const auto position = std::log (line.wavelengthNm / 100.0) / std::log (20.0);
+                const auto y = plot.getBottom() - 1 - juce::roundToInt (position * (plot.getHeight() - 1));
+                const auto band = line.dynamicBand();
+                g.setColour (juce::Colour (band < 0 ? 0xffabb2bc : bandColours[(size_t) band]));
+                g.fillRect (plot.getX(), y, plot.getWidth(), 1);
+            }
+        }
+
     private:
         void paintButton (juce::Graphics& g, bool hovered, bool down) override
         {
@@ -4578,6 +4610,15 @@ class ElementPicker final : public juce::Component
                 background = background.brighter (down ? 0.30f : 0.15f);
             g.setColour (background);
             g.fillRoundedRectangle (area, 3.0f);
+            if (stacked)
+            {
+                auto bounds = getLocalBounds();
+                g.setColour (juce::Colours::white);
+                g.setFont (11.0f);
+                g.drawFittedText (getButtonText(), bounds.removeFromBottom (14), juce::Justification::centred, 1);
+                drawStack (g, bounds.reduced (1));
+                return;
+            }
             auto header = area.removeFromTop (19.0f);
             g.setColour (accent);
             g.fillRoundedRectangle (header.removeFromLeft (3.0f).reduced (0.0f, 3.0f), 1.0f);
@@ -4620,6 +4661,8 @@ public:
                                   : "Choose an element. Empty plots require custom wavelengths.",
                       juce::dontSendNotification);
         addAndMakeVisible (hint);
+        compare.onClick = [this] { resized(); repaint(); };
+        addAndMakeVisible (compare);
         // Use the tile palette itself so the legend and the table agree.
         constexpr std::array<int, 10> representatives {3, 4, 57, 89, 26, 13, 5, 1, 9, 2};
         for (size_t i = 0; i < representatives.size(); ++i)
@@ -4650,6 +4693,12 @@ public:
                 button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa4a8ba));
                 button.setEnabled (! presetsOnly);
             }
+            button.preview = [this, i] { previewIndex = i; repaint(); };
+            button.onStateChange = [this, i]
+            {
+                if (buttons[i].isOver())
+                    buttons[i].preview();
+            };
             button.onClick = [this, select, i]
             {
                 select ((int) i + 1);
@@ -4660,10 +4709,57 @@ public:
         }
     }
 
+    void paint (juce::Graphics& g) override
+    {
+        if (! compare.getToggleState())
+            return;
+        auto area = previewArea;
+        const auto& tile = buttons[previewIndex];
+        g.setColour (juce::Colours::white);
+        g.setFont (14.0f);
+        g.drawFittedText (tile.elementName, area.removeFromTop (24), juce::Justification::centred, 1);
+        g.drawFittedText (tile.countText(), area.removeFromBottom (24), juce::Justification::centred, 1);
+        tile.drawStack (g, area.reduced (4, 0));
+        auto legend = getLocalBounds().reduced (8).removeFromBottom (28);
+        const int width = legend.getWidth() / (int) bandNames.size();
+        for (size_t i = 0; i < bandNames.size(); ++i)
+        {
+            auto key = legend.removeFromLeft (width).reduced (4, 0);
+            g.setColour (juce::Colour (bandColours[i]));
+            g.fillRect (key.removeFromBottom (3));
+            g.setColour (juce::Colours::white);
+            g.drawText (bandNames[i], key, juce::Justification::centred);
+        }
+    }
+
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
-        hint.setBounds (area.removeFromTop (28));
+        auto top = area.removeFromTop (28);
+        compare.setBounds (top.removeFromRight (148));
+        hint.setBounds (top);
+        const bool stacked = compare.getToggleState();
+        for (auto& label : familyLabels)
+            label.setVisible (! stacked);
+        for (auto& button : buttons)
+            button.stacked = stacked;
+        if (stacked)
+        {
+            area.removeFromBottom (28);
+            previewArea = area.removeFromRight (area.getWidth() >= 640 ? 104 : 80);
+            const int across = area.getWidth() >= 540 ? 30 : 15;
+            const int down = ((int) buttons.size() + across - 1) / across;
+            for (int i = 0; i < (int) buttons.size(); ++i)
+            {
+                const int column = i % across, row = i / across;
+                const int x = column * area.getWidth() / across;
+                const int y = row * area.getHeight() / down;
+                buttons[(size_t) i].setBounds (area.getX() + x, area.getY() + y,
+                    (column + 1) * area.getWidth() / across - x - 1,
+                    (row + 1) * area.getHeight() / down - y - 2);
+            }
+            return;
+        }
         const int columns = area.getWidth() >= 600 ? 5 : 3;
         const int rows = ((int) familyLabels.size() + columns - 1) / columns;
         const auto legend = area.removeFromBottom (rows * 18);
@@ -4697,6 +4793,9 @@ public:
 
 private:
     juce::Label hint;
+    juce::ToggleButton compare {"Compare spectra"};
+    juce::Rectangle<int> previewArea;
+    size_t previewIndex = 0;
     std::array<juce::Label, 10> familyLabels;
     std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };

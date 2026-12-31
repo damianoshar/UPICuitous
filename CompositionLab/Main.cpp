@@ -1821,6 +1821,32 @@ public:
                         && familyAccent (*copperTile) == familyAccent (*ironTile)
                         && familyAccent (*copperTile) != familyAccent (*hydrogenTile)
                         && panel->previewHashForTest() == hydrogen;
+                    auto* compare = findLabButton (picker, "Compare spectra");
+                    if (compare != nullptr)
+                    {
+                        compare->setToggleState (true, juce::sendNotificationSync);
+                        for (const int width : {400, 710})
+                        {
+                            picker.setSize (width, 468);
+                            const auto image = hydrogenTile->createComponentSnapshot (hydrogenTile->getLocalBounds());
+                            const auto offset = std::log (656.3 / 100.0) / std::log (20.0);
+                            const int y = image.getHeight() - 16 - juce::roundToInt (offset * (image.getHeight() - 17));
+                            const auto red = juce::Colour (0xfff90000);
+                            const auto stack = picker.createComponentSnapshot (picker.getLocalBounds());
+                            const int previewY = picker.getHeight() - 61 - juce::roundToInt (offset * (picker.getHeight() - 121));
+                            pickerOk = pickerOk && image.getPixelAt (2, y) == red
+                                && image.getPixelAt (image.getWidth() - 3, y) == red
+                                && stack.getPixelAt (width - 32, previewY) == red
+                                && picker.getLocalBounds().contains (missingTile->getBounds())
+                                && (copperTile->getY() == hydrogenTile->getY()) == (width == 710)
+                                && panel->previewHashForTest() == hydrogen;
+                        }
+                        compare->setToggleState (false, juce::sendNotificationSync);
+                        pickerOk = pickerOk && showsStrongLine (*hydrogenTile);
+                        compare->setToggleState (true, juce::sendNotificationSync);
+                    }
+                    else
+                        pickerOk = false;
                     copperTile->onClick();
                 }
                 else
