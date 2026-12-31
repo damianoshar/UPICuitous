@@ -31,6 +31,7 @@
 
 #include <functional>
 #include <limits>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -102,6 +103,7 @@ public:
     void chooseDocument();
     void importMidi();
     void togglePlayback();
+    bool setMutedMaterials (std::set<guerrero::MaterialId> ids);
     juce::String startStandalonePlayback (const guerrero::Composition& composition,
                                          guerrero::OfflineRenderTimbre timbre = guerrero::OfflineRenderTimbre::Sine,
                                           bool repeat = false);
@@ -633,6 +635,8 @@ private:
     std::unique_ptr<juce::FileChooser> exportChooser;
     std::unique_ptr<juce::FileChooser> saveChooser;
     std::unique_ptr<PlaybackEngine> playback;
+    std::set<guerrero::MaterialId> mutedMaterials;
+    std::set<guerrero::MaterialId> playbackMaterials() const;
     bool standalonePlayback = true;
 
     // P7: the application's look and feel, so a caption is one line in the

@@ -9145,6 +9145,66 @@ public:
                 && source.getNextReadPosition() == 1
                 && block.getSample (0, 0) == 7.0f && block.getSample (1, 0) == 8.0f
                 && block.getSample (0, 1) == 1.0f && block.getSample (1, 1) == 2.0f;
+            {
+                guerrero::Composition colours;
+                for (int i = 0; i < 3; ++i)
+                {
+                    guerrero::MusicalEvent note;
+                    note.id = i + 1;
+                    note.voiceId = 1;
+                    note.materialId = i;
+                    note.startTime = {i, 1};
+                    note.duration = {1, 1};
+                    note.pitch = guerrero::QuarterTonePitch {80};
+                    note.chord.push_back (guerrero::QuarterTonePitch {94});
+                    note.dynamics = 0.6;
+                    (i == 2 ? colours.secondLayer : colours.events).push_back (note);
+                }
+                upic::GuerreroDocument doc;
+                doc.setComposition (colours);
+                auto lab = std::make_unique<CompositionLabComponent>();
+                lab->setStandalonePlayback (false);
+                lab->setDocument (&doc);
+                bool playing = false;
+                int heard = 0;
+                lab->onPlaybackState = [&] { return CompositionLabComponent::PlaybackStatus {playing}; };
+                lab->onStopRequested = [&] { playing = false; };
+                lab->onPlayRequested = [&] { heard = 7; playing = ! playing; };
+                lab->onAuditionRequested = [&] (const guerrero::Composition& clip, auto, bool)
+                {
+                    guerrero::OfflineRenderOptions options;
+                    options.tailSeconds = 0.0; // Each third must span exactly one beat.
+                    const auto audio = guerrero::renderComposition (clip, options);
+                    ok &= audio.success && ! audio.samples.empty();
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const auto begin = audio.samples.begin() + audio.samples.size() * i / 3;
+                        const auto end = audio.samples.begin() + audio.samples.size() * (i + 1) / 3;
+                        if (std::any_of (begin, end, [] (float s) { return std::abs (s) > 1e-5f; }))
+                            heard |= 1 << i;
+                    }
+                    playing = true;
+                    return juce::String();
+                };
+                for (int mask = 1; mask <= 7; ++mask)
+                {
+                    std::set<guerrero::MaterialId> muted;
+                    for (int i = 0; i < 3; ++i)
+                        if ((mask & (1 << i)) == 0)
+                            muted.insert (i);
+                    heard = 0;
+                    ok &= lab->setMutedMaterials (muted);
+                    ok &= ! lab->setMutedMaterials ({0, 1, 2});
+                    lab->togglePlayback();
+                    if (! playing || heard != mask)
+                        std::cout << "FAIL material playback expected " << mask << " heard " << heard << '\n';
+                    ok &= playing && heard == mask;
+                    lab->togglePlayback();
+                    ok &= ! playing;
+                }
+                ok &= doc.composition().events[0].dynamics == 0.6
+                   && doc.composition().secondLayer[0].dynamics == 0.6;
+            }
             guerrero::Composition score;
             score.tempoMap = {{{4, 1}, 60.0}, {{0, 1}, 120.0}, {{4, 1}, 90.0}};
             guerrero::MusicalEvent event;

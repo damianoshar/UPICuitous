@@ -830,15 +830,33 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addItem (4, "Score filters...", hasComposition());
         menu.addItem (15, "Choose voices...", hasComposition());
         menu.addItem (24, "Instrument colours...", hasComposition());
+        const auto ids = playbackMaterials();
+        juce::PopupMenu colours;
+        colours.addItem (26, "Play all", ! mutedMaterials.empty());
+        colours.addSeparator();
+        int command = 27;
+        for (auto id : ids)
+            colours.addItem (command++, "Material " + juce::String (id), true, ! mutedMaterials.count (id));
+        menu.addSubMenu ("Playback colours", colours, ! ids.empty());
         menu.addItem (5, "Clear score filters", scoreView.scoreVoiceFilter().has_value()
                       || ! scoreView.scoreMaterialFilter().empty() || ! scoreView.scoreInstrumentFilter().empty());
         auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&redrawScoreButton),
-                           [safe] (int item)
+                           [safe, ids] (int item)
         {
             if (safe == nullptr)
                 return;
-            if (item == 3)
+            if (item == 26)
+                safe->setMutedMaterials ({});
+            else if (item >= 27 && item - 27 < (int) ids.size())
+            {
+                const auto id = *std::next (ids.begin(), item - 27);
+                auto muted = safe->mutedMaterials;
+                if (! muted.erase (id))
+                    muted.insert (id);
+                safe->setMutedMaterials (std::move (muted));
+            }
+            else if (item == 3)
                 safe->scoreView.showVerticalStaffWindow();
             else if (item == 4)
                 safe->showScoreFilterEditor();
@@ -1566,6 +1584,8 @@ void CompositionLabComponent::syncDocumentViews (bool clearPreview, bool reopenS
         return;
 
     clearTupletMeshPreview();
+    if (! mutedMaterials.empty())
+        setMutedMaterials ({});
     // Every panel and view reads the shared document's composition in place.
     auto& composition = document->composition();
     scoreView.setComposition (&composition);
@@ -3075,6 +3095,43 @@ bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
+std::set<guerrero::MaterialId> CompositionLabComponent::playbackMaterials() const
+{
+    std::set<guerrero::MaterialId> ids;
+    if (hasComposition())
+    {
+        const auto& score = tupletMeshPreview != nullptr ? *tupletMeshPreview : document->composition();
+        for (const auto* layer : { &score.events, &score.secondLayer })
+            for (const auto& event : *layer)
+                if (! event.isRest() && ! event.isGraceNote() && event.dynamics > 0)
+                    ids.insert (event.materialId);
+    }
+    return ids;
+}
+
+bool CompositionLabComponent::setMutedMaterials (std::set<guerrero::MaterialId> ids)
+{
+    if (! ids.empty())
+    {
+        const auto available = playbackMaterials();
+        if (ids.size() >= available.size()
+            || ! std::includes (available.begin(), available.end(), ids.begin(), ids.end()))
+        {
+            status.setText ("Keep at least one available material audible.", juce::dontSendNotification);
+            return false;
+        }
+    }
+    if (isPlaybackActive())
+        stopPlayback();
+    mutedMaterials = std::move (ids);
+    const auto message = mutedMaterials.empty() ? juce::String ("Play all materials")
+        : juce::String ((int) mutedMaterials.size()) + " muted. Choose Score view > Playback colours to change.";
+    playButton.setButtonText (mutedMaterials.empty() ? "Play" : "Play*");
+    playButton.setTooltip (message);
+    status.setText (message, juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::togglePlayback()
 {
     if (! hasComposition())
@@ -3083,22 +3140,34 @@ void CompositionLabComponent::togglePlayback()
         return;
     }
 
+    if ((standalonePlayback || tupletMeshPreview != nullptr || ! mutedMaterials.empty()) && isPlaybackActive())
+    {
+        stopPlayback();
+        status.setText ("Playback stopped.", juce::dontSendNotification);
+        return;
+    }
+    const auto& source = tupletMeshPreview != nullptr ? *tupletMeshPreview : document->composition();
+    std::unique_ptr<guerrero::Composition> filtered;
+    if (! mutedMaterials.empty())
+    {
+        filtered = std::make_unique<guerrero::Composition> (source);
+        for (auto* layer : { &filtered->events, &filtered->secondLayer })
+            for (auto& event : *layer)
+                if (mutedMaterials.count (event.materialId))
+                    event.dynamics = 0.0;
+    }
+    const auto& composition = filtered ? *filtered : source;
+
     // The unified app's host owns the audio device. This component never
     // constructs its own PlaybackEngine there (no second AudioDeviceManager);
     // the host adapter is asked through onPlayRequested and polled for state.
     if (! standalonePlayback)
     {
-        if (tupletMeshPreview != nullptr)
+        if (tupletMeshPreview != nullptr || filtered)
         {
-            if (isPlaybackActive())
-            {
-                stopPlayback();
-                status.setText ("Playback stopped.", juce::dontSendNotification);
-                return;
-            }
             const auto error = onAuditionRequested != nullptr
-                ? onAuditionRequested (*tupletMeshPreview, guerrero::OfflineRenderTimbre::Sine, false)
-                : juce::String ("Mesh audition needs the shared host audio.");
+                ? onAuditionRequested (composition, guerrero::OfflineRenderTimbre::Sine, false)
+                : juce::String ("Score audition needs the shared host audio.");
             if (error.isNotEmpty())
             {
                 status.setText (error, juce::dontSendNotification);
@@ -3138,14 +3207,6 @@ void CompositionLabComponent::togglePlayback()
         return;
     }
 
-    if (playback != nullptr && playback->isPlaying())
-    {
-        stopPlayback();
-        status.setText ("Playback stopped.", juce::dontSendNotification);
-        return;
-    }
-
-    const auto& composition = tupletMeshPreview != nullptr ? *tupletMeshPreview : document->composition();
     const auto error = startStandalonePlayback (composition);
     if (error.isNotEmpty())
     {
@@ -3196,7 +3257,7 @@ void CompositionLabComponent::stopPlayback()
     {
         playback->stop();
     }
-    playButton.setButtonText ("Play");
+    playButton.setButtonText (mutedMaterials.empty() ? "Play" : "Play*");
     playheadSlider.setValue (0.0, juce::dontSendNotification);
     playheadSlider.setEnabled (false);
     playheadLabel.setText ("0:00 / 0:00", juce::dontSendNotification);
@@ -3250,7 +3311,7 @@ void CompositionLabComponent::timerCallback()
         updatePlayheadUi();
         if (! state.playing && playButton.getButtonText() == "Stop")
         {
-            playButton.setButtonText ("Play");
+            playButton.setButtonText (mutedMaterials.empty() ? "Play" : "Play*");
             playheadSlider.setEnabled (false);
             stopTimer();
             const bool reachedEnd = state.lengthSeconds > 0.0
@@ -3268,7 +3329,7 @@ void CompositionLabComponent::timerCallback()
     if (playback != nullptr && ! playback->isPlaying()
         && playButton.getButtonText() == "Stop")
     {
-        playButton.setButtonText ("Play");
+        playButton.setButtonText (mutedMaterials.empty() ? "Play" : "Play*");
         playheadSlider.setEnabled (false);
         stopTimer();
         status.setText ("Playback finished.", juce::dontSendNotification);
