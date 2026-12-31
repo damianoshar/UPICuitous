@@ -298,10 +298,18 @@ private:
     {
         guerrero::VoiceId voice;
         int octaveOffset;
-        StaffNoteColours notes;
+        struct Head
+        {
+            int line, accidental;
+            juce::Colour colour;
+            juce::Rectangle<float> slot;
+        };
+        std::vector<Head> heads;
+        int part = 1, parts = 1;
     };
     int staffBottomPitch() const noexcept { return bassClef ? 18 : 30; }
-    std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat) const;
+    std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat,
+                                                     juce::Rectangle<float> area) const;
     void drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
                                  const VerticalStaffRow& row) const;
     class VerticalStaffWindow;

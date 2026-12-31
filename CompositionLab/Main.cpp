@@ -8620,6 +8620,64 @@ public:
                 std::cout << "FAIL four vertical staff registers, chord pitch placement or score colouring\n";
             ok = ok && registersOk;
 
+            // All four spellings of C4 occupy the same staff line. Include
+            // both layers and distinct colours so overwritten heads are visible.
+            guerrero::Composition cluster;
+            for (int i = 0; i < 4; ++i)
+            {
+                auto tone = chordAcrossRegisters;
+                tone.id = i + 1;
+                tone.pitch = QuarterTonePitch {72 + i};
+                tone.chord.clear();
+                tone.materialId = 3 + i;
+                (i < 2 ? cluster.events : cluster.secondLayer).push_back (tone);
+            }
+            auto duplicate = cluster.events.front();
+            duplicate.id = 5;
+            duplicate.materialId = 8;
+            duplicate.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
+            cluster.secondLayer.push_back (duplicate);
+            registerView.setComposition (&cluster);
+            registerView.setShowSecondLayer (true);
+            registerView.setColourMode (compositionlab::ScoreColourMode::Material);
+            const auto registerColours = [&] (int width, int height)
+            {
+                registerView.setSize (width, height);
+                const auto shot = registerView.createComponentSnapshot (registerView.getLocalBounds());
+                std::set<int> visible;
+                for (int y = 52; y < height - 46; ++y)
+                    for (int x = width - (width == 640 ? 106 : 69); x < width - 14; ++x)
+                        for (int id = 3; id <= 6; ++id)
+                            if (shot.getPixelAt (x, y) == compositionlab::materialColour (id)
+                                && shot.getPixelAt (x + 5, y) == compositionlab::materialColour (id))
+                                visible.insert (id);
+                return visible;
+            };
+            const auto clusterVoices = registerView.verticalStaffVoicesAt ({0, 1});
+            ok = ok && clusterVoices.count (1) && clusterVoices.at (1).size() == 4
+                && clusterVoices.at (1).count ({72, false})
+                && clusterVoices.at (1).at ({72, false}) == compositionlab::materialColour (3);
+            const auto fullCluster = registerColours (640, 471);
+            auto compactCluster = registerColours (300, 234);
+            const auto firstPart = compactCluster;
+            for (int i = 0; i < 2; ++i)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                const juce::Point<float> pt {266, 123};
+                juce::MouseWheelDetails wheel {};
+                wheel.deltaY = -1;
+                registerView.mouseWheelMove ({juce::Desktop::getInstance().getMainMouseSource(),
+                    pt, {}, 0, 0, 0, 0, 0, &registerView, &registerView, now, pt, now, 0, false}, wheel);
+                const auto part = registerColours (300, 234);
+                compactCluster.insert (part.begin(), part.end());
+            }
+            if (fullCluster != std::set<int> {3, 4, 5, 6} || firstPart.size() >= 4 || compactCluster != fullCluster)
+            {
+                std::cout << "FAIL quarter-tone staff heads at full width or across compact rows "
+                          << fullCluster.size() << "/" << compactCluster.size() << '\n';
+                ok = false;
+            }
+
             hover ({120.0f, 60.0f});
             const auto beat = view.verticalStaffBeat();
             hover ({620.0f, 20.0f});
