@@ -12749,6 +12749,27 @@ private:
         patternOk = patternOk && selectCurves()
             && lab->applyDynamicsPatternForTest ("mf+accent, ., sfz+tenuto, ffff", 0)
             && document.undoCount() == patternUndo + 1;
+        const auto patternIdentity = document.identity();
+        patternOk = patternOk && lab->selectEventInScoreForTest (true, 2)
+            && lab->selectEventInScoreForTest (true, 0, true)
+            && lab->selectEventInScoreForTest (true, 1, true)
+            && lab->buildDynamicsPatternForTest()
+            && lab->dynamicsPatternForTest() == "mf+accent, ., sfz+tenuto"
+            && lab->selectEventInScoreForTest (false, 0, true)
+            && ! lab->buildDynamicsPatternForTest()
+            && lab->dynamicsPatternForTest() == "mf+accent, ., sfz+tenuto"
+            && document.identity() == patternIdentity && document.undoCount() == patternUndo + 1;
+        lab->undoDocument();
+        patternOk = patternOk && document.identity() == curveIdentity && selectCurves()
+            && lab->applyDynamicsPatternForTest (lab->dynamicsPatternForTest(), 0)
+            && document.composition().events[0].hasWrittenArticulation (Articulation::Accent)
+            && document.composition().events[2].hasWrittenArticulation (Articulation::Tenuto)
+            && document.composition().events[3].dynamics == 0.65
+            && lab->selectEventInScoreForTest (false, 2)
+            && lab->selectEventInScoreForTest (false, 6, true)
+            && lab->selectEventInScoreForTest (false, 8, true)
+            && lab->buildDynamicsPatternForTest (0)
+            && lab->dynamicsPatternForTest() == "sfz+tenuto";
         lab->undoDocument();
         if (! patternOk || document.identity() != curveIdentity)
         {
