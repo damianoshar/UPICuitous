@@ -1948,6 +1948,8 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
     s << "Start " << exact (event.startTime)
       << "  dur " << exact (event.duration)
       << "  dyn " << juce::String (event.dynamics, 2);
+    if (event.pitch && ! event.isGraceNote())
+        s << " [" << (event.dynamics > 0 ? std::max (1, (int) std::lround (127.0 * event.dynamics)) : 0) << "/127]";
     if (! event.hasDynamicMark())
         s << " (unmarked)";
     else if (event.writtenDynamic() != guerrero::WrittenDynamic::Automatic)
@@ -2026,7 +2028,7 @@ juce::String ScoreView::eventReadoutForTest() const
 {
     bool secondLayer = false;
     const auto* event = inspectedEvent (secondLayer);
-    return event == nullptr ? juce::String() : eventSummary (*event, secondLayer);
+    return event == nullptr ? juce::String() : eventSummary (*event, secondLayer) + "  " + eventText (*event);
 }
 
 void ScoreView::drawStaff (juce::Graphics& g) const

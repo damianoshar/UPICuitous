@@ -11767,6 +11767,65 @@ private:
         if (! scopeOk)
             std::cout << "FAIL material-scoped dynamics and articulation edits\n";
         ok = ok && scopeOk;
+
+        // A chord and a sustained note share a material across layers.
+        // Leave the selected other material and a silent note unchanged.
+        score.events[0].chord = {{84}};
+        score.events[0].dynamics = 100.0 / 127.0;
+        score.events[0].setWrittenDynamic (WrittenDynamic::Sfz);
+        score.events[2].materialId = 23;
+        score.events[2].dynamics = 0;
+        score.secondLayer[0].dynamics = 20.0 / 127.0;
+        score.secondLayer[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+        document.setComposition (score);
+        lab->refreshFromDocument();
+        const auto shapeIdentity = document.identity();
+        const auto shapeUndo = document.undoCount();
+        const auto selectShape = [&]
+        {
+            return lab->selectEventInScoreForTest (false, 0)
+                && lab->selectEventInScoreForTest (false, 1, true)
+                && lab->selectEventInScoreForTest (false, 2, true)
+                && lab->selectEventInScoreForTest (true, 0, true);
+        };
+        bool shapeOk = selectShape() && ! lab->shapeDynamicsForTest (false, "0", "50", 23)
+            && ! lab->shapeDynamicsForTest (false, "64", "401", 23)
+            && ! lab->shapeDynamicsForTest (true, "1", "128", 23)
+            && document.identity() == shapeIdentity && document.undoCount() == shapeUndo
+            && lab->shapeDynamicsForTest (false, "70", "50", 23)
+            && document.composition().events[0].dynamics == 90.0 / 127.0
+            && document.composition().events[0].writtenDynamic() == WrittenDynamic::Sfz
+            && document.composition().events[1].dynamics == 0.26
+            && document.composition().events[2].dynamics == 0
+            && document.composition().secondLayer[0].dynamics == 50.0 / 127.0
+            && ! document.composition().secondLayer[0].hasDynamicMark()
+            && document.undoCount() == shapeUndo + 1;
+        lab->undoDocument();
+        shapeOk = shapeOk && document.identity() == shapeIdentity && selectShape()
+            && lab->shapeDynamicsForTest (false, "120", "200", 23)
+            && document.composition().events[0].dynamics == 1.0
+            && document.composition().secondLayer[0].dynamics == 113.0 / 127.0;
+        lab->undoDocument();
+        shapeOk = shapeOk && document.identity() == shapeIdentity && selectShape()
+            && lab->shapeDynamicsForTest (true, "12", "102", 23)
+            && document.composition().events[0].dynamics == 102.0 / 127.0
+            && document.composition().secondLayer[0].dynamics == 12.0 / 127.0
+            && lab->selectEventInScoreForTest (false, 0)
+            && lab->scoreViewForTest().eventReadoutForTest().contains ("102/127");
+        const auto midiShape = guerrero::exportCompositionMidi (document.composition());
+        const auto midiCopy = guerrero::importMidi (midiShape.bytes.data(), midiShape.bytes.size());
+        shapeOk = shapeOk && midiShape.success && midiCopy.success
+            && std::any_of (midiCopy.composition.events.begin(), midiCopy.composition.events.end(),
+                            [] (const auto& event) { return event.dynamics == 102.0 / 127.0; });
+        const auto shaped = guerrero::saveComposition (document.composition());
+        const auto reloaded = guerrero::loadComposition (shaped.text);
+        shapeOk = shapeOk && shaped.success && reloaded.success
+            && reloaded.composition.events.front().dynamics == 102.0 / 127.0;
+        lab->undoDocument();
+        shapeOk = shapeOk && document.identity() == shapeIdentity;
+        if (! shapeOk)
+            std::cout << "FAIL material dynamics balance, contour, readout or undo\n";
+        ok = ok && shapeOk;
         std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
         return ok;

@@ -344,6 +344,9 @@ public:
     bool sealForTest (bool on) { return editHarmonicGuides (on); }
     bool fitHarmonyForTest (const juce::String& shapes) { return editHarmonicGuides (std::nullopt, shapes); }
     bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
+    bool shapeDynamicsForTest (bool contour, const juce::String& a, const juce::String& b,
+                               std::optional<guerrero::MaterialId> material = std::nullopt)
+    { return shapeDynamics (contour, a, b, material); }
     bool editSelectedDynamicsForTest (std::optional<double> level,
                                       guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
                                       std::optional<guerrero::MaterialId> material = std::nullopt)
@@ -400,6 +403,9 @@ private:
     void showHarmonicFit();
     bool editHarmonicGuides (std::optional<bool> seal, const juce::String& shapes = {});
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
+    void showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material);
+    bool shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
+                        std::optional<guerrero::MaterialId> material);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt);
     bool editSelectedDynamics (std::optional<double> level,
                                guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,

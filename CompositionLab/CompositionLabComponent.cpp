@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstring>
 #include <iterator>
 #include <limits>
@@ -5704,7 +5705,9 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
     constexpr std::array<double, 9> levels {0.05, 0.15, 0.25, 0.36, 0.50, 0.65, 0.77, 0.87, 0.96};
     constexpr int writtenOffset = (int) levels.size();
     constexpr int removeRepeats = writtenOffset + (int) guerrero::kWrittenDynamicNames.size();
-    constexpr int firstArticulation = removeRepeats + 1;
+    constexpr int balance = removeRepeats + 1;
+    constexpr int contour = balance + 1;
+    constexpr int firstArticulation = contour + 1;
     constexpr int firstTechnique = firstArticulation + (int) std::size (guerrero::kWrittenArticulations);
     constexpr int firstMaterial = firstTechnique + (int) std::size (guerrero::kWrittenTechniques);
     juce::PopupMenu menu;
@@ -5765,10 +5768,12 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
     }
     menu.addSubMenu ("Techniques", techniques);
     menu.addSeparator();
+    menu.addItem (balance, "Balance dynamics...", hasPitchedSelection);
+    menu.addItem (contour, "Follow pitch contour...", hasPitchedSelection);
     menu.addItem (removeRepeats, "Hide repeated dynamics");
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editDynamicsButton),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats,
+         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats, balance, contour,
          writtenOffset, firstArticulation, firstTechnique, firstMaterial, material, materials = std::move (materials)] (int item)
         {
             if (item == 0 || safe == nullptr || safe->document != owner || owner->revision() != revision
@@ -5780,6 +5785,8 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
                 safe->setSelectedTechnique (static_cast<std::uint8_t> (item - firstTechnique), material);
             else if (item >= firstArticulation)
                 safe->toggleSelectedArticulation (guerrero::kWrittenArticulations[item - firstArticulation].mark, material);
+            else if (item == balance || item == contour)
+                safe->showDynamicsShape (item == contour, material);
             else if (item == removeRepeats)
                 safe->editSelectedDynamics (std::nullopt, guerrero::WrittenDynamic::Automatic, material);
             else if (item <= writtenOffset)
@@ -5791,6 +5798,117 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
                                                                                   : std::nullopt, mark, material);
             }
         });
+}
+
+void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material)
+{
+    const auto selected = selectedPitchedEvents (material);
+    double sum = 0.0;
+    int count = 0;
+    for (auto* note : selected)
+        if (! note->isGraceNote() && note->dynamics > 0.0)
+        {
+            sum += note->dynamics;
+            ++count;
+        }
+    if (! count)
+    {
+        status.setText ("Select sounding notes first.", juce::dontSendNotification);
+        return;
+    }
+    juce::String shapeTitle = contour ? "Follow pitch contour" : "Balance dynamics";
+    if (material)
+        shapeTitle << " (material " << juce::String (*material) << ")";
+    auto* window = new juce::AlertWindow (shapeTitle,
+        contour ? "Set levels from 1 to 127 for the lowest and highest pitches. Chords follow their top note."
+                : "Centre levels around a target from 1 to 127. Use 100% to keep the current spread or 0% for a flat level. Spread narrows if needed to fit.",
+        juce::MessageBoxIconType::NoIcon, this);
+    const auto mean = std::clamp (juce::roundToInt (127.0 * sum / count), 1, 127);
+    window->addTextEditor ("a", juce::String (contour ? 32 : mean), contour ? "Low pitch level" : "Target level");
+    window->addTextEditor ("b", contour ? "96" : "100", contour ? "High pitch level" : "Spread (%) 0-400");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
+         revision = document->revision(), selection = scoreView.selectedEvents(), contour, material] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner
+                && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
+                safe->shapeDynamics (contour, dialog->getTextEditorContents ("a"),
+                                     dialog->getTextEditorContents ("b"), material);
+        }), true);
+}
+
+bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
+                                              std::optional<guerrero::MaterialId> material)
+{
+    std::uint32_t first = 0, second = 0;
+    if (! readUnsignedNumber (a, first) || first == 0 || first > 127
+        || ! readUnsignedNumber (b, second) || (contour ? second == 0 || second > 127 : second > 400))
+    {
+        status.setText (contour ? "Use whole levels from 1 to 127."
+                                : "Use a level from 1 to 127 and a spread from 0 to 400 percent.",
+                        juce::dontSendNotification);
+        return false;
+    }
+    auto notes = selectedPitchedEvents (material);
+    notes.erase (std::remove_if (notes.begin(), notes.end(), [] (auto* note)
+        { return note->isGraceNote() || note->dynamics <= 0.0; }), notes.end());
+    if (notes.empty())
+        return false;
+    const auto input = [contour] (const auto& note) -> double
+    {
+        if (contour)
+            return note.chord.empty() ? note.pitch->value : note.chord.back().value;
+        return note.dynamics * 127.0;
+    };
+    double low = input (*notes.front()), high = low, sum = 0.0;
+    for (auto* note : notes)
+    {
+        const auto value = input (*note);
+        sum += value;
+        low = std::min (low, value);
+        high = std::max (high, value);
+    }
+    const double mean = sum / (double) notes.size();
+    double spread = second / 100.0;
+    if (! contour && high > low)
+    {
+        // Reduce both sides by the same factor to keep the requested centre.
+        if (mean > low)
+            spread = std::min (spread, (first - 1.0) / (mean - low));
+        if (high > mean)
+            spread = std::min (spread, (127.0 - first) / (high - mean));
+    }
+    int changed = 0;
+    for (auto* note : notes)
+    {
+        const auto value = input (*note);
+        const auto fraction = high == low ? 0.5 : (value - low) / (high - low);
+        const auto level = contour ? first + ((double) second - first) * fraction
+                                   : first + (value - mean) * spread;
+        const double output = std::clamp (std::lround (level), 1L, 127L) / 127.0;
+        if (output == note->dynamics)
+            continue;
+        note->dynamics = output;
+        if (note->writtenDynamic() == guerrero::WrittenDynamic::Ffff && output < 1.0)
+            note->setWrittenDynamic (guerrero::WrittenDynamic::Automatic);
+        ++changed;
+    }
+    if (! changed)
+    {
+        status.setText ("No selected levels needed changing.", juce::dontSendNotification);
+        return true;
+    }
+    if (! recordDocumentChange (contour ? "Follow pitch contour" : "Balance dynamics"))
+        return false;
+    refreshAfterEdit();
+    juce::String message = "Changed " + juce::String (changed) + " levels.";
+    if (! contour && spread < second / 100.0)
+        message << " Spread reduced to " << juce::String (spread * 100.0, 1) << "% to fit.";
+    status.setText (message, juce::dontSendNotification);
+    return true;
 }
 
 bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level, guerrero::WrittenDynamic written,
