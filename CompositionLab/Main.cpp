@@ -12790,6 +12790,43 @@ private:
             && shapedScore.events[1].dynamics == 95.0 / 127.0 && shapedScore.secondLayer[1].dynamics == 45.0 / 127.0;
         lab->undoDocument();
 
+        curves.events[0].duration = {1, 4};
+        curves.events[1].duration = {1, 8};
+        curves.events[6].duration = {2, 3};
+        document.setComposition (curves);
+        lab->refreshFromDocument();
+        const auto rangeIdentity = document.identity();
+        const auto rangeUndo = document.undoCount();
+        const auto priorPattern = lab->dynamicsPatternForTest();
+        bool rangeOk = selectCurves()
+            && ! lab->applyDynamicsPatternForTest ("ff", 0, "1/0", "1")
+            && ! lab->applyDynamicsPatternForTest ("ff", 0, "1", "1/2")
+            && ! lab->applyDynamicsPatternForTest ("ff", 0, "-1", "")
+            && ! lab->applyDynamicsPatternForTest ("ff", 0, "0", "0", "2.5")
+            && ! lab->applyDynamicsPatternForTest ("ff", 0, "1", "0", "1")
+            && lab->dynamicsPatternForTest() == priorPattern
+            && document.identity() == rangeIdentity && document.undoCount() == rangeUndo
+            && lab->applyDynamicsPatternForTest ("pp, f+accent", 0, "1/4", "2/4", "2");
+        const auto& ranged = document.composition();
+        rangeOk = rangeOk && ranged.events[0].dynamics == 0.25
+            && ranged.events[1].writtenDynamic() == WrittenDynamic::Sfz
+            && ranged.events[2].dynamics == 0.5 && ranged.events[6].dynamics == 0.5
+            && ranged.events[3].dynamics == 0.77 && ranged.events[3].hasWrittenArticulation (Articulation::Accent)
+            && ranged.events[4].dynamics == 0.5 && ranged.events[5].dynamics == 0.25
+            && ranged.events[7].dynamics == 0.25 && ranged.events[8].dynamics == 0.5
+            && ranged.secondLayer[0].dynamics == 0.25 && ! ranged.secondLayer[1].hasDynamicMark()
+            && ranged.secondLayer[2].dynamics == 0.77 && document.undoCount() == rangeUndo + 1;
+        lab->undoDocument();
+        rangeOk = rangeOk && document.identity() == rangeIdentity && selectCurves()
+            && lab->applyDynamicsPatternForTest ("pp", 0, "", "1/2", "0")
+            && ranged.events[2].dynamics == 0.25 && ranged.events[6].dynamics == 0.5;
+        lab->undoDocument();
+        if (! rangeOk || document.identity() != rangeIdentity)
+        {
+            std::cout << "FAIL duration range, attack interval, material filter or pattern undo\n";
+            ok = false;
+        }
+
         curves.events = {note (1, 0, 60, 0.5), note (2, 0, 63, 0.5), note (3, 1, 72, 0.5)};
         curves.events[1].startTime = {1, 5};
         for (auto& point : curves.events)

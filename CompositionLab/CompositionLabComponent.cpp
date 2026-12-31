@@ -5965,9 +5965,13 @@ void CompositionLabComponent::showDynamicsPattern (std::optional<guerrero::Mater
         "Separate attacks with commas. Use + to combine signs and . to skip an attack. "
         "The pattern repeats in each voice and layer.\n"
         "Try mf+accent, ., p, sfz.\n"
-        "Use accent, staccato, staccatissimo, marcato, tenuto, trill, tremolo or fermata.",
+        "Use accent, staccato, staccatissimo, marcato, tenuto, trill, tremolo or fermata.\n"
+        "Use beats such as 1/4 or 2. Zero removes a limit. Every 2 marks the first, third and fifth matching attacks.",
         juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("pattern", lastDynamicsPattern, "Dynamics and articulations");
+    window->addTextEditor ("shortest", "0", "Minimum duration (beats)");
+    window->addTextEditor ("longest", "0", "Maximum duration (beats)");
+    window->addTextEditor ("every", "0", "Every N attacks (0 for all)");
     window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
@@ -5977,12 +5981,16 @@ void CompositionLabComponent::showDynamicsPattern (std::optional<guerrero::Mater
         {
             if (result == 1 && safe && dialog && safe->document == owner
                 && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
-                safe->applyDynamicsPattern (dialog->getTextEditorContents ("pattern"), material);
+                safe->applyDynamicsPattern (dialog->getTextEditorContents ("pattern"), material,
+                                            dialog->getTextEditorContents ("shortest"),
+                                            dialog->getTextEditorContents ("longest"),
+                                            dialog->getTextEditorContents ("every"));
         }), true);
 }
 
 std::vector<CompositionLabComponent::PatternLine> CompositionLabComponent::selectedPatternLines (
-    std::optional<guerrero::MaterialId> material)
+    std::optional<guerrero::MaterialId> material, guerrero::RationalBeatTime shortest,
+    guerrero::RationalBeatTime longest)
 {
     using Event = guerrero::MusicalEvent;
     std::set<Event*> pending;
@@ -6007,7 +6015,8 @@ std::vector<CompositionLabComponent::PatternLine> CompositionLabComponent::selec
         for (const auto& point : visible)
             if (const auto it = selected.find (point.id); it != selected.end())
             {
-                attacks[point.voiceId][point.startTime].push_back (it->second);
+                if (shortest <= point.duration && (longest.numerator == 0 || point.duration <= longest))
+                    attacks[point.voiceId][point.startTime].push_back (it->second);
                 pending.erase (it->second);
                 selected.erase (it);
             }
@@ -6025,6 +6034,8 @@ std::vector<CompositionLabComponent::PatternLine> CompositionLabComponent::selec
         status.setText ("Could not resolve the displayed attack times.", juce::dontSendNotification);
         return {};
     }
+    if (lines.empty())
+        status.setText ("No selected notes match the duration range.", juce::dontSendNotification);
     return lines;
 }
 
@@ -6068,7 +6079,9 @@ bool CompositionLabComponent::buildDynamicsPattern (std::optional<guerrero::Mate
     return true;
 }
 
-bool CompositionLabComponent::applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material)
+bool CompositionLabComponent::applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material,
+                                                   const juce::String& shortest, const juce::String& longest,
+                                                   const juce::String& every)
 {
     const auto fail = [this] (const juce::String& message)
     {
@@ -6083,14 +6096,30 @@ bool CompositionLabComponent::applyDynamicsPattern (const juce::String& text, st
         if (! steps.emplace_back().parse (token.trim()))
             return fail ("Invalid pattern step " + juce::String ((int) steps.size()) + ". Use one dynamic, articulations or .");
 
-    const auto lines = selectedPatternLines (material);
+    const auto durationLimit = [] (const juce::String& input)
+    {
+        const auto value = input.trim();
+        return value.isEmpty() ? guerrero::RationalBeatTime {} : guerrero::rational::parse (value.toStdString());
+    };
+    const auto minimum = durationLimit (shortest);
+    const auto maximum = durationLimit (longest);
+    if (! minimum.isValid() || ! maximum.isValid() || minimum.numerator < 0 || maximum.numerator < 0
+        || (maximum.numerator != 0 && maximum < minimum))
+        return fail ("Use nonnegative beat limits in ascending order, such as 1/4 and 1.");
+    std::uint32_t interval = 0;
+    if (every.trim().isNotEmpty() && ! readUnsignedNumber (every, interval))
+        return fail ("Enter a whole number of attacks or zero for all attacks.");
+    const size_t stride = std::max (std::uint32_t {1}, interval);
+    const auto lines = selectedPatternLines (material, minimum, maximum);
     if (lines.empty())
         return false;
     int changed = 0;
     for (const auto& line : lines)
         for (size_t i = 0; i < line.size(); ++i)
         {
-            const auto& step = steps[i % steps.size()];
+            if (i % stride != 0)
+                continue;
+            const auto& step = steps[(i / stride) % steps.size()];
             for (auto* note : line[i])
             {
                 const auto before = note->writtenArticulations;

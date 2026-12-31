@@ -356,8 +356,10 @@ public:
     bool buildDynamicsPatternForTest (std::optional<guerrero::MaterialId> material = {})
     { return buildDynamicsPattern (material); }
     juce::String dynamicsPatternForTest() const { return lastDynamicsPattern; }
-    bool applyDynamicsPatternForTest (const juce::String& text, std::optional<guerrero::MaterialId> material = {})
-    { return applyDynamicsPattern (text, material); }
+    bool applyDynamicsPatternForTest (const juce::String& text, std::optional<guerrero::MaterialId> material = {},
+                                      const juce::String& shortest = {}, const juce::String& longest = {},
+                                      const juce::String& every = "0")
+    { return applyDynamicsPattern (text, material, shortest, longest, every); }
     bool shapeDynamicsForTest (bool contour, const juce::String& a, const juce::String& b,
                                std::optional<guerrero::MaterialId> material = std::nullopt, bool smooth = false)
     { return shapeDynamics (contour, a, b, material, smooth); }
@@ -421,10 +423,13 @@ private:
                              bool sounding = true, const juce::String& seed = {}, const juce::String& ranges = {});
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
     using PatternLine = std::vector<std::vector<guerrero::MusicalEvent*>>;
-    std::vector<PatternLine> selectedPatternLines (std::optional<guerrero::MaterialId> material);
+    std::vector<PatternLine> selectedPatternLines (std::optional<guerrero::MaterialId> material,
+                                                   guerrero::RationalBeatTime shortest = {},
+                                                   guerrero::RationalBeatTime longest = {});
     bool buildDynamicsPattern (std::optional<guerrero::MaterialId> material);
     void showDynamicsPattern (std::optional<guerrero::MaterialId> material);
-    bool applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material);
+    bool applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material,
+                               const juce::String& shortest, const juce::String& longest, const juce::String& every);
     juce::String lastDynamicsPattern {"mf+accent, ., p"};
     void showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material);
     bool shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
