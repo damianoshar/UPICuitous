@@ -5133,6 +5133,7 @@ public:
                         destinations->setText ("205,9");
                         routing->getTextEditor ("polyphony")->setText ("2,1");
                         routing->getComboBoxComponent ("pitch")->setSelectedId (2, juce::dontSendNotification);
+                        routing->getComboBoxComponent ("edges")->setSelectedId (4, juce::dontSendNotification);
                         routing->getButton ("Apply")->onClick();
                         routingOk = routingOk && ! routing->isCurrentlyModal();
                     }
@@ -5157,6 +5158,7 @@ public:
                     const auto& transferParams = transferredMatrix.generatorPassages.front().recipe.params;
                     workReadingOk = transferParams.at ("matrixSkipEmptyColumns").boolean
                         && transferParams.at ("matrixPitchSource").text == "palette"
+                        && transferParams.at ("matrixEdges").text == "both"
                         && transferParams.at ("matrixDestinationVoices").text == "205,9"
                         && transferParams.at ("matrixVoicePolyphony").text == "2,1"
                         && transferParams.at ("fractalContractY").number == 0.25

@@ -607,6 +607,7 @@ struct FractalMatrixRouting
     int scanVoices = 4;
     juce::String destinationVoices;
     juce::String voicePolyphony;
+    int edges = 1;
 };
 
 class FractalMatrixView final : public juce::Component
@@ -644,6 +645,7 @@ public:
         FractalMatrixRouting routing;
     };
     static constexpr std::array<const char*, 4> scoreReadingModes {"points", "top-down", "bottom-up", "rows"};
+    static constexpr std::array<const char*, 4> edgeModes {"all", "upper", "lower", "both"};
     static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
 
     FractalMatrixView (Reading initial, FractalViewport viewport, ScoreReading initialScoreReading,
@@ -1502,6 +1504,8 @@ private:
         const auto& routing = scoreReading.routing;
         editor->addComboBox ("pitch", {"Image height", "Palette ID"}, "Pitch source");
         editor->getComboBoxComponent ("pitch")->setSelectedId (routing.pitchByPalette ? 2 : 1);
+        editor->addComboBox ("edges", {"All cells", "Upper edge", "Lower edge", "Upper and lower edges"}, "Column edges");
+        editor->getComboBoxComponent ("edges")->setSelectedId (routing.edges);
         const auto reading = scoreReading.mode;
         if (reading > 1)
         {
@@ -1519,6 +1523,7 @@ private:
             if (safe == nullptr || dialog == nullptr || safe->scoreReading.mode != reading)
                 return;
             auto next = safe->scoreReading;
+            next.routing.edges = dialog->getComboBoxComponent ("edges")->getSelectedId();
             next.routing.pitchByPalette = dialog->getComboBoxComponent ("pitch")->getSelectedId() == 2;
             if (reading > 1)
             {
@@ -7361,7 +7366,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
              parameters.at ("fractalModelColourByOrigin").boolean}, (int) parameters.at ("inversePoints").integer,
             {parameters.at ("matrixPitchSource").text == "palette", (int) parameters.at ("matrixScanVoices").integer,
              juce::String (parameters.at ("matrixDestinationVoices").text),
-             juce::String (parameters.at ("matrixVoicePolyphony").text)}};
+             juce::String (parameters.at ("matrixVoicePolyphony").text),
+             choiceId ("matrixEdges", FractalMatrixView::edgeModes)}};
     };
     const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
@@ -7438,6 +7444,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             const auto& choices = FractalMatrixView::scoreReadingModes;
             const auto& filaments = FractalMatrixView::filamentModes;
             if (scoreReading->mode < 1 || scoreReading->mode > (int) choices.size()
+                || scoreReading->routing.edges < 1 || scoreReading->routing.edges > (int) FractalMatrixView::edgeModes.size()
                 || scoreReading->filamentMode < 1 || scoreReading->filamentMode > (int) filaments.size())
                 return Reading {};
             const auto applyReading = [safe, &choices, &filaments, &next] (const auto& settings)
@@ -7450,6 +7457,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->setParameterNumber ("fractalMicrointervalDepth", settings.microintervalDepth, false);
                 safe->setParameterChoice ("filamentMode", filaments[(size_t) settings.filamentMode - 1], false);
                 safe->setParameterNumber ("filamentColours", settings.filamentColours, false);
+                safe->setParameterChoice ("matrixEdges", FractalMatrixView::edgeModes[(size_t) settings.routing.edges - 1], false);
                 safe->setParameterChoice ("matrixPitchSource", settings.routing.pitchByPalette ? "palette" : "height", false);
                 safe->setParameterNumber ("matrixScanVoices", settings.routing.scanVoices, false);
                 safe->setParameterList ("matrixDestinationVoices", splitListItems (settings.routing.destinationVoices, ','), false);
