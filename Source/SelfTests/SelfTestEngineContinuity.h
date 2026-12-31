@@ -2106,5 +2106,174 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    + "the same piece, and no row before this one had asked what the export does with it");
     }
 
+    // U36: op 106 of the transform strip runs Arc::retrograde (MainComponent.cpp:2000), which mirrors every point about
+    // the arc's own centre and then reverses the vector (Arc.h:283-290). The comment above it says "It is its own
+    // inverse." In binary64 that holds only when each p.t - centre is exact as well, so a drawn arc either comes back to
+    // its stored bits or sits a representable neighbour away for good. The mirror maps the far end onto the near slot,
+    // so what always inverts is the values and not the clock - and at a staircase corner, where two points share a time
+    // and the codec says their order is the direction of the jump (ArcCodec.h:186-188), the arc changes what it sounds
+    // at that instant while moving nothing at all.
+    {
+        auto mkArcU6 = [] (std::initializer_list<std::pair<double, double>> tf)
+        {
+            upic::Arc a;
+            for (const auto& q : tf)
+            {
+                upic::ArcPoint p;
+                p.t = q.first; p.freq = q.second; p.i = 1.0f;
+                a.points.push_back (p);
+            }
+            return a;
+        };
+        auto bitsU6 = [] (double v) { juce::uint64 b = 0; std::memcpy (&b, &v, sizeof (b)); return b; };
+        auto driftU6 = [] (const upic::Arc& x, const upic::Arc& y)   // widest per-slot time move, in seconds
+        {
+            double d = 0.0;
+            for (size_t k = 0; k < x.points.size() && k < y.points.size(); ++k)
+                d = jmax (d, std::abs (x.points[k].t - y.points[k].t));
+            return d;
+        };
+        auto ulpsU6 = [&bitsU6] (const upic::Arc& x, const upic::Arc& y)   // ... and in representable neighbours
+        {
+            int d = 0;
+            for (size_t k = 0; k < x.points.size() && k < y.points.size(); ++k)
+            {
+                const juce::uint64 a = bitsU6 (x.points[k].t), b = bitsU6 (y.points[k].t);
+                d = jmax (d, (int) (a > b ? a - b : b - a));
+            }
+            return d;
+        };
+        auto timesHoldU6 = [&bitsU6] (const upic::Arc& x, const upic::Arc& y)
+        {
+            if (x.points.size() != y.points.size()) return false;
+            for (size_t k = 0; k < x.points.size(); ++k)
+                if (bitsU6 (x.points[k].t) != bitsU6 (y.points[k].t)) return false;
+            return true;
+        };
+        auto samePtsU6 = [] (const upic::Arc& x, const upic::Arc& y)
+        {
+            if (x.points.size() != y.points.size()) return false;
+            for (size_t k = 0; k < x.points.size(); ++k)
+                if (! (x.points[k] == y.points[k])) return false;
+            return true;
+        };
+        auto inPageU6 = [] (const upic::Arc& a)
+        {
+            for (const auto& p : a.points)
+                if (! (p.t >= 0.0 && p.t <= 3600.0)) return false;
+            return true;
+        };
+
+        // One pass, two fixtures whose centres are both exactly representable. Only the dyadic one comes home.
+        upic::Arc eU6 = mkArcU6 ({ { 0.5, 300.0 }, { 2.0, 600.0 } });
+        const double ceU6 = (eU6.points.front().t + eU6.points.back().t) * 0.5;
+        upic::Arc eR = eU6; eR.retrograde();
+        upic::Arc hU6 = mkArcU6 ({ { 1.0 / 3.0, 333.0 }, { 2.0 / 3.0, 555.0 } });
+        const double chU6 = (hU6.points.front().t + hU6.points.back().t) * 0.5;
+        upic::Arc hR = hU6; hR.retrograde();
+        check (driftU6 (eU6, eR) == 0.0 && ulpsU6 (eU6, eR) == 0 && eR.points[0].freq == 600.0
+                   && eR.points[1].freq == 300.0 && chU6 == 0.5 && driftU6 (hU6, hR) > 0.0
+                   && driftU6 (hU6, hR) < 1.0e-15 && ulpsU6 (hU6, hR) == 1 && hR.points[0].freq == 555.0
+                   && hR.points[1].freq == 333.0,
+               "U36 the retrograde mirrors an arc about its own centre and the mirror holds only when the offsets from it are exact",
+               "the dyadic arc (0.5, 2.0) mirrors about " + juce::String (ceU6, 3) + " and keeps both times bit for bit "
+                   "- drift " + juce::String (driftU6 (eU6, eR), 17) + ", " + juce::String (ulpsU6 (eU6, eR))
+                   + " neighbours moved - while the same two-point shape drawn at thirds mirrors about "
+                   + juce::String (chU6, 17) + ", an exactly representable centre, and leaves "
+                   + juce::String (hR.points[1].t, 16) + " where " + juce::String (hU6.points[1].t, 16)
+                   + " was stored: " + juce::String (driftU6 (hU6, hR), 17) + " s and "
+                   + juce::String (ulpsU6 (hU6, hR)) + " neighbour. A representable centre is not enough, because the "
+                     "arithmetic is centre - (p.t - centre) and 1/3 - 0.5 is not exact either. Both arcs put the far "
+                     "pitch in the near slot, so a two-point retrograde is never the identity while the two pitches "
+                     "differ, whatever the times do.");
+
+        // Two passes: the tenth arc never returns and never wanders; the arc near the page's end alternates.
+        upic::Arc oU6 = mkArcU6 ({ { 0.1, 300.0 }, { 0.3, 600.0 } });
+        upic::Arc o1 = oU6; o1.retrograde();
+        upic::Arc o2 = o1;  o2.retrograde();
+        upic::Arc o3 = o2;  o3.retrograde();
+        upic::Arc o4 = o3;  o4.retrograde();
+        upic::Arc zU6 = mkArcU6 ({ { 1800.0, 300.0 }, { 1800.0001, 600.0 } });
+        upic::Arc z1 = zU6; z1.retrograde();
+        upic::Arc z2 = z1;  z2.retrograde();
+        const double odU6 = driftU6 (oU6, o1);
+        check (odU6 > 0.0 && bitsU6 (odU6) == bitsU6 (driftU6 (oU6, o2))
+                   && bitsU6 (odU6) == bitsU6 (driftU6 (oU6, o3)) && bitsU6 (odU6) == bitsU6 (driftU6 (oU6, o4))
+                   && ulpsU6 (oU6, o1) == 2 && bitsU6 (o2.points[0].t) != bitsU6 (oU6.points[0].t)
+                   && o2.points[0].freq == 300.0 && o2.points[1].freq == 600.0 && ulpsU6 (zU6, z1) == 1
+                   && driftU6 (zU6, z1) > 0.0 && driftU6 (zU6, z2) == 0.0 && timesHoldU6 (zU6, z2)
+                   && inPageU6 (o1) && inPageU6 (o4) && inPageU6 (z1),
+               "U36 two retrogrades return some arcs to their stored bits and leave others a neighbour away for good",
+               "the arc (0.1, 0.3) is " + juce::String (odU6, 17) + " s off its stored times after one retrograde - "
+                   + juce::String (ulpsU6 (oU6, o1)) + " neighbours at 0.1 and one at 0.3 - and the same figure after "
+                   "two, three and four, so it neither returns nor wanders. Its pitches are home by the second pass ("
+                   + juce::String (o2.points[0].freq, 1) + " then " + juce::String (o2.points[1].freq, 1)
+                   + ") while its times are not: " + juce::String (o2.points[0].t, 17) + " and "
+                   + juce::String (o2.points[1].t, 17) + ", a span of "
+                   + juce::String (o2.points[1].t - o2.points[0].t, 17) + " against "
+                   + juce::String (oU6.points[1].t - oU6.points[0].t, 17) + " stored. The arc at the page's far end "
+                   "moves " + juce::String (driftU6 (zU6, z1), 17) + " s - " + juce::String (ulpsU6 (zU6, z1))
+                   + " neighbour - at every odd application and " + juce::String (driftU6 (zU6, z2), 17)
+                   + " at every even one, so reversing it twice is a state the app alternates between rather than a way "
+                     "back. No time in either arc reaches 0 or 3600, so the clamp at Arc.h:289 causes none of this.");
+
+        // The clock over the value: a grid arc keeps its times and its centre pitch and trades only its ends.
+        upic::Arc sU6 = mkArcU6 ({ { 0.0, 200.0 }, { 0.2, 400.0 }, { 0.4, 800.0 } });
+        upic::Arc sR = sU6; sR.retrograde();
+        const double midB = sU6.freqAt (0.2), midA = sR.freqAt (0.2);
+        upic::Arc nU6;
+        nU6.retrograde();
+        upic::Arc pU6 = mkArcU6 ({ { 3.0, 500.0 } });
+        const double ptU6 = pU6.points[0].t, pfU6 = pU6.points[0].freq;
+        pU6.retrograde();
+        check (timesHoldU6 (sU6, sR) && ulpsU6 (sU6, sR) == 0 && bitsU6 (midB) == bitsU6 (midA)
+                   && sR.points[0].freq == 800.0 && sR.points[1].freq == 400.0 && sR.points[2].freq == 200.0
+                   && sU6.freqAt (0.0) == 200.0 && sU6.freqAt (0.4) == 800.0 && sR.freqAt (0.0) == 800.0
+                   && sR.freqAt (0.4) == 200.0 && sR.points[1].t == sU6.points[1].t && nU6.points.size() == 0
+                   && pU6.points.size() == 1 && pU6.points[0].t == ptU6 && pU6.points[0].freq == pfU6,
+               "U36 the reversal moves no clock and inverts the contour, and the arc's own centre time is fixed by it",
+               "three points on the app's own 0.1 s grid keep all three times bit for bit ("
+                   + juce::String (sR.points[0].t, 17) + ", " + juce::String (sR.points[1].t, 17) + ", "
+                   + juce::String (sR.points[2].t, 17) + " - " + juce::String (ulpsU6 (sU6, sR))
+                   + " neighbours moved) and reverse their three pitches, so the line's shape flips inside a span that "
+                     "does not move. freqAt at the centre time is " + juce::String (midB, 14) + " before and "
+                   + juce::String (midA, 14) + " after, the same bits and not a close pair, because the mirror fixes "
+                   "that time and the two ends trade places: " + juce::String (sU6.freqAt (0.0), 1) + " and "
+                   + juce::String (sU6.freqAt (0.4), 1) + " at the ends become " + juce::String (sR.freqAt (0.0), 1)
+                   + " and " + juce::String (sR.freqAt (0.4), 1) + ". An arc of no points and an arc of one come back "
+                     "untouched, sizes " + juce::String ((int) nU6.points.size()) + " and "
+                   + juce::String ((int) pU6.points.size()) + ", so the guard at Arc.h:284 is the only thing that keeps "
+                     "those shapes still. transformPage counts a visited arc as a changed one (MainComponent.cpp:2004) "
+                     "without looking at what its switch did, so op 106 over a page of one-point arcs opens the "
+                     "revision \"Transform the page\" (:1985) and marks the model dirty for nothing; that clause is "
+                     "read at the line and not measured, because a MainComponent row prints in the flagged build only.");
+
+        // The corner: no time moves, the order does, and the pitch heard at that instant goes with it.
+        upic::Arc dU6 = mkArcU6 ({ { 1.0, 440.0 }, { 1.0, 880.0 } });
+        upic::Arc dR = dU6; dR.retrograde();
+        const double tdB = dU6.freqAt (1.0), tdA = dR.freqAt (1.0);
+        upic::Arc cU6 = mkArcU6 ({ { 0.0, 220.0 }, { 1.0, 440.0 }, { 1.0, 880.0 }, { 2.0, 220.0 } });
+        upic::Arc cR = cU6; cR.retrograde();
+        const double cnB = cU6.freqAt (1.0), cnA = cR.freqAt (1.0);
+        upic::Arc cBack = upic::arcFromVar (upic::arcToVar (cR));
+        check (timesHoldU6 (dU6, dR) && ulpsU6 (dU6, dR) == 0 && dR.points[0].freq == 880.0 && tdB == 440.0
+                   && tdA == 880.0 && timesHoldU6 (cU6, cR) && ulpsU6 (cU6, cR) == 0
+                   && bitsU6 (cnB) != bitsU6 (cnA) && std::abs (cnA - 880.0) < 880.0e-9 && samePtsU6 (cBack, cR),
+               "U36 a staircase corner keeps every time bit for bit and still sounds a different pitch there",
+               "the tied pair keeps both times (" + juce::String (dR.points[0].t, 17) + " and "
+                   + juce::String (dR.points[1].t, 17) + ", " + juce::String (ulpsU6 (dU6, dR))
+                   + " neighbours moved) and only the order of the two points changes, so freqAt (1.0) reads "
+                   + juce::String (tdB, 1) + " before and " + juce::String (tdA, 1) + " after - the stored endpoint "
+                     "itself, because Arc.h:407 answers from the front once the reversed list opens at the other pitch "
+                     "and UpicMath.h:70-76 resolves a tie to the earlier of the equal points. Which of two points "
+                     "shares an instant is therefore audible state. The staircase (0, 1, 1, 2) moves none of its four "
+                     "times and its corner pitch at t = 1 goes from " + juce::String (cnB, 13) + " to "
+                   + juce::String (cnA, 13) + " - a neighbour above 880, arriving through pow and log2, so the row "
+                     "asserts the two bits differ and bounds the second by 880 to within 880e-9 rather than calling it "
+                     "880. arcToVar and arcFromVar hand the reversed staircase back point for point, because "
+                     "ArcCodec.h:188 is a stable_sort on x.t < y.t and equal keys keep the written order "
+                     "(ArcCodec.h:186-187): a tie's order survives a file.");
+    }
+
 }
 
