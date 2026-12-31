@@ -2240,10 +2240,13 @@ public:
         std::string error;
         juce::String materialText;
         juce::String instrumentText;
+        std::vector<guerrero::generator::LSystemGenerator::SectionPlanEntry> plan;
+        juce::String planError;
     };
 
     LSystemWorkView (Stage initial, int depth, std::int64_t initialBranch,
-                     std::array<bool, 4> occupiedGrafts, std::function<Stage (int, int)> readStage)
+                     std::array<bool, 4> occupiedGrafts, std::function<Stage (int, int)> readStage,
+                     const guerrero::Composition* score, GeneratorLabPanel::SectionSender sendSections)
         : generation (depth), maxGeneration (depth), loadStage (std::move (readStage))
     {
         shape.setSegmentModel (&model);
@@ -2414,6 +2417,32 @@ public:
         viewChoice.addItem ("Material sequence", 3);
         viewChoice.addItem ("Instrument sequence", 4);
         viewChoice.addItem ("Branch palette", 5);
+        viewChoice.addItem ("Section plan", 6);
+        massChoice.setTitle ("Section sound mass");
+        massChoice.setTextWhenNothingSelected ("Choose a sound mass");
+        if (score != nullptr)
+            for (const auto& mass : score->masses)
+            {
+                massIds.push_back (mass.id);
+                massChoice.addItem ("Mass " + juce::String (std::to_string (mass.id))
+                                    + " (material " + juce::String (mass.materialId) + ")", (int) massIds.size());
+            }
+        massChoice.onChange = [this] { addSections.setEnabled (! plan.empty() && massChoice.getSelectedId() > 0); };
+        addSections.onClick = [this, send = std::move (sendSections)]
+        {
+            const int index = massChoice.getSelectedItemIndex();
+            if (index < 0 || ! send || plan.empty())
+                return;
+            const auto error = send (massIds[(size_t) index], plan);
+            if (error.isNotEmpty())
+                summary.setText (error, juce::dontSendNotification);
+            else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        copyPlan.onClick = [this] { juce::SystemClipboard::copyTextToClipboard (expandedText.getText()); };
+        addChildComponent (massChoice);
+        addChildComponent (addSections);
+        addChildComponent (copyPlan);
         viewChoice.onChange = [this]
         {
             preferredView = viewChoice.getSelectedId();
@@ -2483,7 +2512,15 @@ public:
                 button->setBounds (navigation.removeFromLeft (width).reduced (2, 2));
         }
         summary.setBounds (bounds.removeFromBottom (25));
-        coordinates.setBounds (bounds.removeFromBottom (24));
+        if (viewChoice.getSelectedId() == 6)
+        {
+            auto row = bounds.removeFromBottom (30);
+            copyPlan.setBounds (row.removeFromLeft (108).reduced (2));
+            addSections.setBounds (row.removeFromRight (128).reduced (2));
+            massChoice.setBounds (row.reduced (2));
+        }
+        else
+            coordinates.setBounds (bounds.removeFromBottom (24));
         const bool showScale = shape.isVisible() && drawingColour.getSelectedId() == 2;
         auto scale = bounds.removeFromBottom (showScale ? 22 : 0);
         for (size_t i = 0; i < levelLabels.size(); ++i)
@@ -2603,6 +2640,8 @@ private:
         grammarText = juce::String (stage.text);
         materialText = std::move (stage.materialText);
         instrumentText = std::move (stage.instrumentText);
+        plan = std::move (stage.plan);
+        planError = std::move (stage.planError);
         viewChoice.setItemEnabled (1, ! model.points.empty());
         const auto wantsGeometry = preferredView == 1 || preferredView == 5;
         viewChoice.setSelectedId (wantsGeometry && model.points.empty() ? 2 : preferredView,
@@ -2662,10 +2701,47 @@ private:
         coordinates.setText ({}, juce::dontSendNotification);
         expandedText.setVisible (! drawing && ! palette);
         branchPalette.setVisible (palette);
+        copyPlan.setVisible (mode == 6);
+        copyPlan.setEnabled (! plan.empty());
+        massChoice.setVisible (mode == 6);
+        massChoice.setEnabled (! massIds.empty());
+        addSections.setVisible (mode == 6);
+        addSections.setEnabled (! plan.empty() && massChoice.getSelectedId() > 0);
+        if (mode != 6)
+            updateBranch();
         switch (viewChoice.getSelectedId())
         {
             case 3: expandedText.setText (materialText, false); break;
             case 4: expandedText.setText (instrumentText, false); break;
+            case 6:
+            {
+                const auto beat = [] (const guerrero::RationalBeatTime& t)
+                {
+                    return juce::String (t.numerator) + (t.denominator == 1 ? juce::String()
+                        : "/" + juce::String (t.denominator));
+                };
+                juce::String report;
+                if (! plan.empty())
+                    report << "Section\tSymbol\tWeight\tStart\tDuration\tMaterial\tVoices\n";
+                int index = 0;
+                for (const auto& entry : plan)
+                {
+                    report << ++index << "\t" << juce::String::charToString (entry.symbol) << "\t"
+                           << beat (entry.weight) << "\t" << beat (entry.start) << "\t"
+                           << beat (entry.duration) << "\t";
+                    if (entry.material)
+                        report << juce::String (*entry.material);
+                    report << "\t";
+                    for (auto voice : entry.voices)
+                        report << (voice == entry.voices.front() ? "" : ",") << juce::String (voice);
+                    report << "\n";
+                }
+                expandedText.setText (planError.isEmpty() ? report : planError, false);
+                summary.setText (plan.empty() ? "Set duration weights in the Generator Lab."
+                    : massIds.empty() ? "Copy the plan. Adding formal sections requires a score with a sound mass."
+                                      : "Choose the sound mass to link to all new sections.", juce::dontSendNotification);
+                break;
+            }
             default: expandedText.setText (grammarText, false); break;
         }
         expandedText.moveCaretToTop (false);
@@ -2685,7 +2761,11 @@ private:
     std::int64_t grammarBranch = -1;
     int graftSlot = -1;
     int preferredView = 1;
-    juce::String drawingErrorText, grammarText, materialText, instrumentText;
+    juce::String drawingErrorText, grammarText, materialText, instrumentText, planError;
+    std::vector<guerrero::generator::LSystemGenerator::SectionPlanEntry> plan;
+    std::vector<guerrero::MassId> massIds;
+    juce::ComboBox massChoice;
+    juce::TextButton addSections {"Add sections"}, copyPlan {"Copy plan"};
     juce::String voiceErrorText;
     Station3DView shape;
     juce::TextEditor expandedText;
@@ -6404,6 +6484,7 @@ void GeneratorLabPanel::showLSystemWork()
         stage.error = LSystemGenerator::expandedText (stepParams, stage.text);
         if (stage.error.empty())
         {
+            stage.planError = juce::String (LSystemGenerator::sectionPlan (stepParams, stage.plan));
             stage.error = LSystemGenerator().draw (stepParams, seed, stage.drawing);
             std::vector<guerrero::MaterialId> materials;
             const auto error = LSystemGenerator::materialSequence (stepParams, materials);
@@ -6427,10 +6508,13 @@ void GeneratorLabPanel::showLSystemWork()
             else
                 stage.instrumentText = juce::String (instruments);
         }
+        else
+            stage.planError = juce::String (stage.error);
         return stage;
     };
     auto initial = readStage (depth, -1);
-    auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, occupiedGrafts, std::move (readStage));
+    auto work = std::make_unique<LSystemWorkView> (std::move (initial), depth, initialBranch, occupiedGrafts, std::move (readStage),
+                                                   composition, makeSectionSender ? makeSectionSender() : SectionSender {});
     work->setSize (560, 426);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (work.release());

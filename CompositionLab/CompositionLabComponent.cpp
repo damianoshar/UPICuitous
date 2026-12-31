@@ -1066,6 +1066,47 @@ CompositionLabComponent::CompositionLabComponent()
         selectTab (3);
         stationPanel.importGeometryFile();
     };
+    generatorPanel.makeSectionSender = [this]() -> GeneratorLabPanel::SectionSender
+    {
+        if (! hasComposition())
+            return {};
+        auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
+        auto* owner = document;
+        const auto revision = owner->revision();
+        return [safe, owner, revision] (guerrero::MassId massId, const auto& plan) -> juce::String
+        {
+            if (safe == nullptr || safe->document != owner || owner->revision() != revision)
+                return "The score changed. Reopen Work L-system.";
+            auto& score = owner->composition();
+            if (plan.empty() || plan.size() + score.sections.size() > guerrero::limits::kMaxSectionsPerComposition)
+                return "Too many sections for this score. Choose an earlier iteration.";
+            if (std::none_of (score.masses.begin(), score.masses.end(),
+                              [massId] (const auto& mass) { return mass.id == massId; }))
+                return "Choose a sound mass from the score.";
+            std::set<guerrero::SectionId> used;
+            for (const auto& section : score.sections)
+                used.insert (section.id);
+            guerrero::SectionId next = 1;
+            int index = 0;
+            for (const auto& entry : plan)
+            {
+                while (used.count (next))
+                    ++next;
+                guerrero::FormalSection section;
+                section.id = next++;
+                section.name = std::string ("L ") + std::to_string (++index) + " " + entry.symbol;
+                section.startTime = entry.start;
+                section.duration = entry.duration;
+                section.massIds = {massId};
+                score.sections.push_back (std::move (section));
+            }
+            if (! safe->recordDocumentChange ("Add L-system sections"))
+                return safe->status.getText();
+            safe->refreshAfterEdit();
+            safe->status.setText ("Added " + juce::String (index) + " L-system sections.", juce::dontSendNotification);
+            return {};
+        };
+    };
     generatorPanel.onCopyForPaste = [this] (auto events, const juce::String& source)
     {
         sortClipboardEvents (events);

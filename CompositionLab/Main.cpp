@@ -3720,7 +3720,8 @@ public:
                 && stepPanel.setParameterNumber ("angleDegrees", 90)
                 && stepPanel.setParameterNumber ("iterations", 2)
                 && stepPanel.setParameterList ("lsystemSymbolMaterials", {"W,23", "F,7"})
-                && stepPanel.setParameterList ("lsystemSymbolInstruments", {"W,12", "F,8,4"});
+                && stepPanel.setParameterList ("lsystemSymbolInstruments", {"W,12", "F,8,4"})
+                && stepPanel.setParameterList ("lsystemSymbolDurations", {"W,3", "F,2"});
             const auto fullPreview = stepPanel.previewHashForTest();
             if (auto* work = findLabButton (stepPanel, "Work L-system..."))
                 work->onClick();
@@ -3779,7 +3780,15 @@ public:
                         instrumentsOk = instrumentsOk && expanded->getText() == "8 + 4\n8 + 4\n8 + 4\n8 + 4";
                         if (! instrumentsOk)
                             std::cout << "FAIL L-system instrument sequence: " << expanded->getText() << '\n';
-                        stepsOk = stepsOk && instrumentsOk;
+                        mode->setSelectedId (6, juce::sendNotificationSync);
+                        stepsOk = stepsOk && instrumentsOk
+                            && expanded->getText().contains ("4\tF\t2\t3\t1\t7\t8,4");
+                        previous->onClick();
+                        stepsOk = stepsOk && expanded->getText().contains ("2\tF\t2\t2\t2\t7\t8,4");
+                        previous->onClick();
+                        stepsOk = stepsOk && expanded->getText().contains ("1\tW\t3\t0\t4\t23\t12");
+                        next->onClick();
+                        next->onClick();
                     }
                 }
                 stepDialog->exitModalState (0);
@@ -3791,10 +3800,15 @@ public:
             juce::TemporaryFile instrumentRecipe (".json");
             GeneratorLabPanel instrumentRestored;
             instrumentRestored.selectGenerator ("l-system");
-            const bool instrumentRecipeOk = stepPanel.saveGeneratorSettingsForTest (instrumentRecipe.getFile())
+            const bool instrumentRecipeOk = stepPanel.setParameterBoolean ("lsystemAbsoluteDurations", true)
+                && stepPanel.setParameterList ("lsystemSymbolDurations", {"W,3", "F,0.125"})
+                && stepPanel.saveGeneratorSettingsForTest (instrumentRecipe.getFile())
                 && instrumentRestored.loadGeneratorSettingsForTest (instrumentRecipe.getFile())
                 && instrumentRestored.getParameterListForTest ("lsystemSymbolInstruments")
-                    == juce::StringArray {"W,12", "F,8,4"};
+                    == juce::StringArray {"W,12", "F,8,4"}
+                && instrumentRestored.getParameterListForTest ("lsystemSymbolDurations")
+                    == juce::StringArray {"W,3", "F,0.125"}
+                && instrumentRestored.getParameterBooleanForTest ("lsystemAbsoluteDurations");
             if (! instrumentRecipeOk)
                 std::cout << "FAIL L-system instrument recipe: " << instrumentRestored.statusTextForTest() << '\n';
             stepsOk = stepsOk && instrumentRecipeOk;
@@ -7946,6 +7960,58 @@ public:
             const auto offset = view.timeOffset();
             ok = ok && ! lab->jumpToSectionForTest (999) && view.timeOffset() == offset
                 && document.identity() == identity && document.undoCount() == undo && ! view.editPosition();
+            auto& panel = lab->generatorPanelForTest();
+            panel.selectGenerator ("l-system");
+            bool planOk = panel.setParameterText ("axiom", "F[+F]F")
+                && panel.setParameterNumber ("iterations", 0)
+                && panel.setParameterNumber ("startBeat", 2)
+                && panel.setParameterNumber ("durationBeats", 5)
+                && panel.setParameterList ("lsystemSymbolDurations", {"F,1"});
+            const auto priorSender = panel.makeSectionSender();
+            auto* work = findLabButton (panel, "Work L-system...");
+            planOk = planOk && work != nullptr;
+            if (planOk)
+                work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0)))
+            {
+                auto& content = *dialog->getContentComponent();
+                auto* send = findLabButton (content, "Add sections");
+                juce::ComboBox* mode = nullptr;
+                juce::ComboBox* mass = nullptr;
+                for (auto* child : content.getChildren())
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child))
+                    {
+                        if (box->getTitle() == "L-system work view") mode = box;
+                        if (box->getTitle() == "Section sound mass") mass = box;
+                    }
+                planOk = planOk && mode && mass && send && mass->getNumItems() == 1;
+                if (planOk)
+                {
+                    mode->setSelectedId (6, juce::sendNotificationSync);
+                    planOk &= send->isVisible() && ! send->isEnabled();
+                    mass->setSelectedId (1, juce::sendNotificationSync);
+                    planOk &= send->isEnabled();
+                    send->onClick();
+                }
+                else
+                    dialog->exitModalState (0);
+            }
+            else
+                planOk = false;
+            planOk = planOk && priorSender && priorSender (5, {}).contains ("score changed");
+            const auto planned = saveComposition (document.composition());
+            const auto reopened = loadComposition (planned.text);
+            planOk = planOk && planned.success && reopened.success && reopened.composition.sections.size() == 6
+                && reopened.composition.sections[3].massIds == std::vector<MassId> {5}
+                && reopened.composition.sections[4].startTime == RationalBeatTime (11, 3)
+                && reopened.composition.sections[5].duration == RationalBeatTime (5, 3)
+                && document.undoCount() == undo + 1 && lab->jumpToSectionForTest (reopened.composition.sections[4].id);
+            lab->undoDocument();
+            planOk = planOk && document.identity() == identity;
+            if (! planOk)
+                std::cout << "FAIL L-system section transfer, timing, navigation or undo " << planned.error << '\n';
+            ok &= planOk;
             std::cout << (ok ? "Section navigation: saved sections, fractional beats, view bounds and history"
                              : "FAIL section navigation") << ' ' << saved.error << loaded.error << '\n';
             setApplicationReturnValue (ok ? 0 : 1);

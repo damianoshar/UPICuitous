@@ -50,6 +50,12 @@ public:
     // Descriptor-driven control inspection used by the headless checks.
     std::vector<std::string> parameterKeysForTest() const;
     std::string parameterControlKindForTest (const std::string& key) const;
+    bool getParameterBooleanForTest (const std::string& key) const
+    {
+        const auto params = collectParams();
+        const auto it = params.find (key);
+        return it != params.end() && it->second.boolean;
+    }
     double getParameterNumberForTest (const std::string& key) const;
     juce::StringArray getParameterListForTest (const std::string& key) const;
     juce::String getParameterUnitForTest (const std::string& key) const;
@@ -111,6 +117,9 @@ public:
     std::function<void (const guerrero::generator::GeneratedMaterial&,
                         const juce::String&)> onObjectOpened;
     std::function<void()> onObjectFileRequested;
+    using SectionSender = std::function<juce::String (guerrero::MassId,
+        const std::vector<guerrero::generator::LSystemGenerator::SectionPlanEntry>&)>;
+    std::function<SectionSender()> makeSectionSender;
     std::function<void (std::vector<guerrero::MusicalEvent>, const juce::String&)> onCopyForPaste;
 
     void resized() override;
