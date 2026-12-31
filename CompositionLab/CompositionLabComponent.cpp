@@ -11,6 +11,7 @@
 
 #include "guerrero/core/CompositionIO.h"
 #include "guerrero/core/DynamicMark.h"
+#include "guerrero/core/Modulation.h"
 #include "guerrero/core/Rational.h"
 #include "guerrero/core/Segmentation.h"
 #include "guerrero/upic/CompositionMusicXml.h"
@@ -839,7 +840,14 @@ CompositionLabComponent::CompositionLabComponent()
         juce::PopupMenu colours;
         colours.addItem (26, "Play all", ! mutedMaterials.empty());
         colours.addSeparator();
-        int command = 30;
+        juce::PopupMenu guides;
+        guides.addItem (30, "Show sealed notes in white", true, scoreView.showsSealed());
+        guides.addItem (31, "Seal selection", hasSelection);
+        guides.addItem (32, "Unseal selection", hasSelection);
+        guides.addItem (33, "Fit selection to harmony...", hasSelection);
+        menu.addSubMenu ("Sealed notes", guides, hasComposition());
+        constexpr int firstMaterial = 100;
+        int command = firstMaterial;
         for (auto id : ids)
             colours.addItem (command++, "Material " + juce::String (id), true, ! mutedMaterials.count (id));
         menu.addSubMenu ("Playback colours", colours, ! ids.empty());
@@ -847,7 +855,7 @@ CompositionLabComponent::CompositionLabComponent()
                       || ! scoreView.scoreMaterialFilter().empty() || ! scoreView.scoreInstrumentFilter().empty());
         auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&redrawScoreButton),
-                           [safe, ids] (int item)
+                           [safe, ids, firstMaterial] (int item)
         {
             if (safe == nullptr)
                 return;
@@ -855,9 +863,15 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->setMutedMaterials ({});
             else if (item == 27 || item == 28)
                 safe->replaceNoteWithCopy (item == 28);
-            else if (item >= 30 && item - 30 < (int) ids.size())
+            else if (item == 30)
+                safe->scoreView.setShowSealed (! safe->scoreView.showsSealed());
+            else if (item == 31 || item == 32)
+                safe->editHarmonicGuides (item == 31);
+            else if (item == 33)
+                safe->showHarmonicFit();
+            else if (item >= firstMaterial && item - firstMaterial < (int) ids.size())
             {
-                const auto id = *std::next (ids.begin(), item - 30);
+                const auto id = *std::next (ids.begin(), item - firstMaterial);
                 auto muted = safe->mutedMaterials;
                 if (! muted.erase (id))
                     muted.insert (id);
@@ -5504,6 +5518,111 @@ bool CompositionLabComponent::setSelectedSpelling (bool preferFlats)
     refreshAfterEdit();
     status.setText ("Changed the spelling of " + juce::String (changed) + " pitched events.",
                     juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::showHarmonicFit()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
+    auto* window = new juce::AlertWindow ("Fit selection to harmony",
+        "Enter quarter-tone classes 0 to 23, separated by spaces. Separate shapes with |. "
+        "All transpositions are tried. Sounding sealed notes in both layers stay fixed, even outside the selection.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("shapes", "0 8 14 | 0 6 14", "Chord shapes");
+    window->addButton ("Fit", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
+         revision = document->revision(), selection = scoreView.selectedEvents()] (int result)
+        {
+            if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner
+                && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
+                safe->editHarmonicGuides (std::nullopt, dialog->getTextEditorContents ("shapes"));
+        }), true);
+}
+
+bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text)
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    std::set<guerrero::EventId> firstIds, secondIds;
+    for (const auto& ref : scoreView.selectedEvents())
+        (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
+    std::vector<guerrero::MusicalEvent*> refs;
+    std::vector<guerrero::MusicalEvent> work;
+    const auto collect = [&] (auto& layer, const auto& ids)
+    {
+        for (auto& event : layer)
+        {
+            if (event.isRest() || event.isGraceNote())
+                continue;
+            const bool selected = ids.count (event.id) != 0;
+            if (seal ? (selected && event.isSealed() != *seal) : (selected || event.isSealed()))
+            {
+                refs.push_back (&event);
+                work.push_back (event);
+            }
+        }
+    };
+    auto& score = document->composition();
+    collect (score.events, firstIds);
+    collect (score.secondLayer, secondIds);
+    if (seal)
+    {
+        for (auto& event : work)
+            if (*seal)
+                event.notationFlags |= guerrero::MusicalEvent::kFlagSealed;
+            else
+                event.notationFlags &= ~guerrero::MusicalEvent::kFlagSealed;
+    }
+    else
+    {
+        std::vector<std::vector<int>> shapes;
+        for (const auto& group : juce::StringArray::fromTokens (text, "|", {}))
+        {
+            auto& shape = shapes.emplace_back();
+            for (const auto& token : juce::StringArray::fromTokens (group, " ,\t", {}))
+            {
+                if (token.isEmpty())
+                    continue;
+                std::uint32_t value = 0;
+                if (! readUnsignedNumber (token, value) || value > 23)
+                {
+                    status.setText ("Enter quarter-tone classes from 0 to 23.", juce::dontSendNotification);
+                    return false;
+                }
+                shape.push_back ((int) value);
+            }
+        }
+        const auto error = guerrero::fitSealedHarmony (work, shapes);
+        if (! error.empty())
+        {
+            status.setText (juce::String (error), juce::dontSendNotification);
+            return false;
+        }
+    }
+    int changed = 0;
+    for (size_t i = 0; i < work.size(); ++i)
+        if (refs[i]->notationFlags != work[i].notationFlags || refs[i]->pitch != work[i].pitch
+            || refs[i]->chord != work[i].chord)
+        {
+            *refs[i] = std::move (work[i]);
+            ++changed;
+        }
+    if (! changed)
+    {
+        status.setText ("No sustained notes needed changing.", juce::dontSendNotification);
+        return false;
+    }
+    const juce::String label = ! seal ? "Fit selection to harmony" : *seal ? "Seal notes" : "Unseal notes";
+    if (! recordDocumentChange (label))
+        return false;
+    if (seal.value_or (false))
+        scoreView.setShowSealed (true);
+    refreshAfterEdit();
+    status.setText (label + " (" + juce::String (changed) + " events).", juce::dontSendNotification);
     return true;
 }
 

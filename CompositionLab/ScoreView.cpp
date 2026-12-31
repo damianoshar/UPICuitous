@@ -1905,6 +1905,8 @@ void ScoreView::drawStaffOverlayEvent (juce::Graphics& g, const guerrero::Musica
 juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
                                      juce::Colour fallback, bool secondLayer) const
 {
+    if (showSealed && event.isSealed())
+        return juce::Colours::white;
     if (! secondLayer && std::binary_search (modulationTint.begin(), modulationTint.end(), event.id))
         return juce::Colour (0xff44ebdf);
     double dynamics = event.dynamics;
@@ -1989,6 +1991,8 @@ juce::String ScoreView::eventSummary (const guerrero::MusicalEvent& event, bool 
     if (! event.chord.empty())
         text << "  Chord (" << (int) event.chord.size() + 1 << ")";
     text << "  Material " << juce::String (event.materialId);
+    if (event.isSealed())
+        text << "  Sealed";
     if (colourMode == compositionlab::ScoreColourMode::Flavour)
         text << "  Flavour " << (event.flavour == 0 ? juce::String ("unassigned") : juce::String ((int) event.flavour));
     if (secondLayer)

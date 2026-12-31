@@ -28,6 +28,8 @@ public:
 
     // A preview (generator or reduction) drawn over the score in a distinct
     // colour. Ownership stays with the caller; nullptr clears it.
+    void setShowSealed (bool on) { showSealed = on; refreshHoveredEvent(); }
+    bool showsSealed() const noexcept { return showSealed; }
     void setModulationTint (const std::vector<guerrero::EventId>& ids);
     void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events);
     int previewEventCountForTest() const noexcept
@@ -321,6 +323,7 @@ private:
     bool showPointerTime = false;
     bool showDynamics = true;
     bool dynamicsBesideNotes = false;
+    bool showSealed = false;
     bool showMaterials = true;
     bool showMeasures = true;
     bool showMasses = true;

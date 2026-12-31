@@ -4225,10 +4225,12 @@ public:
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
             event.writtenTechnique = 1;
             event.flavour = 23;
+            event.notationFlags |= guerrero::MusicalEvent::kFlagSealed;
             event.articulation = 0x80000002u;
             event.flags = 0xffffffffu;
             source.events.push_back (event);
             event.id = 2;
+            event.notationFlags &= ~guerrero::MusicalEvent::kFlagSealed;
             event.startTime = {3, 2};
             event.pitch.reset();
             event.chord.clear();
@@ -4302,7 +4304,7 @@ public:
                  && (*notes)[0].chord.size() == 1 && (*notes)[0].chord.front() != (*notes)[0].pitch
                  && (*notes)[0].prefersFlats()
                  && (*notes)[0].writtenDynamic() == guerrero::WrittenDynamic::Sfz
-                 && (*notes)[0].flavour == 23 && (*notes)[0].writtenTechnique == 1
+                 && (*notes)[0].flavour == 23 && (*notes)[0].writtenTechnique == 1 && (*notes)[0].isSealed()
                  && (*notes)[0].articulation == source.events[0].articulation
                  && (*notes)[0].flags == source.events[0].flags
                  && (*notes)[0].hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto)
@@ -8455,6 +8457,46 @@ public:
                 && scoreColourModeName (ScoreColourMode::DynamicsMono) == "Dynamics (mono)"
                 && scoreColourModeName (ScoreColourMode::Duration) == "Duration"
                 && scoreColourModeName (ScoreColourMode::Flavour) == "Flavour";
+            {
+                guerrero::Composition score;
+                guerrero::MusicalEvent note;
+                note.id = 1;
+                note.voiceId = 1;
+                note.materialId = 4;
+                note.pitch = guerrero::QuarterTonePitch {77};
+                note.startTime = {1, 2};
+                note.duration = {1, 2};
+                score.events.push_back (note);
+                note.voiceId = 2;
+                note.pitch = guerrero::QuarterTonePitch {72};
+                note.startTime = {0, 1};
+                note.duration = {1, 1};
+                score.secondLayer.push_back (note);
+                upic::GuerreroDocument doc;
+                doc.setComposition (score);
+                const auto initial = doc.identity();
+                auto lab = std::make_unique<CompositionLabComponent>();
+                lab->setStandalonePlayback (false);
+                lab->setDocument (&doc);
+                auto& view = lab->scoreViewForTest();
+                view.setColourMode (ScoreColourMode::Material);
+                bool guidesOk = lab->selectEventInScoreForTest (true, 0) && lab->sealForTest (true)
+                    && doc.composition().secondLayer.front().isSealed() && ! doc.composition().events.front().isSealed()
+                    && view.showsSealed() && view.eventColourForTest (doc.composition().secondLayer.front()) == juce::Colours::white;
+                view.setShowSealed (false);
+                const auto sealedState = doc.identity();
+                guidesOk = guidesOk && view.eventColourForTest (doc.composition().secondLayer.front()) == materialColour (4)
+                    && lab->selectEventInScoreForTest (false, 0) && ! lab->fitHarmonyForTest ("24")
+                    && doc.identity() == sealedState && lab->fitHarmonyForTest ("0")
+                    && doc.composition().events.front().pitch->value == 72
+                    && doc.composition().secondLayer.front().pitch->value == 72;
+                lab->undoDocument();
+                guidesOk = guidesOk && doc.identity() == sealedState && lab->selectEventInScoreForTest (true, 0)
+                    && lab->sealForTest (false) && doc.identity() == initial;
+                if (! guidesOk)
+                    std::cout << "FAIL sealed note display, cross-layer fit or undo\n";
+                ok &= guidesOk;
+            }
             const auto taste = [&fallback] (int material, std::uint8_t flavour)
             {
                 return scoreEventColour (ScoreColourMode::Flavour, material, 60, 1, 0.5,

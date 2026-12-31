@@ -341,6 +341,8 @@ public:
     }
     void showScoreVoicePickerForTest() { showScoreVoicePicker(); }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
+    bool sealForTest (bool on) { return editHarmonicGuides (on); }
+    bool fitHarmonyForTest (const juce::String& shapes) { return editHarmonicGuides (std::nullopt, shapes); }
     bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
     bool editSelectedDynamicsForTest (std::optional<double> level,
                                       guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
@@ -395,6 +397,8 @@ private:
     bool setScoreFilters (const juce::String& voices, const juce::String& materials,
                           const juce::String& instruments);
     void showCategoryEditor (bool isFlavour);
+    void showHarmonicFit();
+    bool editHarmonicGuides (std::optional<bool> seal, const juce::String& shapes = {});
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt);
     bool editSelectedDynamics (std::optional<double> level,
