@@ -294,6 +294,7 @@ private:
     juce::ToggleButton compressToggle {"Compress out of range"};
     juce::ToggleButton preserveTimeToggle {"Keep X timing"};
     juce::ToggleButton scaleDurationsToggle {"Scale durations"};
+    juce::ToggleButton splitVoicesToggle {"Split voices"};
     juce::ToggleButton joinChordsToggle {"Join coincident pitches"};
     juce::ToggleButton axesToggle {"Axes"};
     juce::ToggleButton gridToggle {"Grid"};

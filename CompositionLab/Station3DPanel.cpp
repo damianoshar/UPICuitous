@@ -396,6 +396,8 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (preserveTimeToggle);
     addAndMakeVisible (scaleDurationsToggle);
     addAndMakeVisible (joinChordsToggle);
+    addAndMakeVisible (splitVoicesToggle);
+    splitVoicesToggle.setTooltip ("Route overlapping pitches to consecutive voices starting at 1, grouped by source voice. Overrides chord joining.");
     addAndMakeVisible (projectPerspectiveToggle);
     addAndMakeVisible (oneTickDurationsToggle);
     addAndMakeVisible (axesToggle);
@@ -419,6 +421,7 @@ Station3DPanel::Station3DPanel()
             requestPreview();
     };
     preserveTimeToggle.setTooltip ("Fit pitch and dynamics without resizing the time axis. Points outside the beat range are dropped.");
+    splitVoicesToggle.onClick = oneTickDurationsToggle.onClick;
     compressToggle.onClick = preserveTimeToggle.onClick = oneTickDurationsToggle.onClick;
     pitchReadingChoice.setCaptionWidth (150);
     pitchReadingChoice.setOptions ({"Time / pitch / dynamics", "Pitch from X", "Pitch from Y", "Pitch from Z"}, 1);
@@ -1584,6 +1587,7 @@ Station3DPanel::projectionOptions() const
     options.oneTickDurations = oneTickDurationsToggle.getToggleState();
     options.pitchReading = static_cast<guerrero::station::PitchReading> (pitchReadingChoice.getSelectedId() - 1);
     options.preserveTime = preserveTimeToggle.getToggleState();
+    options.splitVoices = splitVoicesToggle.getToggleState();
     return options;
 }
 
@@ -1723,6 +1727,7 @@ void Station3DPanel::setProjection (const guerrero::station::ProjectionOptions& 
     onsetGridField.setValue (p.onsetGridTicks);
     compressToggle.setToggleState (p.compressOutOfRange, juce::dontSendNotification);
     preserveTimeToggle.setToggleState (p.preserveTime, juce::dontSendNotification);
+    splitVoicesToggle.setToggleState (p.splitVoices, juce::dontSendNotification);
     scaleDurationsToggle.setToggleState (p.scaleDurations, juce::dontSendNotification);
     joinChordsToggle.setToggleState (p.joinCoincidentPitches, juce::dontSendNotification);
     projectPerspectiveToggle.setToggleState (p.perspective > 0.0, juce::dontSendNotification);
@@ -1745,7 +1750,7 @@ void Station3DPanel::updateProjectionControls()
     oneTickDurationsToggle.setEnabled (spatial);
     scaleDurationsToggle.setEnabled (spatial && ! oneTickDurationsToggle.getToggleState()
                                     && (! compress || ! preserveTimeToggle.getToggleState()));
-    joinChordsToggle.setEnabled (spatial);
+    joinChordsToggle.setEnabled (spatial && ! splitVoicesToggle.getToggleState());
 }
 
 void Station3DPanel::restoreWorkspace()
@@ -2214,6 +2219,7 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
     juce::ToggleButton* toggle = nullptr;
     if (key == "compress") toggle = &compressToggle;
     else if (key == "preserveTime") toggle = &preserveTimeToggle;
+    else if (key == "splitVoices") toggle = &splitVoicesToggle;
     else if (key == "scaleDurations") toggle = &scaleDurationsToggle;
     else if (key == "joinCoincidentPitches") toggle = &joinChordsToggle;
     else if (key == "axes") toggle = &axesToggle;
@@ -2495,7 +2501,9 @@ void Station3DPanel::resized()
     joinChordsToggle.setBounds (toggles.removeFromLeft (164));
     axesToggle.setBounds (toggles.removeFromLeft (70));
     gridToggle.setBounds (toggles.removeFromLeft (70));
-    projectPerspectiveToggle.setBounds (area.removeFromTop (22).removeFromLeft (172));
+    toggles = area.removeFromTop (22);
+    projectPerspectiveToggle.setBounds (toggles.removeFromLeft (172));
+    splitVoicesToggle.setBounds (toggles.removeFromLeft (110));
 
     area.removeFromTop (4);
     status.setBounds (area.removeFromBottom (34));

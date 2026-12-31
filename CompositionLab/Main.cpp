@@ -7335,6 +7335,7 @@ public:
             ok = checkStationOneTickTransfer() && ok;
             ok = checkStationPitchSequence() && ok;
             ok = checkStationPreservedTiming() && ok;
+            ok = checkStationSplitVoices() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -14409,6 +14410,54 @@ private:
         const bool ok = axes && clipped && pasted && workspace;
         std::cout << (ok ? "Station pitch sequence: X/Y/Z, point order, region limits, paste, file and workspace reload"
                          : "FAIL Station pitch sequence") << '\n';
+        return ok;
+    }
+
+    static bool checkStationSplitVoices()
+    {
+        using namespace guerrero;
+        upic::GuerreroDocument document;
+        document.setComposition (Composition {});
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        auto& station = lab->stationPanelForTest();
+        station.loadGeometryPoints ({{0, 40, 0.5}, {0, 50, 0.5}, {0, 60, 0.5}, {0.25, 70, 0.5}},
+                                    "Split voices", {4, 4, 12, 4}, {8, 8, 9, 8});
+        const auto identity = document.identity();
+        const bool configured = station.setToggleForTest ("compress", false)
+            && station.setToggleForTest ("joinCoincidentPitches", true)
+            && station.previewEvents() && station.previewEvents()->size() == 3
+            && station.setToggleForTest ("splitVoices", true);
+        const auto matches = [] (const auto& events, VoiceId first)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto found = std::find_if (events.begin(), events.end(), [=] (const auto& event)
+                {
+                    return event.voiceId == first + (i % 3) && event.pitch == QuarterTonePitch {40 + 10 * i}
+                        && event.chord.empty() && event.materialId == (i == 2 ? 9u : 8u);
+                });
+                if (found == events.end())
+                    return false;
+            }
+            return true;
+        };
+        const auto* preview = station.previewEvents();
+        const bool previewed = configured && preview && preview->size() == 4 && matches (*preview, 1)
+            && document.identity() == identity;
+        const bool pasted = previewed && station.copyForPasteForTest() && lab->pasteScoreAtSlotForTest (6, 9)
+            && document.composition().events.size() == 4 && matches (document.composition().events, 6);
+        station.sendToDocumentForTest();
+        const bool sent = document.composition().events.size() == 8 && matches (document.composition().events, 1);
+        const bool kept = station.keepWorkspaceForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = saved.success ? loadComposition (saved.text) : CompositionLoadResult {};
+        const bool workspace = kept && restored.success && restored.composition.stationWorkspace
+            && restored.composition.stationWorkspace->projection.splitVoices
+            && restored.composition.stationWorkspace->source.points[2].voiceId == 12;
+        const bool ok = previewed && pasted && sent && workspace;
+        if (! ok)
+            std::cout << "FAIL Station split voices " << configured << previewed << pasted << sent << workspace << std::endl;
         return ok;
     }
 
