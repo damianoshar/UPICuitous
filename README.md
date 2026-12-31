@@ -61,6 +61,18 @@ The Python (tkinter + numpy) and the WebAudio prototypes are not part of
 this repository any more: they were untracked in `24a6830` and are kept
 outside it. They read and wrote the same `.upic.json` piece format.
 
+## Validation and site publishing
+
+Ordinary pushes to `main` skip GitHub Actions. PR Validation runs on pull
+requests and can also be started manually. Release builds run on `v*`
+tags or manual dispatch.
+
+[GitHub Pages](https://damianoshar.github.io/UPICuitous/) publishes
+`/docs` from `pages-live`. To publish the latest reviewed site from
+`main`, run `git fetch origin` and then
+`git push origin refs/remotes/origin/main:refs/heads/pages-live`.
+Keep site changes on `main` so publication stays a fast-forward.
+
 ## Quick start
 
 ```powershell
