@@ -24,7 +24,7 @@
 class Station3DPanel : public juce::Component
 {
 public:
-    static constexpr int minimumContentHeight = 1610;
+    static constexpr int minimumContentHeight = 1710;
     Station3DPanel();
 
     void setComposition (guerrero::Composition* composition, bool reopen = false);
@@ -123,6 +123,8 @@ public:
     void pressUndoForTest() { undo(); }
     void cancelPreviewForTest() { cancelPreview(); }
     juce::String statusTextForTest() const { return status.getText(); }
+    juce::Component& tagLegendForTest() { return legend; }
+    bool tagLegendVisibleForTest() const { return legendScroll.isVisible(); }
     juce::String pointReadoutForTest() const { return pointReadout.getText(); }
 
     void resized() override;
@@ -186,6 +188,7 @@ private:
     void cancelPreview();
     void undo();
     void updateInfo();
+    void updateLegend();
     void showModelInformation();
     bool buildSelection (guerrero::station::StationSelection& selection,
                          std::string& error);
@@ -194,6 +197,18 @@ private:
 
     juce::Label title;
     Station3DView view;
+    struct TagLegend final : juce::Component
+    {
+        void paint (juce::Graphics&) override;
+        void fitWidth (int width);
+        Station3DView::ColourMode mode = Station3DView::ColourMode::Voice;
+        std::vector<std::uint32_t> ids;
+        std::vector<int> counts;
+        int columns = 16;
+    };
+    TagLegend legend;
+    juce::Viewport legendScroll;
+    juce::Label legendTitle;
     juce::Label info;
     juce::TextButton modelInformationButton {"Information..."};
     juce::Label pointReadout;

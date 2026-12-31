@@ -47,6 +47,7 @@ public:
     void setPerspective (double amount);
     double getViewYawDegrees() const noexcept { return viewYaw; }
     double getViewPitchDegrees() const noexcept { return viewPitch; }
+    static juce::Colour tagColour (ColourMode mode, std::uint32_t id);
     void setColourMode (ColourMode mode);
     bool showsZBands() const noexcept { return colourMode == ColourMode::SignedZ || colourMode == ColourMode::UnitZ; }
     int zBandLevel (double z) const;
@@ -115,6 +116,7 @@ private:
     juce::Point<float> projectedPoint (const ProjectionFrame& frame,
                                        const guerrero::geometry::Point3& point) const;
     ProjectionFrame projectionFrame() const;
+    std::optional<juce::Point<double>> planePositionAt (const ProjectionFrame&, juce::Point<float>) const;
     void beginPinch();
     void updatePinch();
     void clearPointHover();

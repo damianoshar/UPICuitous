@@ -92,18 +92,24 @@ std::optional<Station3DView::SegmentHit> Station3DView::segmentAt (
                                      from.z + t * (to.z - from.z)}};
         }
     }
-    // Reuse the hit-test frame. A free cursor determines two coordinates
-    // only in an orthographic axis view.
-    if (! hit && planePosition && axisView != AxisView::Arbitrary && perspective == 0.0 && ! frame.plot.isEmpty())
-    {
-        const auto centre = frame.plot.getCentre();
-        const auto base = centre + (screen - viewPan - centre) / (float) viewZoom;
-        const double u = (base.x - frame.plot.getX()) / frame.plot.getWidth();
-        const double v = (frame.plot.getBottom() - base.y) / frame.plot.getHeight();
-        *planePosition = juce::Point<double> (frame.minH + u * std::max (1.0e-9, frame.maxH - frame.minH),
-                                             frame.minV + v * std::max (1.0e-9, frame.maxV - frame.minV));
-    }
+    if (! hit && planePosition)
+        *planePosition = planePositionAt (frame, screen);
     return hit;
+}
+
+std::optional<juce::Point<double>> Station3DView::planePositionAt (
+    const ProjectionFrame& frame, juce::Point<float> screen) const
+{
+    // Do not infer a depth or a coordinate on an axis without a usable span.
+    if (axisView == AxisView::Arbitrary || perspective != 0.0 || frame.plot.isEmpty()
+        || frame.maxH - frame.minH < 1.0e-9 || frame.maxV - frame.minV < 1.0e-9)
+        return std::nullopt;
+    const auto centre = frame.plot.getCentre();
+    const auto base = centre + (screen - viewPan - centre) / (float) viewZoom;
+    const double u = (base.x - frame.plot.getX()) / frame.plot.getWidth();
+    const double v = (frame.plot.getBottom() - base.y) / frame.plot.getHeight();
+    return juce::Point<double> (frame.minH + u * (frame.maxH - frame.minH),
+                                frame.minV + v * (frame.maxV - frame.minV));
 }
 
 void Station3DView::setAxisView (AxisView view)
@@ -119,6 +125,11 @@ void Station3DView::setViewAngles (double yawDegrees, double pitchDegrees)
     viewPitch = juce::jlimit (-90.0, 90.0, pitchDegrees);
     clearPointHover();
     repaint();
+}
+
+juce::Colour Station3DView::tagColour (ColourMode mode, std::uint32_t id)
+{
+    return mode == ColourMode::Material ? compositionlab::materialColour ((int) id) : voiceColour ((int) id);
 }
 
 void Station3DView::setColourMode (ColourMode mode)
@@ -470,12 +481,10 @@ void Station3DView::paint (juce::Graphics& g)
         juce::Colour colour;
         if (showsZBands())
             colour = zBandColour (point.position.z);
-        else if (colourMode == ColourMode::Material)
-            colour = compositionlab::materialColour ((int) point.materialId);
         else if (colourMode == ColourMode::Dynamics)
             colour = dynamicsColour (depth);
         else
-            colour = voiceColour ((int) point.voiceId);
+            colour = tagColour (colourMode, colourMode == ColourMode::Material ? point.materialId : point.voiceId);
         g.setColour (showsZBands() ? colour : colour.withAlpha (0.45f + 0.55f * depth));
         g.fillEllipse (screen.x - radius, screen.y - radius,
                        radius * 2.0f, radius * 2.0f);
@@ -510,6 +519,9 @@ void Station3DView::inspectPointAt (juce::Point<float> screen)
                 closest = &point;
             }
         }
+        if (! closest && onPlaneHover)
+            if (const auto position = planePositionAt (frame, screen))
+                return onPlaneHover (*position);
     }
     onPointHover (closest);
 }
@@ -523,7 +535,7 @@ void Station3DView::clearPointHover()
 void Station3DView::mouseMove (const juce::MouseEvent& e)
 {
     inspectPointAt (e.position);
-    if (onSegmentHover || onPlaneHover)
+    if (drawSegments && (onSegmentHover || onPlaneHover))
     {
         std::optional<juce::Point<double>> position;
         const auto hit = segmentAt (e.position, &position);

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <locale>
+#include <map>
 #include <set>
 #include <sstream>
 
@@ -74,6 +75,12 @@ Station3DPanel::Station3DPanel()
     modelInformationButton.onClick = [this] { showModelInformation(); };
     addAndMakeVisible (modelInformationButton);
 
+    legend.setComponentID ("stationTagLegend");
+    legendScroll.setViewedComponent (&legend, false);
+    legendScroll.setScrollBarsShown (true, false);
+    legendTitle.setFont (juce::FontOptions (12.0f));
+    addChildComponent (legendScroll);
+    addChildComponent (legendTitle);
     addAndMakeVisible (view);
     view.onRotate = [this] (double deltaYaw, double deltaPitch)
     {
@@ -94,6 +101,14 @@ Station3DPanel::Station3DPanel()
     pointReadout.setColour (juce::Label::textColourId, compositionlab::ui::labTextColour());
     pointReadout.setJustificationType (juce::Justification::centredLeft);
     addAndMakeVisible (pointReadout);
+    view.onPlaneHover = [this] (juce::Point<double> p)
+    {
+        const auto axis = view.getAxisView();
+        const auto value = [] (double n) { return juce::String (std::abs (n) < 0.0005 ? 0.0 : n, 3); };
+        pointReadout.setText (juce::String ("Cursor   ") + (axis == Station3DView::AxisView::YZ ? "Y " : "X ")
+            + value (p.x) + (axis == Station3DView::AxisView::XY ? "   Y " : "   Z ") + value (p.y),
+            juce::dontSendNotification);
+    };
     view.onPointHover = [this] (const guerrero::station::StationPoint* point)
     {
         juce::String text;
@@ -1019,6 +1034,7 @@ void Station3DPanel::applyColourModeChoice()
         default: break;
     }
     view.setColourMode (mode);
+    updateLegend();
 }
 
 void Station3DPanel::applyTracerChoice()
@@ -1378,8 +1394,81 @@ void Station3DPanel::resetTransform()
     suppressCallbacks = false;
 }
 
+void Station3DPanel::TagLegend::fitWidth (int width)
+{
+    columns = width >= 32 * 23 ? 32 : 16;
+    for (const auto id : ids)
+        if (id > 999)
+        {
+            columns = std::max (1, width / 72);
+            break;
+        }
+    setSize (std::max (1, width), 19 * (((int) ids.size() + columns - 1) / columns));
+}
+
+void Station3DPanel::TagLegend::paint (juce::Graphics& g)
+{
+    g.setFont (juce::FontOptions (11.0f));
+    const auto clip = g.getClipBounds();
+    const int first = std::max (0, clip.getY() / 19) * columns;
+    const int last = std::min ((int) ids.size(), (clip.getBottom() / 19 + 1) * columns);
+    for (int i = first; i < last; ++i)
+    {
+        const int col = i % columns;
+        const int left = getWidth() * col / columns;
+        const auto cell = juce::Rectangle<int> (left, i / columns * 19, getWidth() * (col + 1) / columns - left - 1, 18);
+        const auto id = ids[(size_t) i];
+        const bool active = counts[(size_t) i] != 0;
+        const auto fill = active ? Station3DView::tagColour (mode, id) : juce::Colour (0xff272b33);
+        g.setColour (fill);
+        g.fillRect (cell);
+        g.setColour (active ? fill.contrasting() : juce::Colour (0xffaeb4c4));
+        g.drawText (juce::String (id), cell, juce::Justification::centred, false);
+    }
+}
+
+void Station3DPanel::updateLegend()
+{
+    const auto mode = view.getColourMode();
+    const bool visible = hasModel && (mode == Station3DView::ColourMode::Voice
+                                      || mode == Station3DView::ColourMode::Material);
+    const bool reset = ! legendScroll.isVisible() || mode != legend.mode;
+    legendScroll.setVisible (visible);
+    legendTitle.setVisible (visible);
+    if (visible)
+    {
+        legend.mode = mode;
+        std::map<std::uint32_t, int> counts;
+        for (const auto& point : model.points)
+            ++counts[mode == Station3DView::ColourMode::Voice ? point.voiceId : point.materialId];
+        const auto name = mode == Station3DView::ColourMode::Voice ? "Voices" : "Materials";
+        legendTitle.setText (juce::String (name) + " in view (" + juce::String ((int) counts.size())
+                             + ")    Coloured cells have visible points", juce::dontSendNotification);
+        legend.setTitle (juce::String (name) + " in the Station");
+        legend.ids.clear();
+        legend.counts.clear();
+        for (std::uint32_t i = 1; i <= 128; ++i)
+        {
+            legend.ids.push_back (i);
+            const auto found = counts.find (i);
+            legend.counts.push_back (found == counts.end() ? 0 : found->second);
+        }
+        for (const auto& [id, count] : counts)
+            if (id == 0 || id > 128)
+            {
+                legend.ids.push_back (id);
+                legend.counts.push_back (count);
+            }
+        legend.repaint();
+        if (reset)
+            legendScroll.setViewPosition (0, 0);
+    }
+    resized();
+}
+
 void Station3DPanel::updateInfo()
 {
+    updateLegend();
     keepWorkspaceButton.setEnabled (hasModel && composition != nullptr && onWorkspaceChange != nullptr);
     modelInformationButton.setEnabled (hasModel);
     if (! hasModel)
@@ -2293,6 +2382,13 @@ void Station3DPanel::resized()
     area.removeFromTop (2);
     info.setBounds (area.removeFromTop (30));
     pointReadout.setBounds (area.removeFromTop (28));
+    if (legendScroll.isVisible())
+    {
+        legendTitle.setBounds (area.removeFromTop (20));
+        legendScroll.setBounds (area.removeFromTop (76));
+        legend.fitWidth (legendScroll.getWidth() - legendScroll.getScrollBarThickness());
+        area.removeFromTop (4);
+    }
     area.removeFromTop (4);
 
     auto selectionHeading = area.removeFromTop (24);

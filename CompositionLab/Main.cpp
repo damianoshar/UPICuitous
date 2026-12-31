@@ -13889,6 +13889,27 @@ private:
             && document.identity() == beforeBands;
         check (signedOk, "signed Z colours, clipped end bands and normalized scale preserve the score");
 
+        auto& tagGrid = station.tagLegendForTest();
+        const auto gridColour = [&] (int index)
+        {
+            const auto image = tagGrid.createComponentSnapshot (tagGrid.getLocalBounds());
+            return image.getPixelAt ((index % 16) * tagGrid.getWidth() / 16 + 1, index / 16 * 19 + 1);
+        };
+        bool legendOk = station.tagLegendVisibleForTest() && tagGrid.getHeight() == 8 * 19
+            && gridColour (6) == compositionlab::materialColour (7)
+            && gridColour (7) == compositionlab::materialColour (8)
+            && gridColour (0) == juce::Colour (0xff272b33)
+            && station.setViewChoiceForTest ("colour", "Voice")
+            && gridColour (0) == Station3DView::tagColour (Station3DView::ColourMode::Voice, 1)
+            && gridColour (6) == juce::Colour (0xff272b33)
+            && station.setViewChoiceForTest ("colour", "Signed Z") && ! station.tagLegendVisibleForTest()
+            && station.setViewChoiceForTest ("colour", "Material");
+        station.loadGeometryPoints ({{1, 60, 0.5}, {2, 65, 0.8}}, "Material legend", {1, 2}, {0, 211});
+        legendOk = legendOk && tagGrid.getHeight() == 9 * 19
+            && gridColour (128) == compositionlab::materialColour (0)
+            && gridColour (129) == compositionlab::materialColour (211)
+            && document.identity() == beforeBands;
+        check (legendOk, "Station voice and material legends follow colour mode and include IDs outside 1..128");
         station.loadGeometryPoints ({{1, 60, 0.5}, {2, 65, 0.8}}, "Inspection fixture", {1, 2}, {7, 8});
         station.resetViewForTest();
         const bool inspectionView = station.setNumberForTest ("moveX", 1, false)
@@ -13901,6 +13922,10 @@ private:
                    && inspected.contains ("Z 0.800") && inspected.contains ("Voice 2")
                    && inspected.contains ("Material 8"),
                "Station point inspection reports transformed coordinates and tags after projection, zoom and pan");
+        const auto emptySpace = viewport.projectPointForTest ({2.5, 62, 0.65});
+        viewport.inspectPointAt (emptySpace);
+        check (station.pointReadoutForTest() == "Cursor   X 2.500   Z 0.650",
+               "Station cursor reads the current plane between points with pan and zoom");
         const guerrero::geometry::Point3 farPoint {2, 60, 0.5};
         const auto orthographic = viewport.projectPointForTest (farPoint);
         const auto beforePerspective = document.identity();
@@ -13908,6 +13933,8 @@ private:
         check (perspectiveView != nullptr && ! perspectiveView->getBounds().isEmpty()
                    && station.setToggleForTest ("perspectiveView", true, false),
                "the Station presents a perspective view toggle");
+        viewport.inspectPointAt (emptySpace);
+        check (station.pointReadoutForTest().isEmpty(), "empty space in perspective has no unique coordinates");
         const auto perspective = viewport.projectPointForTest (farPoint);
         viewport.inspectPointAt (perspective);
         check (perspective.getDistanceFrom (orthographic) > 8.0f
@@ -13924,6 +13951,8 @@ private:
         check (station.setOptionalNumberForTest ("zoneMaxX", 2.5, false)
                    && station.pointReadoutForTest().isEmpty() && station.displayedPointCountForTest() == 1,
                "Station point inspection clears when its point is filtered out");
+        check (gridColour (6) == compositionlab::materialColour (7) && gridColour (7) == juce::Colour (0xff272b33),
+               "Station legend reflects the surviving material after filtering");
         viewport.inspectPointAt (viewport.projectPointForTest ({2, 60, 0.5}));
         check (station.pointReadoutForTest().contains ("Voice 1"), "Station point inspection follows the filtered points");
         viewport.inspectPointAt ({-12, -12});
