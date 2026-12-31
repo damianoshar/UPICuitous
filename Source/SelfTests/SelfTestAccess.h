@@ -2438,6 +2438,21 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static float masterTarget (const MainComponent& mc)   { return mc.masterGain.load (std::memory_order_relaxed); }
     static void setMasterTarget (MainComponent& mc, float v) { mc.masterGain.store (v); }
 
+    // --- U24: the master's other roads, and the input fader -----------------
+    // mixMonitorInput is public (MainComponent.h:216) so a row can call it, but the buffer it reads and the
+    // atomic and the member it chases are all private. With no device the scratch is empty, so the fixture
+    // has to fill it itself.
+    static float inGainSmoothed (const MainComponent& mc) { return mc.inGainSmoothed; }
+    static float inputTarget (const MainComponent& mc)    { return mc.inputGain.load (std::memory_order_relaxed); }
+    static void setInputTarget (MainComponent& mc, float v) { mc.inputGain.store (v); }
+    static void fillInScratch (MainComponent& mc, int samples, float v)
+    {
+        mc.inScratch.setSize (2, samples, false, false, true);
+        for (int c = 0; c < mc.inScratch.getNumChannels(); ++c)
+            for (int i = 0; i < samples; ++i)
+                mc.inScratch.setSample (c, i, v);
+    }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {
