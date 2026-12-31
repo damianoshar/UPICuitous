@@ -2285,6 +2285,55 @@ void openTerritoryCopyDialog (juce::Component& target, int levels, bool contour,
 
 using GrammarParams = guerrero::generator::GeneratorParams;
 
+GrammarParams grammarPreset (int passes)
+{
+    using guerrero::generator::GeneratorParam;
+    guerrero::generator::GeneratorParams grammar;
+    for (const auto& spec : guerrero::generator::LSystemGenerator().describe().params)
+    {
+        if (spec.key == "iterations")
+            grammar.emplace (spec.key, GeneratorParam::makeInteger (static_cast<std::int64_t> (spec.defaultValue)));
+        else if (spec.key == "rules" || spec.key == "axiom" || spec.key == "localRulesW"
+                 || spec.key == "localRulesX" || spec.key == "localRulesY" || spec.key == "localRulesZ")
+            grammar.emplace (spec.key, GeneratorParam::makeText (spec.defaultText));
+    }
+
+    if (passes > 0)
+    {
+        // Tutorial 09 shows the same grammar at one and three rewrites (181312, 181359).
+        grammar["axiom"] = GeneratorParam::makeText ("F+[F-F]");
+        grammar["rules"] = GeneratorParam::makeText ("F=F[+F[--F]-F]");
+        grammar["iterations"] = GeneratorParam::makeInteger (passes);
+    }
+    return grammar;
+}
+
+juce::String grammarGuideText()
+{
+    return
+        "Axiom and rules\n"
+        "The axiom is the starting string. Each iteration replaces symbols with their rule. "
+        "Enter one rule per row, such as F=F[+F]F[-F]. In the local W, X, Y and Z fields, "
+        "enter only the replacement string.\n\n"
+        "Drawing\n"
+        "F draws a step. f takes the same step in silence.\n"
+        "+ and - turn by the current theta angle. With Campos turns enabled, "
+        "+ turns right and - turns left in XY. Otherwise + turns left and - turns right. "
+        "P and Q turn by phi. "
+        "R and S turn about the X axis.\n"
+        "(45) sets the theta turn to 45 degrees. ?30? sets phi to 30. "
+        "{-15} sets the X-axis turn to -15.\n\n"
+        "Branches and positions\n"
+        "[ saves the turtle state and opens a branch. ] ends the branch and restores the state. "
+        "> saves only the current position. < restores that position and keeps the current heading.\n\n"
+        "Grafts\n"
+        "A, B, C and D draw the corresponding graft slots. "
+        "a, b, c and d follow those grafts silently. "
+        "Use From Campos to capture selected score notes into a slot.\n\n"
+        "Try an axiom of F[+F]-F with no rules and zero iterations. "
+        "Open Work L-system to inspect the two trunk segments and the branch.";
+}
+
 GrammarParams modelSettings (const GrammarParams& params)
 {
     GrammarParams model;
@@ -2483,13 +2532,34 @@ public:
             }
         };
         cancel.onClick = [this] { close (0); };
-        setSize (640, 610);
+        for (auto* button : {&defaults, &example, &alphabet, &validate})
+            addAndMakeVisible (*button);
+        defaults.onClick = [this] { loadPreset (0); };
+        example.onClick = [this] { loadPreset (1); };
+        guide.setTitle ("L-system alphabet");
+        guide.setMultiLine (true, true);
+        guide.setReadOnly (true);
+        guide.setText (grammarGuideText(), false);
+        guide.moveCaretToTop (false);
+        addChildComponent (guide);
+        alphabet.onClick = [this] { showGuide (! guide.isVisible()); };
+        validate.onClick = [this]
+        {
+            const auto error = Engine::validateAxiom (parameters());
+            report (error, "Expanded axiom is valid.");
+        };
+        setSize (640, 644);
         expand (parameters());
     }
 
     void resized() override
     {
         auto body = getLocalBounds().reduced (12);
+        auto presets = body.removeFromTop (34).reduced (0, 3);
+        defaults.setBounds (presets.removeFromLeft (154));
+        example.setBounds (presets.removeFromLeft (168).reduced (4, 0));
+        alphabet.setBounds (presets.removeFromRight (128));
+        validate.setBounds (presets.reduced (4, 0));
         hint.setBounds (body.removeFromTop (28));
         for (size_t i = 0; i < fields.size(); ++i)
         {
@@ -2530,6 +2600,7 @@ public:
         cancel.setBounds (controls.removeFromRight (84).reduced (4, 0));
         message.setBounds (body.removeFromTop (34));
         result.setBounds (body);
+        guide.setBounds (body);
     }
 
     bool saveDraft (const juce::File& file)
@@ -2538,6 +2609,20 @@ public:
     }
 
 private:
+    void showGuide (bool visible)
+    {
+        guide.setVisible (visible);
+        result.setVisible (! visible);
+        alphabet.setButtonText (visible ? "Show result" : "Alphabet");
+    }
+
+    void loadPreset (int depth)
+    {
+        current.reset();
+        refreshModels();
+        showGrammar (grammarPreset (depth));
+    }
+
     void refreshModels()
     {
         model.clear (juce::dontSendNotification);
@@ -2557,10 +2642,15 @@ private:
         current = index;
         const auto& snapshot = models[index];
         settings = modelSettings (snapshot);
+        showGrammar (snapshot);
+        refreshModels();
+    }
+
+    void showGrammar (const Params& snapshot)
+    {
         fields[1].setText (fieldText (snapshot, 1), false);
         iterations.setSelectedId ((int) snapshot.at ("iterations").integer + 1, juce::dontSendNotification);
         showProductions (snapshot);
-        refreshModels();
     }
 
     static juce::String fieldText (const Params& params, size_t i)
@@ -2635,6 +2725,7 @@ private:
     bool expand (const Params& params)
     {
         std::string text;
+        showGuide (false);
         const auto error = Engine::expandedText (params, text);
         const auto expanded = juce::String (text);
         result.setText (expanded, false);
@@ -2666,7 +2757,8 @@ private:
     juce::Label hint, message;
     std::array<juce::Label, 6> labels;
     std::array<juce::TextEditor, 6> fields;
-    juce::TextEditor result;
+    juce::TextEditor result, guide;
+    juce::TextButton defaults {"Default grammar"}, example {"Campos Example 1"}, alphabet {"Alphabet"}, validate {"Validate axiom"};
     juce::ComboBox iterations;
     juce::TextButton rules {"Validate rules"}, work {"Work"}, apply {"Apply"}, cancel {"Cancel"};
 };
@@ -2684,27 +2776,7 @@ public:
         guide->setReadOnly (true);
         guide->setFont (juce::Font (juce::FontOptions (15.0f)));
         guide->setText (
-            "Axiom and rules\n"
-            "The axiom is the starting string. Each iteration replaces symbols with their rule. "
-            "Enter one rule per row, such as F=F[+F]F[-F]. In the local W, X, Y and Z fields, "
-            "enter only the replacement string.\n\n"
-            "Drawing\n"
-            "F draws a step. f takes the same step in silence.\n"
-            "+ and - turn by the current theta angle. With Campos turns enabled, "
-            "+ turns right and - turns left in XY. Otherwise + turns left and - turns right. "
-            "P and Q turn by phi. "
-            "R and S turn about the X axis.\n"
-            "(45) sets the theta turn to 45 degrees. ?30? sets phi to 30. "
-            "{-15} sets the X-axis turn to -15.\n\n"
-            "Branches and positions\n"
-            "[ saves the turtle state and opens a branch. ] ends the branch and restores the state. "
-            "> saves only the current position. < restores that position and keeps the current heading.\n\n"
-            "Grafts\n"
-            "A, B, C and D draw the corresponding graft slots. "
-            "a, b, c and d follow those grafts silently. "
-            "Use From Campos to capture selected score notes into a slot.\n\n"
-            "Try an axiom of F[+F]-F with no rules and zero iterations. "
-            "Open Work L-system to inspect the two trunk segments and the branch.",
+            grammarGuideText(),
             false);
         guide->moveCaretToTop (false);
         guide->setSize (480, 420);
@@ -7274,23 +7346,9 @@ bool GeneratorLabPanel::loadGrammarPreset (int passes)
     if (selectedId() != "l-system" || generator == nullptr)
         return false;
 
-    using guerrero::generator::GeneratorParam;
-    guerrero::generator::GeneratorParams grammar;
-    for (const auto& spec : generator->describe().params)
-    {
-        if (spec.key == "iterations")
-            grammar.emplace (spec.key, GeneratorParam::makeInteger (static_cast<std::int64_t> (spec.defaultValue)));
-        else if (spec.key == "rules" || spec.key == "axiom" || spec.key == "localRulesW"
-                 || spec.key == "localRulesX" || spec.key == "localRulesY" || spec.key == "localRulesZ")
-            grammar.emplace (spec.key, GeneratorParam::makeText (spec.defaultText));
-    }
-
+    const auto grammar = grammarPreset (passes);
     if (passes > 0)
     {
-        // Tutorial 09 shows the same grammar at one and three rewrites (181312, 181359).
-        grammar["axiom"] = GeneratorParam::makeText ("F+[F-F]");
-        grammar["rules"] = GeneratorParam::makeText ("F=F[+F[--F]-F]");
-        grammar["iterations"] = GeneratorParam::makeInteger (passes);
         const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
         setParameterBoolean ("lsystemPlusRight", true, false);
         setParameterNumber ("angleDegrees", 45, false);

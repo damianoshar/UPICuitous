@@ -3422,11 +3422,30 @@ public:
                     dialog->exitModalState (0);
                     return false;
                 }
-                production->setText ("F[+F[--F]-F]", false);
-                axiom->setText ("F+[F-F]", false);
+                auto* example = findLabButton (editor, "Campos Example 1");
+                auto* defaults = findLabButton (editor, "Default grammar");
+                auto* alphabet = findLabButton (editor, "Alphabet");
+                auto* validate = findLabButton (editor, "Validate axiom");
+                auto* guide = field ("L-system alphabet");
+                if (! example || ! defaults || ! alphabet || ! validate || ! guide)
+                {
+                    dialog->exitModalState (0);
+                    return false;
+                }
+                w->setText ("FF", false);
+                axiom->setText ("FW", false);
+                defaults->onClick();
+                bool valid = w->getText().isEmpty() && axiom->getText() == "F" && count->getSelectedId() == 4;
+                example->onClick();
+                validate->onClick();
+                valid = valid && production->getText() == "F[+F[--F]-F]" && axiom->getText() == "F+[F-F]"
+                    && count->getSelectedId() == 2 && output->getText().length() == 40;
+                alphabet->onClick();
+                valid = valid && guide->isVisible() && guide->isReadOnly() && ! output->isVisible()
+                    && guide->getText().contains ("From Campos");
                 count->setSelectedId (4, juce::sendNotificationSync);
                 work->onClick();
-                bool valid = output->isReadOnly() && output->getText().length() == 700
+                valid = valid && output->isVisible() && ! guide->isVisible() && output->isReadOnly() && output->getText().length() == 700
                     && (juce::uint64) output->getText().hashCode64() == 0xe785b3821a6915e6ULL
                     && panel->previewHashForTest() == prior;
                 auto* add = findLabButton (editor, "Add model");
