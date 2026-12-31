@@ -7748,6 +7748,27 @@ public:
                 lab->refreshFromDocument();
                 ok = ok && document.identity() == filledIdentity;
             }
+            const auto sourceA = view.subdivisionsForMeasure (1, 2);
+            const auto sourceB = view.subdivisionsForMeasure (2, 3);
+            const auto beforeCopy = document.undoCount();
+            ok = ok && ! lab->pasteGridForTest ("1", 14)
+                && lab->copyGridForTest ("1,2", 14, 15)
+                && ! lab->copyGridForTest ("1,1", 14, 15)
+                && ! lab->pasteGridForTest ("1", 14)
+                && ! lab->pasteGridForTest ("2,1", 12)
+                && ! lab->pasteGridForTest ("2,1", 10011)
+                && document.identity() == filledIdentity && document.undoCount() == beforeCopy
+                && lab->pasteGridForTest ("2,1", 15)
+                && view.subdivisionsForMeasure (2, 3) == sourceA
+                && view.subdivisionsForMeasure (1, 4) == sourceB
+                && hashEventList (document.composition().events) == eventHash
+                && lab->pasteGridForTest ("2,1", 15) && document.undoCount() == beforeCopy + 1
+                && document.undo() && document.identity() == filledIdentity;
+            lab->refreshFromDocument();
+            ok = ok && lab->copyGridForTest ("1", 12, 13) && lab->pasteGridForTest ("5", 12)
+                && view.subdivisionsForMeasure (5, 1) == std::vector<std::uint32_t> {4, 7, 32}
+                && document.undo() && document.identity() == filledIdentity;
+            lab->refreshFromDocument();
             auto meshFixture = document.composition();
             MusicalEvent meshNote = realised.events.front();
             meshNote.id = 900001;

@@ -4048,7 +4048,7 @@ void CompositionLabComponent::chooseRhythmGridMeasure()
     window->addTextEditor ("voice", juce::String ((int) positionVoiceField.getValue()), "Voice");
     window->addTextEditor ("bar", juce::String (bar), "Bar");
     window->addButton ("Edit subdivisions", 1, juce::KeyPress (juce::KeyPress::returnKey));
-    window->addButton ("Fill 4/4 bars...", 2);
+    window->addButton ("Fill, copy or paste...", 2);
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
@@ -4074,42 +4074,58 @@ void CompositionLabComponent::chooseRhythmGridMeasure()
 
 void CompositionLabComponent::showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar)
 {
-    auto* window = new juce::AlertWindow ("Fill 4/4 rhythm grid",
-        "Set the subdivisions of each bar to a permutation of 4, 5, 6, and 7. "
-        "This replaces existing subdivisions in the chosen voices and bars.",
+    juce::String message = "Fill 4/4 bars with permutations of 4, 5, 6, 7 or copy the chosen range. ";
+    if (gridClipboard.rows.empty())
+        message << "Copy a range here first to enable paste.";
+    else
+        message << "Paste replaces " << (int) gridClipboard.denominators.size()
+                << " bar(s) from First bar, ignoring Last bar. Enter " << (int) gridClipboard.rows.size()
+                << " destination voice ID(s) in order.";
+    auto* window = new juce::AlertWindow ("Rhythm grid range", message,
         juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("voices", juce::String (voice), "Voice IDs (comma-separated)");
     window->addTextEditor ("first", juce::String (firstBar), "First bar");
     window->addTextEditor ("last", juce::String (firstBar), "Last bar");
-    window->addButton ("Fill grid", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Fill 4/4", 1);
+    window->addButton ("Copy range", 2);
+    if (! gridClipboard.rows.empty())
+        window->addButton ("Paste range", 3);
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
          dialog = juce::Component::SafePointer<juce::AlertWindow> (window),
          owner = document, revision = document->revision()] (int result)
         {
-            if (result != 1 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
+            if (result == 0 || safe == nullptr || dialog == nullptr || ! safe->hasComposition()
                 || safe->document != owner || owner->revision() != revision)
                 return;
             std::uint32_t first = 0, last = 0;
             if (! readUnsignedNumber (dialog->getTextEditorContents ("first"), first)
-                || ! readUnsignedNumber (dialog->getTextEditorContents ("last"), last))
+                || (result != 3 && ! readUnsignedNumber (dialog->getTextEditorContents ("last"), last)))
             {
                 safe->status.setText ("Enter whole numbers for the first and last bars.",
                                       juce::dontSendNotification);
                 return;
             }
-            safe->fillRhythmGrid (dialog->getTextEditorContents ("voices"), first, last);
+            const auto action = result == 3 ? GridAction::paste : result == 2 ? GridAction::copy : GridAction::fill;
+            safe->editGridRange (action, dialog->getTextEditorContents ("voices"), first, last);
         }), true);
 }
 
-bool CompositionLabComponent::fillRhythmGrid (const juce::String& text,
+bool CompositionLabComponent::editGridRange (GridAction action, const juce::String& text,
                                               std::uint32_t firstBar, std::uint32_t lastBar)
 {
     if (! hasComposition())
         return false;
 
     auto& score = document->composition();
+    if (action == GridAction::paste)
+    {
+        if (gridClipboard.denominators.empty()
+            || gridClipboard.denominators.size() - 1 > std::numeric_limits<std::uint32_t>::max() - firstBar)
+            return false;
+        lastBar = firstBar + (std::uint32_t) (gridClipboard.denominators.size() - 1);
+    }
     if (firstBar < score.firstMeasureNumber || lastBar < firstBar
         || lastBar - score.firstMeasureNumber >= guerrero::limits::kMaxRhythmMeasures)
     {
@@ -4142,10 +4158,42 @@ bool CompositionLabComponent::fillRhythmGrid (const juce::String& text,
 
     const auto firstMeasure = firstBar - score.firstMeasureNumber;
     const auto lastMeasure = lastBar - score.firstMeasureNumber;
+    if (action == GridAction::copy)
+    {
+        GridClipboard snapshot;
+        for (auto measure = firstMeasure; measure <= lastMeasure; ++measure)
+            snapshot.denominators.push_back (score.meterForMeasure (measure).denominator);
+        for (auto voice : voices)
+        {
+            auto& bars = snapshot.rows.emplace_back();
+            for (auto measure = firstMeasure; measure <= lastMeasure; ++measure)
+                bars.push_back (scoreView.subdivisionsForMeasure (voice, measure));
+        }
+        gridClipboard = std::move (snapshot);
+        status.setText ("Copied rhythm grid. Choose a starting bar and destination voices to paste.",
+                        juce::dontSendNotification);
+        return true;
+    }
+    if (action == GridAction::paste && voices.size() != gridClipboard.rows.size())
+    {
+        status.setText ("Enter one destination voice for each copied voice.", juce::dontSendNotification);
+        return false;
+    }
     for (auto measure = firstMeasure; measure <= lastMeasure; ++measure)
     {
         const auto meter = score.meterForMeasure (measure);
-        if (meter.numerator != 4 || meter.denominator != 4)
+        if (action == GridAction::paste)
+        {
+            const auto offset = measure - firstMeasure;
+            if (meter.numerator != gridClipboard.rows.front()[offset].size()
+                || meter.denominator != gridClipboard.denominators[offset])
+            {
+                status.setText ("Different meter at bar " + juce::String (score.measureNumber (measure)) + ".",
+                                juce::dontSendNotification);
+                return false;
+            }
+        }
+        else if (meter.numerator != 4 || meter.denominator != 4)
         {
             status.setText ("Bar " + juce::String (score.measureNumber (measure)) + " is outside 4/4.",
                             juce::dontSendNotification);
@@ -4177,14 +4225,20 @@ bool CompositionLabComponent::fillRhythmGrid (const juce::String& text,
         }
         for (auto measure = firstMeasure; measure <= lastMeasure; ++measure)
         {
-            // Six orders of 5–7, each with four rotations of the full row.
-            // A group of four adjacent voices uses distinct counts on each beat.
-            std::vector<std::uint32_t> row {4, 5, 6, 7};
-            const auto permutation = (measure + voiceIndex / 4) % 6;
-            for (size_t i = 0; i < permutation; ++i)
-                std::next_permutation (row.begin() + 1, row.end());
-            const auto rotation = (measure / 6 + voiceIndex % 4) % 4;
-            std::rotate (row.begin(), row.begin() + (std::ptrdiff_t) rotation, row.end());
+            std::vector<std::uint32_t> row;
+            if (action == GridAction::paste)
+                row = gridClipboard.rows[voiceIndex][measure - firstMeasure];
+            else
+            {
+                // Six orders of 5–7, each with four rotations of the full row.
+                // A group of four adjacent voices uses distinct counts on each beat.
+                row = {4, 5, 6, 7};
+                const auto permutation = (measure + voiceIndex / 4) % 6;
+                for (size_t i = 0; i < permutation; ++i)
+                    std::next_permutation (row.begin() + 1, row.end());
+                const auto rotation = (measure / 6 + voiceIndex % 4) % 4;
+                std::rotate (row.begin(), row.begin() + (std::ptrdiff_t) rotation, row.end());
+            }
             if (measure == grid->measures.size())
             {
                 grid->measures.push_back ({measure, std::move (row)});
@@ -4201,13 +4255,13 @@ bool CompositionLabComponent::fillRhythmGrid (const juce::String& text,
     if (changed)
     {
         score.rhythmGrids = std::move (grids);
-        if (! recordDocumentChange ("Fill 4/4 rhythm grid"))
+        if (! recordDocumentChange (action == GridAction::paste ? "Paste rhythm grid" : "Fill 4/4 rhythm grid"))
             return false;
         refreshAfterEdit();
     }
     tupletMeshBtn.setToggleState (true, juce::dontSendNotification);
     scoreView.setShowTupletMesh (true);
-    status.setText ("Filled the rhythm grid for the selected voices and bars.",
+    status.setText (action == GridAction::paste ? "Pasted the rhythm grid." : "Filled the rhythm grid for the selected voices and bars.",
                     juce::dontSendNotification);
     return true;
 }

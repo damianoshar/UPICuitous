@@ -249,7 +249,11 @@ public:
     bool toggleTupletMeshPreviewForTest() { return toggleTupletMeshPreview(); }
     bool toggleWorkingTupletMeshForTest() { return toggleWorkingTupletMesh(); }
     bool fillRhythmGridForTest (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar)
-    { return fillRhythmGrid (voices, firstBar, lastBar); }
+    { return editGridRange (GridAction::fill, voices, firstBar, lastBar); }
+    bool copyGridForTest (const juce::String& voices, std::uint32_t first, std::uint32_t last)
+    { return editGridRange (GridAction::copy, voices, first, last); }
+    bool pasteGridForTest (const juce::String& voices, std::uint32_t first)
+    { return editGridRange (GridAction::paste, voices, first, first); }
     bool insertAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                               std::uint32_t length, int pitch)
     { return insertAtSlot (voice, slot, length, pitch, 0, 0.8); }
@@ -454,7 +458,14 @@ private:
     void chooseRhythmGridMeasure();
     void showRhythmGridEditor (guerrero::VoiceId voice, std::uint32_t bar);
     void showRhythmGridFill (guerrero::VoiceId voice, std::uint32_t firstBar);
-    bool fillRhythmGrid (const juce::String& voices, std::uint32_t firstBar, std::uint32_t lastBar);
+    enum class GridAction { fill, copy, paste };
+    struct GridClipboard
+    {
+        std::vector<std::uint32_t> denominators;
+        std::vector<std::vector<std::vector<std::uint32_t>>> rows;
+    } gridClipboard;
+    bool editGridRange (GridAction action, const juce::String& voices,
+                        std::uint32_t firstBar, std::uint32_t lastBar);
     bool setRhythmGrid (guerrero::VoiceId voice, std::uint32_t bar, const juce::String& text);
     bool applySelectedTupletMesh();
     bool toggleTupletMeshPreview();
