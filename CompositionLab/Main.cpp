@@ -12231,6 +12231,70 @@ private:
         if (! shapeOk)
             std::cout << "FAIL material dynamics balance, contour, readout or undo\n";
         ok = ok && shapeOk;
+
+        guerrero::Composition curves;
+        curves.events = {note (1, 0, 60, 0.5), note (2, 0, 62, 0.5), note (3, 2, 70, 0.5),
+                         note (4, 3, 84, 0.5), note (5, 3, 68, 0.5), note (6, 5, 60, 0.5),
+                         note (7, 2, 61, 0.5), note (8, 1, 95, 0.5), note (9, 1, 88, 0.5)};
+        curves.events[1].startTime = {1, 2};
+        curves.events[1].setWrittenDynamic (WrittenDynamic::Sfz);
+        curves.events[2].chord = {{84}};
+        curves.events[4].startTime = {7, 2};
+        curves.events[7].voiceId = 2;
+        curves.events[8].materialId = 3;
+        curves.secondLayer = {note (1, 0, 110, 0.5), note (2, 1, 108, 0.5), note (3, 4, 102, 0.5)};
+        curves.secondLayer[1].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+        document.setComposition (curves);
+        lab->refreshFromDocument();
+        const auto curveIdentity = document.identity();
+        const auto selectCurves = [&]
+        {
+            for (int i = 0; i < (int) curves.events.size(); ++i)
+                if (! lab->selectEventInScoreForTest (false, i, i != 0))
+                    return false;
+            for (int i = 0; i < (int) curves.secondLayer.size(); ++i)
+                if (! lab->selectEventInScoreForTest (true, i, true))
+                    return false;
+            return true;
+        };
+        bool curvesOk = selectCurves() && lab->shapeDynamicsForTest (true, "20", "120", 0, true);
+        const auto& shapedScore = document.composition();
+        const int expectedLevels[] {20, 45, 120, 120, 95, 20, 120, 70};
+        for (size_t i = 0; i < std::size (expectedLevels); ++i)
+            curvesOk &= shapedScore.events[i].dynamics == expectedLevels[i] / 127.0;
+        curvesOk = curvesOk && shapedScore.events[1].writtenDynamic() == WrittenDynamic::Sfz
+            && shapedScore.events[8].dynamics == 0.5 && ! shapedScore.secondLayer[1].hasDynamicMark()
+            && shapedScore.secondLayer[1].dynamics == 95.0 / 127.0;
+        lab->undoDocument();
+        curvesOk = curvesOk && document.identity() == curveIdentity && selectCurves()
+            && lab->shapeDynamicsForTest (true, "120", "20", 0, true)
+            && shapedScore.events[1].dynamics == 95.0 / 127.0 && shapedScore.secondLayer[1].dynamics == 45.0 / 127.0;
+        lab->undoDocument();
+
+        curves.events = {note (1, 0, 60, 0.5), note (2, 0, 63, 0.5), note (3, 1, 72, 0.5)};
+        curves.events[1].startTime = {1, 5};
+        for (auto& point : curves.events)
+            point.duration = {1, 5};
+        curves.secondLayer.clear();
+        curves.rhythmGrids = {{1, {{0, {4, 8, 4, 4}}}}};
+        document.setComposition (curves);
+        lab->refreshFromDocument();
+        const auto meshIdentity = document.identity();
+        // The middle and final onsets map to 1/4 and 9/8. The middle
+        // level is 20 + 100 * (2/9), rounded to the nearest step.
+        const bool meshRamp = lab->toggleWorkingTupletMeshForTest() && selectCurves()
+            && lab->scoreViewForTest().scoreMatrix().count ({1, 4}) == 1
+            && lab->scoreViewForTest().scoreMatrix().count ({9, 8}) == 1
+            && lab->shapeDynamicsForTest (true, "20", "120", {}, true)
+            && document.composition().events[1].dynamics == 42.0 / 127.0
+            && document.composition().events[1].startTime == guerrero::RationalBeatTime (1, 5)
+            && lab->toggleWorkingTupletMeshForTest();
+        lab->undoDocument();
+        if (! curvesOk || ! meshRamp || document.identity() != meshIdentity)
+        {
+            std::cout << "FAIL smoothed contour levels, layer separation or mesh timing " << curvesOk << "/" << meshRamp << '\n';
+            ok = false;
+        }
         std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
         return ok;

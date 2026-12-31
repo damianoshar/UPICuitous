@@ -6011,6 +6011,13 @@ void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<gue
     const auto mean = std::clamp (juce::roundToInt (127.0 * sum / count), 1, 127);
     window->addTextEditor ("a", juce::String (contour ? 32 : mean), contour ? "Low pitch level" : "Target level");
     window->addTextEditor ("b", contour ? "96" : "100", contour ? "High pitch level" : "Spread (%) 0-400");
+    if (contour)
+    {
+        window->addComboBox ("path", {"By pitch", "Smooth between turns"}, "Level changes");
+        auto* path = window->getComboBoxComponent ("path");
+        path->setSelectedId (1, juce::dontSendNotification);
+        path->setTooltip ("Smooth each voice and layer separately by beat time between pitch peaks and valleys.");
+    }
     window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
@@ -6021,12 +6028,91 @@ void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<gue
             if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner
                 && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
                 safe->shapeDynamics (contour, dialog->getTextEditorContents ("a"),
-                                     dialog->getTextEditorContents ("b"), material);
+                                     dialog->getTextEditorContents ("b"), material,
+                                     contour && dialog->getComboBoxComponent ("path")->getSelectedId() == 2);
         }), true);
 }
 
+namespace
+{
+// Work from the upper pitch at each onset. Keep a flat peak or valley
+// level across its full span, even with irregularly spaced attacks.
+using ContourLevels = std::map<const guerrero::MusicalEvent*, double>;
+bool smoothContourLayer (const std::vector<guerrero::MusicalEvent>& saved,
+                         const std::vector<guerrero::MusicalEvent>& displayed,
+                         ContourLevels& levels, double lowLevel, double highLevel)
+{
+    struct Attack
+    {
+        double beat = 0;
+        int pitch = 0;
+        std::vector<const guerrero::MusicalEvent*> notes;
+    };
+    std::map<guerrero::EventId, const guerrero::MusicalEvent*> selected;
+    for (const auto& note : saved)
+        if (levels.count (&note))
+            selected.emplace (note.id, &note);
+    std::map<guerrero::VoiceId, std::map<guerrero::RationalBeatTime, Attack>> voices;
+    for (const auto& event : displayed)
+        if (const auto found = selected.find (event.id); found != selected.end())
+        {
+            const auto* note = found->second;
+            auto& attack = voices[note->voiceId][event.startTime];
+            attack.beat = event.startTime.toDouble();
+            attack.pitch = std::max (attack.pitch, note->chord.empty() ? note->pitch->value : note->chord.back().value);
+            attack.notes.push_back (note);
+            selected.erase (found);
+        }
+    if (! selected.empty())
+        return false;
+    for (const auto& voice : voices)
+    {
+        std::vector<const Attack*> line;
+        for (const auto& entry : voice.second)
+            line.push_back (&entry.second);
+        const auto bounds = std::minmax_element (line.begin(), line.end(),
+            [] (const Attack* left, const Attack* right) { return left->pitch < right->pitch; });
+        const auto low = (*bounds.first)->pitch;
+        const auto high = (*bounds.second)->pitch;
+        const auto levelAt = [&] (size_t i)
+        {
+            const auto fraction = high == low ? 0.5 : (double) (line[i]->pitch - low) / (high - low);
+            return lowLevel + (highLevel - lowLevel) * fraction;
+        };
+        size_t left = 0;
+        const auto ramp = [&] (size_t right)
+        {
+            const double span = line[right]->beat - line[left]->beat;
+            if (right != left && span <= 0.0)
+                return false;
+            for (size_t i = left; i <= right; ++i)
+            {
+                const auto t = right == left ? 0.0 : (line[i]->beat - line[left]->beat) / span;
+                const double level = levelAt (left) + (levelAt (right) - levelAt (left)) * t;
+                for (auto* note : line[i]->notes)
+                    levels.at (note) = level;
+            }
+            left = right;
+            return true;
+        };
+        for (size_t i = 0; i < line.size();)
+        {
+            auto end = i;
+            while (end + 1 < line.size() && line[end + 1]->pitch == line[i]->pitch)
+                ++end;
+            const bool turn = i == 0 || end + 1 == line.size()
+                || (line[i - 1]->pitch < line[i]->pitch) == (line[end + 1]->pitch < line[i]->pitch);
+            if (turn && (! ramp (i) || (end != i && ! ramp (end))))
+                return false;
+            i = end + 1;
+        }
+    }
+    return true;
+}
+}
+
 bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
-                                              std::optional<guerrero::MaterialId> material)
+                                              std::optional<guerrero::MaterialId> material, bool smooth)
 {
     std::uint32_t first = 0, second = 0;
     if (! readUnsignedNumber (a, first) || first == 0 || first > 127
@@ -6042,6 +6128,20 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
         { return note->isGraceNote() || note->dynamics <= 0.0; }), notes.end());
     if (notes.empty())
         return false;
+    ContourLevels ramps;
+    if (contour && smooth)
+    {
+        for (auto* note : notes)
+            ramps.emplace (note, 0.0);
+        const auto& saved = document->composition();
+        const auto& displayed = workingTupletMesh && tupletMeshPreview != nullptr ? *tupletMeshPreview : saved;
+        if (! smoothContourLayer (saved.events, displayed.events, ramps, first, second)
+            || ! smoothContourLayer (saved.secondLayer, displayed.secondLayer, ramps, first, second))
+        {
+            status.setText ("Could not resolve the displayed attack times.", juce::dontSendNotification);
+            return false;
+        }
+    }
     const auto input = [contour] (const auto& note) -> double
     {
         if (contour)
@@ -6071,7 +6171,8 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
     {
         const auto value = input (*note);
         const auto fraction = high == low ? 0.5 : (value - low) / (high - low);
-        const auto level = contour ? first + ((double) second - first) * fraction
+        const auto level = ! ramps.empty() ? ramps.at (note)
+                         : contour ? first + ((double) second - first) * fraction
                                    : first + (value - mean) * spread;
         const double output = std::clamp (std::lround (level), 1L, 127L) / 127.0;
         if (output == note->dynamics)
