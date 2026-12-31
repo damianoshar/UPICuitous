@@ -8260,7 +8260,7 @@ public:
             chordAcrossRegisters.id = 1;
             chordAcrossRegisters.voiceId = 1;
             chordAcrossRegisters.pitch = QuarterTonePitch {4}; // D1, on the 15mb bass staff.
-            chordAcrossRegisters.chord = {{52}, {94}, {142}}; // D3, B4, B6.
+            chordAcrossRegisters.chord = {{52}, {72}, {94}, {120}, {142}}; // D3, C4, B4, C6, B6.
             chordAcrossRegisters.duration = RationalBeatTime (1, 1);
             chordAcrossRegisters.materialId = 3;
             registerScore.events.push_back (chordAcrossRegisters);
@@ -8281,9 +8281,45 @@ public:
                 const auto flavourRegisters = registerView.createComponentSnapshot (registerBounds);
                 std::vector<int> staffLines;
                 for (int y = 32; y < height - 46; ++y)
-                    if (blankRegisters.getPixelAt (615, y) == juce::Colour (0xff657184))
+                    if (blankRegisters.getPixelAt (615, y) == juce::Colours::white)
                         staffLines.push_back (y);
                 bool registersOk = staffLines.size() == 20 && staffLines.back() - staffLines.front() >= minimumSpan;
+                if (registersOk)
+                {
+                    const auto gap = staffLines[5] - staffLines[0];
+                    for (int i = 5; i < 20; ++i)
+                        registersOk &= std::abs (staffLines[i] - staffLines[i - 5] - gap) <= 1;
+                    if (height == 471)
+                    {
+                        registersOk &= gap == 93;
+                        for (int base : {0, 5, 10, 15})
+                        {
+                            bool yellowClef = false;
+                            for (int x = 508; x < 533; ++x)
+                                for (int y = staffLines[base]; y <= staffLines[base + 4]; ++y)
+                                    yellowClef |= blankRegisters.getPixelAt (x, y) == juce::Colours::yellow;
+                            if (! yellowClef)
+                                std::cout << "FAIL missing yellow clef " << base << '\n';
+                            registersOk &= yellowClef;
+                        }
+                        // C6 below the upper treble staff and C4 above the ordinary bass staff.
+                        for (int y : {staffLines[4] + 10, staffLines[10] - 10})
+                        {
+                            const bool ledgerOk = blankRegisters.getPixelAt (567, y) == juce::Colours::black
+                                && soundedRegisters.getPixelAt (567, y) == juce::Colours::white
+                                && soundedRegisters.getPixelAt (574, y) == compositionlab::materialColour (3);
+                            if (! ledgerOk)
+                                std::cout << "FAIL ledger at " << y << " blank "
+                                          << blankRegisters.getPixelAt (567, y).toString() << " line "
+                                          << soundedRegisters.getPixelAt (567, y).toString() << " note "
+                                          << soundedRegisters.getPixelAt (574, y).toString() << '\n';
+                            registersOk &= ledgerOk;
+                        }
+                        for (int i = 1; i < 20; ++i)
+                            if (i % 5 != 0)
+                                registersOk &= staffLines[i] - staffLines[i - 1] == 10;
+                    }
+                }
                 if (registersOk)
                     for (int line = 2; line < 20; line += 5)
                     {
@@ -8293,9 +8329,11 @@ public:
                             && flavourRegisters.getPixelAt (574, y) == juce::Colours::white
                             && soundedRegisters.getPixelAt (574, y) != blankRegisters.getPixelAt (574, y);
                     }
+                if (! registersOk)
+                    std::cout << "FAIL register guide height " << height << '\n';
                 return registersOk;
             };
-            const bool registersOk = checkRegisters (234, 105) && checkRegisters (392, 235);
+            const bool registersOk = checkRegisters (234, 105) && checkRegisters (392, 235) && checkRegisters (471, 319);
             if (! registersOk)
                 std::cout << "FAIL four vertical staff registers, chord pitch placement or score colouring\n";
             ok = ok && registersOk;

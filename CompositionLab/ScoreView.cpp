@@ -127,7 +127,7 @@ class ScoreView::VerticalStaffWindow final : public juce::DocumentWindow
     class Guide final : public juce::Component
     {
     public:
-        explicit Guide (ScoreView& scoreView) : score (scoreView) { setSize (170, 370); }
+        explicit Guide (ScoreView& scoreView) : score (scoreView) { setSize (170, 417); }
 
         void paint (juce::Graphics& g) override
         {
@@ -1280,7 +1280,7 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
         return;
     juce::Graphics::ScopedSaveState clip (g);
     g.reduceClipRegion (area.toNearestInt());
-    g.setColour (juce::Colour (0xff151820));
+    g.setColour (juce::Colours::black);
     g.fillRect (area);
     g.setColour (juce::Colour (0xff414756));
     g.drawRect (area, 1.0f);
@@ -1309,7 +1309,7 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
         return;
     // Keep the number of scrollable rows stable while giving sparse guides
     // up to a ten-pixel staff space (two diatonic steps).
-    const auto rowHeight = std::min (314.0f, content.getHeight() / (float) (end - first));
+    const auto rowHeight = std::min (393.0f, content.getHeight() / (float) (end - first));
     for (int row = first; row < end; ++row)
     {
         const auto& staff = staves[(size_t) row];
@@ -1330,16 +1330,24 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
 void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
                                         const VerticalStaffRow& row) const
 {
-    const auto step = music.getHeight() / 58.0f;
-    const auto y = [&](int line) { return music.getCentreY() + step * (28.0f - (float) line); };
+    // Frame 162637 has ten pixels per staff space and 93 between centres.
+    // In short panes compress the inter-staff gaps before shrinking the notes.
+    const auto step = std::min (5.0f, music.getHeight() / 58.0f);
+    const auto spacing = (music.getHeight() - 18.0f * step) / 3.0f;
+    const auto y = [&] (const VerticalStaffRegister& staff, int line)
+    {
+        const auto index = &staff - kVerticalStaffRegisters;
+        return music.getCentreY() + spacing * (1.5f - (float) index)
+             + step * (float) (staff.bottomLine + 4 - line);
+    };
     for (const auto& staff : kVerticalStaffRegisters)
     {
-        g.setColour (juce::Colour (0xff657184));
+        g.setColour (juce::Colours::white);
         for (int line = staff.bottomLine; line <= staff.bottomLine + 8; line += 2)
-            g.drawHorizontalLine (juce::roundToInt (y (line)), music.getX(), music.getRight());
+            g.drawHorizontalLine (juce::roundToInt (y (staff, line)), music.getX() + step * 5.0f, music.getRight());
         const auto clefLine = staff.bottomLine + (staff.bass ? 6 : 2);
-        g.setColour (juce::Colour (0xffb3becf));
-        drawClef (g, staff.bass, music.getX() + 1.0f, y (clefLine), step * 2.0f);
+        g.setColour (juce::Colours::yellow);
+        drawClef (g, staff.bass, music.getX() + 1.0f, y (staff, clefLine), step * 2.0f);
         if (staff.transposition[0] != '\0')
             g.drawText (staff.transposition, (int) music.getX() + (step < 4.0f ? 16 : 0),
                         juce::roundToInt (staff.bass ? music.getBottom() - 12.0f : music.getY() - 2.0f),
@@ -1354,21 +1362,20 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
         const auto [pitch, flats] = note;
         const auto written = guerrero::spellQuarterTonePitch ({pitch}, flats);
         const int line = (written.octave - row.octaveOffset) * 7 + written.step;
-        const auto py = y (line);
+        const auto& staff = *std::find_if (std::begin (kVerticalStaffRegisters),
+                                           std::end (kVerticalStaffRegisters) - 1,
+                                           [line] (const auto& entry) { return line < entry.bottomLine + 11; });
+        const auto py = y (staff, line);
         if (py < music.getY() || py > music.getBottom())
             continue;
         offset = line <= lastLine + 1 && ! offset;
         lastLine = line;
         const auto x = headX + (offset ? 10.0f : 0.0f);
-        g.setColour (juce::Colour (0xffd0d4de));
-        const auto bottom = std::find_if (std::begin (kVerticalStaffRegisters),
-                                         std::end (kVerticalStaffRegisters) - 1,
-                                         [line] (const auto& staff) { return line < staff.bottomLine + 11; })
-                                ->bottomLine;
-        for (int ledger = bottom - 2; ledger >= line; ledger -= 2)
-            g.drawHorizontalLine (juce::roundToInt (y (ledger)), x - 8.0f, x + 8.0f);
-        for (int ledger = bottom + 10; ledger <= line; ledger += 2)
-            g.drawHorizontalLine (juce::roundToInt (y (ledger)), x - 8.0f, x + 8.0f);
+        g.setColour (juce::Colours::white);
+        drawStaffLedgerLines (g, line, staff.bottomLine, x, y (staff, staff.bottomLine), step * 2.0f);
+        // Keep white unassigned notes distinct from the white staff.
+        g.setColour (juce::Colours::black);
+        g.fillEllipse (x - 6.0f, py - 3.5f, 12.0f, 7.0f);
         g.setColour (colour);
         g.fillEllipse (x - 5.0f, py - 2.5f, 10.0f, 5.0f);
         if (written.accidentalQuarters != 0)
