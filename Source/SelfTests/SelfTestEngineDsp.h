@@ -133,7 +133,9 @@ void upic::runDspChecks (upic::SelfTest& t)
         }
         rms = std::sqrt(sumSq / juce::jmax(1, buf.getNumSamples()));
         check(finite, "render is finite (no NaN/inf)");
-        check(peak > 0.05 && peak <= 1.0, "render peak in (0.05, 1.0]", juce::String(peak, 3));
+        check(peak > 0.05 && peak <= 1.0, "render peak in (0.05, 1.0]",
+              juce::String(peak, 3) + " (U19: renderPageOffline is called with master 0.8 at :123, so the"
+                  + " stage's ceiling is 0.9 x 0.8 = 0.72 and the 1.0 half of this bound cannot fire)");
         check(nonzero > 44100, "render not silent", juce::String(nonzero) + " nonzero samples");
         check(rms > 0.005, "render rms > 0.005", juce::String(rms, 4));
     }

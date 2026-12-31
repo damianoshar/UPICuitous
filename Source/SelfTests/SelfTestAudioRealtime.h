@@ -65,7 +65,9 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
         }
         check(outPeak > 0.01f && outPeak <= 1.5f,
               "lock-free render: getNextAudioBlock plays the snapshot",
-              juce::String(outPeak, 3) + " peak; blocks " + blockPeaks);
+              juce::String(outPeak, 3) + " peak; blocks " + blockPeaks
+                  + " (U19: this JSON carries no master, so 0.8 applies and the stage tops out at"
+                  + " 0.9 x 0.8 = 0.72; the 1.5 bound cannot fire)");
         check(mc.timerTicks.load() == 0,
               "lock-free render: no timer tick was needed (plugin-style)",
               juce::String(mc.timerTicks.load()) + " ticks");

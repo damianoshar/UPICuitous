@@ -1071,6 +1071,35 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                        + juce::String (wholeQuiet, 6) + " (spread "
                        + juce::String (partsQuiet - wholeQuiet, 9) + ")");
         }
+
+        // 6. Whose promise the ceiling is. U18's third row says a render tops out at 0.9 x master; this row
+        // says where that 0.9 x master is kept. The stage multiplies whatever master it is handed
+        // (UpicEngine.cpp:670 has no clamp in it), so the bound the suite's peak rows have been advertising
+        // is a decode-time one (PieceCodec.h:522 caps master at kMaxMasterGain) and not an engine property.
+        // Hand the engine a master past the slider's top and it renders past it, harmlessly on a float
+        // buffer and unguarded on every path that reaches it directly.
+        {
+            const std::vector<upic::SampleSlot> slots { rampSlot() };
+            const auto arcs = copies (16, 0, 1.0f, 500);
+            std::vector<float> unity (span, 0.0f), capped (span, 0.0f), uncapped (span, 0.0f);
+            { UpicEngine e; prep (e); renderInto (e, arcs, slots, nullptr, -1, 1.0f, unity.data(), span); }
+            { UpicEngine e; prep (e); renderInto (e, arcs, slots, nullptr, -1,
+                                                  upic::limits::kMaxMasterGain, capped.data(), span); }
+            { UpicEngine e; prep (e); renderInto (e, arcs, slots, nullptr, -1, 5.0f, uncapped.data(), span); }
+            const double ceiling = 0.9 * upic::limits::clampGain (5.0f);
+            check (std::abs (probeVal (unity) - 0.9) < 0.002
+                       && std::abs (probeVal (capped) - 1.35) < 0.003
+                       && std::abs (probeVal (uncapped) - 4.5) < 0.02
+                       && std::abs (ceiling - 1.35) < 1.0e-6,
+                   "U19 the ceiling of a render is a decode-time promise rather than a property of render",
+                   "the same saturated page at master 1.0 -> " + juce::String (probeVal (unity), 4)
+                       + ", at the slider top " + juce::String (upic::limits::kMaxMasterGain, 1) + " -> "
+                       + juce::String (probeVal (capped), 4) + ", and handed 5.0 -> "
+                       + juce::String (probeVal (uncapped), 4) + " (booked 0.9000 / 1.3500 / 4.5000):"
+                       + " clampGain (5.0) = " + juce::String (upic::limits::clampGain (5.0f), 1)
+                       + " is what holds the product to 0.9 x 1.5 = " + juce::String (ceiling, 4)
+                       + ", and nothing in render enforces it");
+        }
     }
 
     // 19. v1.16 host latency: the host can only compensate ONE number for
