@@ -2302,7 +2302,9 @@ public:
             "enter only the replacement string.\n\n"
             "Drawing\n"
             "F draws a step. f takes the same step in silence.\n"
-            "+ and - turn by the current theta angle. P and Q turn by phi. "
+            "+ and - turn by the current theta angle. With Campos turns enabled, "
+            "+ turns right and - turns left in XY. Otherwise + turns left and - turns right. "
+            "P and Q turn by phi. "
             "R and S turn about the X axis.\n"
             "(45) sets the theta turn to 45 degrees. ?30? sets phi to 30. "
             "{-15} sets the X-axis turn to -15.\n\n"
@@ -6867,6 +6869,7 @@ bool GeneratorLabPanel::loadGrammarPreset (int passes)
         grammar["rules"] = GeneratorParam::makeText ("F=F[+F[--F]-F]");
         grammar["iterations"] = GeneratorParam::makeInteger (passes);
         const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
+        setParameterBoolean ("lsystemPlusRight", true, false);
         setParameterNumber ("angleDegrees", 45, false);
         for (const auto* key : {"iterationAngleDegrees", "phiDegrees", "xAngleDegrees", "globalRotateX",
                                 "globalRotateY", "globalRotateZ", "stepNoise", "thetaNoise", "phiNoise", "xAngleNoise"})

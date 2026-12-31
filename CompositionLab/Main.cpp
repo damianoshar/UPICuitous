@@ -3240,11 +3240,19 @@ public:
             recipe["localRulesX"] = GeneratorParam::makeText ("[(60)+F]-F");
             anglesOk = anglesOk && engine.draw (recipe, 0, drawing).empty() && drawing.segments.size() == 4
                 && headingMatches (2, -160) && headingMatches (3, 130);
+            recipe["lsystemPlusRight"] = GeneratorParam::makeBoolean (true);
+            anglesOk = anglesOk && engine.draw (recipe, 0, drawing).empty() && drawing.segments.size() == 4
+                && headingMatches (0, 90) && headingMatches (1, 60)
+                && headingMatches (2, -20) && headingMatches (3, 50);
+            recipe.erase ("lsystemPlusRight");
             recipe["localRulesX"] = GeneratorParam::makeText ("A");
             recipe["graftA"] = GeneratorParam::makeText ("+F");
             recipe["graftRestartAngles"] = GeneratorParam::makeBoolean (true);
             anglesOk = anglesOk && engine.draw (recipe, 0, drawing).empty() && drawing.segments.size() == 3
                 && headingMatches (2, 100);
+            recipe["lsystemPlusRight"] = GeneratorParam::makeBoolean (true);
+            anglesOk = anglesOk && engine.draw (recipe, 0, drawing).empty() && drawing.segments.size() == 3
+                && headingMatches (2, 80);
             recipe["iterationAngleDegrees"] = GeneratorParam::makeNumber (181);
             anglesOk = anglesOk && ! engine.draw (recipe, 0, drawing).empty();
 
@@ -3285,6 +3293,7 @@ public:
                 && panel.setParameterNumber ("stepNoise", 0.25)
                 && panel.setParameterNumber ("globalRotateX", 35)
                 && panel.loadGrammarPresetForTest (1)
+                && panel.getParameterBooleanForTest ("lsystemPlusRight")
                 && panel.getParameterNumberForTest ("stepNoise") == 0
                 && panel.getParameterNumberForTest ("globalRotateX") == 0
                 && panel.getParameterNumberForTest ("stepLength") == 10
@@ -3302,13 +3311,18 @@ public:
             const auto threePassHash = panel.previewHashForTest();
             presetsOk = presetsOk && expanded.length() == 700
                 && (juce::uint64) expanded.hashCode64() == 0xe785b3821a6915e6ULL
+                && panel.getParameterBooleanForTest ("lsystemPlusRight")
                 && panel.saveGeneratorSettingsForTest (threePassSettings.getFile())
+                && panel.setParameterBoolean ("lsystemPlusRight", false)
+                && panel.previewHashForTest() != threePassHash
                 && panel.setParameterNumber ("stepLength", 0.005)
                 && panel.getParameterNumberForTest ("stepLength") == 0.005
                 && panel.loadGeneratorSettingsForTest (threePassSettings.getFile())
+                && panel.getParameterBooleanForTest ("lsystemPlusRight")
                 && panel.getParameterNumberForTest ("stepLength") == 10
                 && panel.previewHashForTest() == threePassHash
                 && panel.loadGrammarPresetForTest (0)
+                && panel.setParameterBoolean ("lsystemPlusRight", false)
                 && panel.setParameterNumber ("stepLength", 0.1)
                 && panel.getParameterNumberForTest ("iterations") == 3
                 && panel.setParameterNumber ("angleDegrees", 25)
