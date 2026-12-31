@@ -10842,6 +10842,11 @@ public:
                             if (duration && duration->getAllSubText() == "1")
                                 ++compressed;
                         }
+                const auto midi = guerrero::exportCompositionMidi (composition);
+                const auto playback = guerrero::importMidi (midi.bytes.data(), midi.bytes.size());
+                ok = ok && midi.success && midi.notes == 7 && playback.success && playback.notes == 7
+                     && std::count_if (playback.composition.events.begin(), playback.composition.events.end(),
+                        [] (const auto& note) { return note.duration == RationalBeatTime (1, 32); }) == 3;
                 ok = ok && xml.success && notes == 4 && compressed == 3
                      && xml.lossItems.size() == 1 && xml.lossItems.front().kind == "second-layer-segments";
             }
@@ -11945,7 +11950,9 @@ private:
         const auto midiCopy = guerrero::importMidi (midiShape.bytes.data(), midiShape.bytes.size());
         shapeOk = shapeOk && midiShape.success && midiCopy.success
             && std::any_of (midiCopy.composition.events.begin(), midiCopy.composition.events.end(),
-                            [] (const auto& event) { return event.dynamics == 102.0 / 127.0; });
+                            [] (const auto& event) { return event.dynamics == 102.0 / 127.0; })
+            && std::any_of (midiCopy.composition.events.begin(), midiCopy.composition.events.end(),
+                            [] (const auto& event) { return event.dynamics == 12.0 / 127.0; });
         const auto shaped = guerrero::saveComposition (document.composition());
         const auto reloaded = guerrero::loadComposition (shaped.text);
         shapeOk = shapeOk && shaped.success && reloaded.success
