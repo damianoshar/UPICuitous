@@ -1235,10 +1235,12 @@ void upic::runMaterialChecks (upic::SelfTest& t)
     // out from this call's numSamples at :261 and cleared at :265-267. What DOES carry from block to block is the
     // arc's voice: prepare() releases every sample slot (:982), so the next call finds no slot at :1203 and
     // re-anchors through v.reset() (:1233, LivePitch.h:695-701, :127), while a slot that stays live keeps walking
-    // (v.grain.advance at :1321, LivePitch.h:158-172). Freeze does TWO things, and gate92 measured the first one on
-    // a first block: it stops the transport cursor (`step = freeze ? 0.0 : rate * invSr` at :287), which pins the x
-    // every per-sample read comes from (:1290), and it holds the grain's start (:1321, LivePitch.h:177-188), which
-    // needs a boundary 1,764 output samples away. Four rows, one engine each pair, same page and playhead.
+    // on the varispeed branch (:1348-1353) rather than the granular one (:1314-1323). U30 corrected the last two of
+    // these rows after gate92b: these arcs leave pitchMode at -1, so the unfrozen road never reached GrainCore at
+    // all, and freeze does not pin the arc's x - renderSampleArc declares its own step at :1194 with no freeze
+    // term, and the t at :1290 reads that one. What freeze does here is switch the pitch mode at :1192 and hold the
+    // grain's start at :1321, a boundary 1,764 output samples away. Four rows, one engine each pair, same page,
+    // same playhead, and the same conclusion: a first block cannot show a hold.
     {
         const int blk = 512, kBuses = 6;              // a width the block guard accepts, buses offered
         const float sentinel = 0.25f;                  // a value no render of this fixture can produce
@@ -1354,46 +1356,219 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                  " the two layouts.");
 
         check (firstDiff (h[0], k[0]) != -1 && firstDiff (h[0], a[0]) == -1 && peak (k[0]) > 0.01f,
-               "U29 the routed block that follows another is not a repeat, because the grain taps walk every sample",
+               "U29 the routed block that follows another is not a repeat, because the voice's read position walks every sample",
                "U29 one armed engine asked the same question twice, with no re-arm between: the second block differs"
                  " from the first at sample " + juce::String (firstDiff (h[0], k[0])) + " ("
                  + juce::String (diffCount (h[0], k[0])) + " of " + juce::String (blk) + " samples), peaks "
                  + juce::String (peak (h[0]), 4) + " against " + juce::String (peak (k[0]), 4)
                  + ", while the FIRST block of this engine is bit-identical to the first block of the engine in the"
                  " row above (" + juce::String (diffCount (h[0], a[0])) + " of " + juce::String (blk)
-                 + " differ). The bus count is not what moved: the granular branch calls v.grain.advance() for every"
-                 " sample (:1321) and LivePitch.h:158-172 advances both taps and the crossfade phase, rolling the"
-                 " grain start at each boundary. A slot that is still live is found again by sampleSlotFor (:1203)"
-                 " and nothing re-anchors it, so a repeated request is a LATER block of the same note - which is why"
-                 " rows 1 and 2 re-arm before comparing anything.");
+                 + " differ). The bus count is not what moved, and neither is a grain: this fixture's arcs leave"
+                 " pitchMode at -1 (Arc.h:55), the tab is 0 (UpicEngine.h:406), so effectiveMode at :235 answers 0"
+                 " and the loop takes the varispeed branch at :1348-1353, where v.pos advances by invSr * ratio for"
+                 " every sample and wraps through std::fmod. A slot that is still live is found again by"
+                 " sampleSlotFor (:1203) and nothing re-anchors it, so a repeated request is a LATER block of the"
+                 " same note - which is why rows 1 and 2 re-arm before comparing anything. U30 measures the branch"
+                 " each road is on, and the granular road at :1314-1323 moves the same way by GrainCore's taps.");
+
 
         check (firstDiff (m[0], n[0]) != -1 && firstDiff (m[0], h[0]) != -1 && firstDiff (m[0], h[0]) != 0
                && peak (n[0]) > 0.01f,
-               "U29 freeze pins the arc's x and the first block hears it, while the grain's hold needs a boundary it never reaches",
+               "U29 freeze changes which read a sample arc uses before it holds the grain, and a first block hears the switch",
                "U29 the same two blocks asked for with freeze set: they differ at sample "
                  + juce::String (firstDiff (m[0], n[0])) + " (" + juce::String (diffCount (m[0], n[0])) + " of "
                  + juce::String (blk) + " samples, peaks " + juce::String (peak (m[0]), 4) + " against "
                  + juce::String (peak (n[0]), 4) + "), and the FIRST frozen block is not the first unfrozen one"
                  " either - they part at sample " + juce::String (firstDiff (m[0], h[0])) + " ("
                  + juce::String (diffCount (m[0], h[0])) + " of " + juce::String (blk) + " differ, both peaking "
-                 + juce::String (peak (h[0]), 4) + ") - because freeze is not only a grain rule, it is the"
-                 " transport: step = freeze ? 0.0 : rate * invSr at :287, so the x the block is read at (:1290,"
-                 " t = playhead + n * step) sits at the playhead for all " + juce::String (blk) + " samples on the"
-                 " frozen road and walks at rate * invSr on the other, and that x is where the pitch is read from"
-                 " (:1304), what the taps are scaled by (:1306), and what the envelope, the edge fade and the"
-                 " intensity curve are read at (:1308, :1311, :1356). Sample 0 is the same audio both ways - t is"
-                 " the playhead there whatever step is, and the voice was anchored at :1233, so u = 0, the"
-                 " crossfade weight is 0 (LivePitch.h:149-151) and both taps sit on the anchor - which is why this"
-                 " row asks for a difference and not for a difference at a place. The grain rule cannot have moved"
-                 " a block of this size: advance (:158) and advanceHold (:177) are the same four statements up to"
-                 " the extra q += hop * qScale inside u >= hop, and u ends the block at "
-                 + juce::String ((double) blk / (0.04 * (double) sr), 3) + " of the hop (GrainCore::kHopSec = 0.04"
-                 " at LivePitch.h:112 with uStep = 1/sampleRate at :1268 and LivePitch.h:684), so the first"
-                 " boundary is output sample " + juce::String ((int) juce::roundToInt (0.04 * (double) sr))
-                 + " - block " + juce::String (1 + (int) (juce::roundToInt (0.04 * (double) sr) / blk))
-                 + " of this size. The grain SIZE matches too: :1279 takes scrubGrainMs when frozen and sampleGrainMs"
-                 " otherwise, both default to 40 ms (UpicEngine.h:409-410), and setHop returns on an equal value"
-                 " (LivePitch.h:137-141). Freeze is a hold on WHERE the arc is read, not a pause of the sound.");
+                 + juce::String (peak (h[0]), 4) + "). What separates them is which read runs, not where the arc is"
+                 " read: renderSampleArc declares its own step at :1194 as rate * invSr with no freeze term, and the"
+                 " loop's t at :1290 is inside that function, so x walks under freeze exactly as it does without"
+                 " it - the frozen step at :287 belongs to render() and drives the arc walk there. Freeze forces the"
+                 " PITCH mode to 1 at :1192 while the unfrozen road stays on the tab's 0, so one block is read by"
+                 " granular taps scaled by timeScale = abs(rate) * matDur / arcDur = 0.5 (:1200, :180) from an"
+                 " anchor of progress * matDur (:1225) and the other by a varispeed position advancing at invSr *"
+                 " ratio (:1351) - the same slot at the same level, which is what equal peaks mean here. The hold"
+                 " rule cannot have said anything yet: advance (LivePitch.h:158) and advanceHold (:177) differ only"
+                 " by q += hop * qScale inside u >= hop, and u ends a block of " + juce::String (blk) + " samples at"
+                 " " + juce::String ((double) blk / (0.04 * (double) sr), 3) + " of the hop (kHopSec = 0.04 at"
+                 " LivePitch.h:112, uStep = 1/sampleRate at :1268 and LivePitch.h:684), so the boundary this row"
+                 " never reaches is output sample " + juce::String ((int) juce::roundToInt (0.04 * (double) sr))
+                 + ". U30's rows put both roads on the same branch and measure the hold where it actually lands.");
+
+    }
+
+    // --- U30: what freeze changes on a sample arc, and where it is first heard ---------------------
+    // U29's last two rows credited freeze with pinning the arc's x, because UpicEngine.cpp:287 says
+    // `step = freeze ? 0.0 : rate * invSr`. That step is local to render() and drives the arc WALK there;
+    // renderSampleArc declares its own at :1194 (`rate * invSr`, no freeze term) and the per-sample read at :1290
+    // is inside that function, so x keeps walking under freeze. What freeze does change inside renderSampleArc is
+    // three things: the pitch mode is forced to 1 at :1192, the grain size comes from scrubGrainMs at :1279, and
+    // advanceHold replaces advance at :1321. The mode being overridden is the arc's PITCH mode, not its source
+    // mode: Arc::pitchMode defaults to -1 = follow the tab (Arc.h:55), effectiveMode returns the tab for such an
+    // arc (:233-236), and the tab defaults to 0 = varispeed (UpicEngine.h:406, applied at :407). Every fixture in
+    // this file sets a.mode = 1, which is the SOURCE field (Arc.h:41), and never sets pitchMode - so every
+    // unfrozen block this file has rendered for a sample arc took the else branch at :1348-1353 and never touched
+    // GrainCore. Four rows: which branch a render lands on (1), whether x moves under freeze (2), whether the
+    // override outranks an author's own pin (3), and where the hold is first audible (4).
+    {
+        const int blk = 512, kBuses = 6;
+        const float sentinel = 0.25f;
+        upic::Envelope flat; flat.presetFlat();
+        std::vector<upic::Envelope> envs { flat };
+        auto waves = upic::defaultWaveforms();
+        std::vector<upic::SampleSlot> slots { sineSlot (220.0) };   // one second of 220 Hz, refFreq 220
+        std::vector<upic::Channel> ch;
+        for (int id : { 4, 7, 9, 11 }) {
+            upic::Channel c; c.id = id; c.name = "C" + juce::String (id); c.gain = 1.0f;
+            ch.push_back (c);
+        }
+        auto mix4 = upic::buildChannelMix (ch);
+        // one arc per channel, all four the same: `slope` decides whether the drawn pitch moves with x, and
+        // `pitch` is the arc's own pitch mode (-1 = inherit the tab, which is what every other fixture here uses).
+        auto page = [] (double hiFreq, int pitch) {
+            upic::Page pg; pg.durationSec = 2.0;
+            int id = 960;
+            for (int chan : { 4, 7, 9, 11 }) {
+                upic::Arc a; a.id = id; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0; a.intensity = 1.0f;
+                a.channelId = chan; a.pitchMode = pitch;
+                a.points = { { 0.0, 220.0 }, { 2.0, hiFreq } };
+                pg.arcs.push_back (a);
+                ++id;
+            }
+            return pg;
+        };
+        auto peak = [] (const std::vector<float>& b) {
+            float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
+        };
+        auto kept = [sentinel] (const std::vector<float>& b) {
+            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+        };
+        auto firstDiff = [] (const std::vector<float>& x, const std::vector<float>& y) {
+            const int m = (int) juce::jmin (x.size (), y.size ());
+            for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            return -1;
+        };
+        auto diffCount = [] (const std::vector<float>& x, const std::vector<float>& y) {
+            const int m = (int) juce::jmin (x.size (), y.size ());
+            int k = 0; for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) ++k;
+            return k;
+        };
+        auto diffPointers = [&firstDiff] (const std::vector<std::vector<float>>& x,
+                                          const std::vector<std::vector<float>>& y, int buses) {
+            int d = 0;
+            for (int k = 0; k < buses; ++k) if (firstDiff (x[(size_t) k], y[(size_t) k]) != -1) ++d;
+            return d;
+        };
+        // `mode` is the tab's pitch mode, written before the first render so the mode change at :279-284 lands on
+        // an engine whose slots prepare() has already released.
+        auto arm = [sr, blk] (UpicEngine& e, int mode) {
+            e.prepare ((double) sr, blk);
+            e.setOverloadGuardEnabled (false);
+            e.setChannelFilter (-1);
+            e.setSamplePitchMode (mode);
+        };
+        auto call = [&waves, &envs, &slots, &mix4, blk, kBuses, sentinel] (
+                UpicEngine& e, const upic::Page& pg, std::vector<std::vector<float>>& outs,
+                double playhead, bool freeze) {
+            outs.assign ((size_t) kBuses, std::vector<float> ((size_t) blk, sentinel));
+            std::vector<float*> ptrs ((size_t) kBuses);
+            for (int k = 0; k < kBuses; ++k) ptrs[(size_t) k] = outs[(size_t) k].data ();
+            e.render (pg, playhead, waves, envs, slots, ptrs[0], ptrs[1], blk, 1.0f, 1.0, freeze,
+                      nullptr, nullptr, nullptr, &mix4, ptrs.data (), kBuses);
+        };
+        const upic::Page flatArc = page (220.0, -1);      // drawn flat: the pitch does not depend on x
+        const upic::Page slope = page (880.0, -1);        // 220 -> 880 across the page: it very much does
+        const upic::Page pinned = page (220.0, 0);        // the author pins varispeed with pitchMode = 0
+        std::vector<std::vector<float>> vz0, fz0, gr1, sf, su, late, p0f, p0u, inhF;
+        std::vector<std::vector<float>> rb1, rb2, rb3, rb4, rf1, rf2, rf3, rf4;
+        UpicEngine e1, e2, e3, e4, e5, e6, e7, e8;
+        arm (e1, 0); call (e1, flatArc, vz0, 0.5, false);        // row 1: the tab's varispeed branch
+        arm (e2, 0); call (e2, flatArc, fz0, 0.5, true);          // row 1: frozen, still tab 0 - :1192 switches
+        arm (e3, 1); call (e3, flatArc, gr1, 0.5, false);         // row 1: the granular branch asked for directly
+        arm (e4, 1); call (e4, slope, sf, 0.5, true);             // row 2: sloped, granular, frozen
+        arm (e5, 1); call (e5, slope, su, 0.5, false);            // row 2: the same, not frozen
+        arm (e6, 1); call (e6, slope, late, 0.53, false);         // row 2: moved off the material's own period
+        arm (e7, 0); call (e7, pinned, p0f, 0.5, true);           // row 3: pitchMode pinned to 0, frozen
+        arm (e7, 0); call (e7, pinned, p0u, 0.5, false);          // row 3: same engine, re-armed, not frozen
+        arm (e8, 0); call (e8, flatArc, inhF, 0.5, true);         // row 3: an inherited arc, frozen
+        arm (e1, 1);                                              // row 4: two roads, one branch, four blocks
+        call (e1, flatArc, rb1, 0.5, false);
+        call (e1, flatArc, rb2, 0.5, false);
+        call (e1, flatArc, rb3, 0.5, false);
+        call (e1, flatArc, rb4, 0.5, false);
+        arm (e2, 1);
+        call (e2, flatArc, rf1, 0.5, true);
+        call (e2, flatArc, rf2, 0.5, true);
+        call (e2, flatArc, rf3, 0.5, true);
+        call (e2, flatArc, rf4, 0.5, true);
+        const int boundary = (int) juce::roundToInt (upic::GrainCore::kHopSec * (double) sr);
+
+        check (firstDiff (fz0[0], gr1[0]) == -1 && firstDiff (vz0[0], gr1[0]) != -1
+               && peak (gr1[0]) > 0.01f && kept (gr1[5]) == blk,
+               "U30 freeze picks the granular branch for a first block, and a granular first block is the same audio frozen or not",
+               "U30 three engines, the same flat arc, the same playhead: frozen on the tab's default 0 and unfrozen"
+                 " on the tab set to 1 agree at sample " + juce::String (firstDiff (fz0[0], gr1[0])) + " (of "
+                 + juce::String (blk) + " samples, " + juce::String (diffCount (fz0[0], gr1[0])) + " differ) while"
+                 " the unfrozen default branch parts from the same pointer at sample "
+                 + juce::String (firstDiff (vz0[0], gr1[0])) + " (" + juce::String (diffCount (vz0[0], gr1[0]))
+                 + " of " + juce::String (blk) + "). Freeze never touched the x or the taps - it took the arc off"
+                 " the branch the tab chose: :1192 assigns mode 1, and the branch the fixture is on without it is"
+                 " :1348-1353, because pitchMode is -1 (Arc.h:55), effectiveMode answers the tab (:235) and the tab"
+                 " defaults to 0 (UpicEngine.h:406). A first block on the granular branch is the same audio either"
+                 " way because advance and advanceHold (LivePitch.h:158, :177) cannot part before the hop, and"
+                 " scrubGrainMs and sampleGrainMs are both 40 ms (UpicEngine.h:409-410) so :1281 changes nothing."
+                 " Output 0 peaks " + juce::String (peak (gr1[0]), 4) + " and output 5 keeps "
+                 + juce::String (kept (gr1[5])) + " of " + juce::String (blk) + " sentinels.");
+
+        check (firstDiff (sf[0], su[0]) == -1 && peak (su[0]) > 0.01f && firstDiff (su[0], late[0]) != -1,
+               "U30 the sample arc's x keeps walking under freeze, so a sloped arc sounds the same frozen as not",
+               "U30 an arc drawn 220 -> 880 over the page, both roads on the granular branch: the frozen block and"
+                 " the unfrozen one differ at sample " + juce::String (firstDiff (sf[0], su[0])) + " ("
+                 + juce::String (diffCount (sf[0], su[0])) + " of " + juce::String (blk) + " samples), peaks "
+                 + juce::String (peak (sf[0]), 4) + " against " + juce::String (peak (su[0]), 4)
+                 + ", while a different playhead moves the block - 0.5 against 0.53 differs at sample "
+                 + juce::String (firstDiff (su[0], late[0])) + " (" + juce::String (diffCount (su[0], late[0]))
+                 + " of " + juce::String (blk) + "). The x therefore is read at a different place in every sample"
+                 " of a frozen block: the step the loop uses is declared inside renderSampleArc at :1194 as"
+                 " rate * invSr with no freeze term, and :1290's t = playhead + n * step is in that function, so"
+                 " the frozen step at :287 - which belongs to render() and drives the arc walk - never reaches it."
+                 " On a pitch that walks with x a pinned x and a walking one could not sound the same; the"
+                 " playhead does move the block, so the read is keyed to x, and freeze does not stop it.");
+
+        check (firstDiff (p0f[0], p0u[0]) != -1 && diffPointers (p0f, inhF, kBuses) == 0
+               && peak (p0f[0]) > 0.01f,
+               "U30 freeze outranks the arc's own pitch mode, which is what a drawn arc inherits rather than chooses",
+               "U30 an arc that PINS pitchMode = 0, so the author's choice is varispeed: frozen against unfrozen"
+                 " differs at sample " + juce::String (firstDiff (p0f[0], p0u[0])) + " ("
+                 + juce::String (diffCount (p0f[0], p0u[0])) + " of " + juce::String (blk) + "), and the same"
+                 " frozen render of an arc that merely inherits the tab's 0 agrees with it on "
+                 + juce::String (diffPointers (p0f, inhF, kBuses)) + " of " + juce::String (kBuses)
+                 + " pointers, peaking " + juce::String (peak (p0f[0]), 4) + " - after the override the two arcs have"
+                 " the same mode, the same anchor and the same taps, so they cannot be told apart. That is the"
+                 " shape of :1192: `if (freeze) mode = 1` runs after effectiveMode (:233-236) has already read the"
+                 " arc's own pitchMode (Arc.h:55) or the tab's (UpicEngine.h:406), so a page that says varispeed"
+                 " plays granular while the transport is frozen and varispeed again the moment it is not. Nothing"
+                 " in the app tells the user that: the freeze control is a transport flag.");
+
+        check (firstDiff (rb1[0], rf1[0]) == -1 && firstDiff (rb3[0], rf3[0]) == -1
+               && firstDiff (rb4[0], rf4[0]) != -1 && peak (rf4[0]) > 0.01f,
+               "U30 freeze is heard at the grain boundary, three blocks into a session and nowhere before it",
+               "U30 two engines, both on the granular branch, four consecutive blocks with no re-arm between them:"
+                 " block 1 differs at sample " + juce::String (firstDiff (rb1[0], rf1[0])) + ", block 2 at "
+                 + juce::String (firstDiff (rb2[0], rf2[0])) + ", block 3 at "
+                 + juce::String (firstDiff (rb3[0], rf3[0])) + " and block 4 at "
+                 + juce::String (firstDiff (rb4[0], rf4[0])) + " inside it ("
+                 + juce::String (diffCount (rb4[0], rf4[0])) + " of " + juce::String (blk) + " samples, peaks "
+                 + juce::String (peak (rb4[0]), 4) + " against " + juce::String (peak (rf4[0]), 4)
+                 + "). That is where the hold lives: advance (LivePitch.h:158-172) and advanceHold (:177-188) are"
+                 " the same four statements up to q += hop * qScale inside u >= hop, u grows by uStep = 1/sr per"
+                 " sample (:1268, LivePitch.h:684) and hop is kHopSec = 0.04 (LivePitch.h:112), so the first"
+                 " boundary is output sample " + juce::String (boundary) + " - the "
+                 + juce::String (boundary - 3 * blk) + "th sample of block 4, which is the first block where the"
+                 " rolling road's q has moved on by hop * qScale (qScale = timeScale = 0.5 at :1278, :180) and the"
+                 " holding road's has not, so three blocks of a held grain sound exactly like three blocks of a"
+                 " rolling one; the freeze is a promise about the fourth.");
     }
 }
 
