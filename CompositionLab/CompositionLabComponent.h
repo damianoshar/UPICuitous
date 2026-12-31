@@ -353,6 +353,8 @@ public:
                           const juce::String& tones, const juce::String& material)
     { return editHarmonicGuides (std::nullopt, scale, material, std::make_pair (interval, tones)); }
     bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
+    bool applyDynamicsPatternForTest (const juce::String& text, std::optional<guerrero::MaterialId> material = {})
+    { return applyDynamicsPattern (text, material); }
     bool shapeDynamicsForTest (bool contour, const juce::String& a, const juce::String& b,
                                std::optional<guerrero::MaterialId> material = std::nullopt, bool smooth = false)
     { return shapeDynamics (contour, a, b, material, smooth); }
@@ -415,6 +417,9 @@ private:
                              std::optional<std::pair<juce::String, juce::String>> scaleSettings = {},
                              bool sounding = true, const juce::String& seed = {}, const juce::String& ranges = {});
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
+    void showDynamicsPattern (std::optional<guerrero::MaterialId> material);
+    bool applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material);
+    juce::String lastDynamicsPattern {"mf+accent, ., p"};
     void showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material);
     bool shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
                         std::optional<guerrero::MaterialId> material, bool smooth);

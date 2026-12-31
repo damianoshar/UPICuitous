@@ -5890,16 +5890,183 @@ bool CompositionLabComponent::setSelectedCategory (const juce::String& text, boo
     return true;
 }
 
+namespace
+{
+constexpr std::array<double, 9> dynamicPalette {0.05, 0.15, 0.25, 0.36, 0.50, 0.65, 0.77, 0.87, 0.96};
+
+bool assignDynamic (guerrero::MusicalEvent& event, std::optional<double> level, guerrero::WrittenDynamic written)
+{
+    if ((! level || event.dynamics == *level) && event.hasDynamicMark() && event.writtenDynamic() == written)
+        return false;
+    if (level)
+        event.dynamics = *level;
+    event.setWrittenDynamic (written);
+    event.notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
+    return true;
+}
+
+struct ExpressionStep
+{
+    std::optional<double> level;
+    std::optional<guerrero::WrittenDynamic> dynamic;
+    std::uint8_t articulations = 0;
+
+    bool parse (const juce::String& step)
+    {
+        if (step == ".")
+            return true;
+        if (step.isEmpty() || step.endsWithChar ('+'))
+            return false;
+        for (const auto& part : juce::StringArray::fromTokens (step, "+", ""))
+        {
+            const auto token = part.trim().toLowerCase();
+            if (token.isEmpty())
+                return false;
+            const auto* mark = std::find_if (std::begin (guerrero::kWrittenArticulations),
+                std::end (guerrero::kWrittenArticulations), [&] (const auto& item)
+                { return token == item.xml || token.equalsIgnoreCase (item.label); });
+            if (mark != std::end (guerrero::kWrittenArticulations))
+            {
+                const auto bit = static_cast<std::uint8_t> (mark->mark);
+                if (articulations & bit)
+                    return false;
+                articulations |= bit;
+                continue;
+            }
+            if (dynamic)
+                return false;
+            for (double value : dynamicPalette)
+                if (token == guerrero::dynamicMarkName (value))
+                {
+                    level = value;
+                    dynamic = guerrero::WrittenDynamic::Automatic;
+                }
+            for (size_t i = 1; i < guerrero::kWrittenDynamicNames.size(); ++i)
+                if (token == guerrero::kWrittenDynamicNames[i])
+                {
+                    dynamic = static_cast<guerrero::WrittenDynamic> (i);
+                    if (*dynamic == guerrero::WrittenDynamic::Ffff)
+                        level = 1.0;
+                }
+            if (! dynamic)
+                return false;
+        }
+        return dynamic || articulations;
+    }
+};
+}
+
+void CompositionLabComponent::showDynamicsPattern (std::optional<guerrero::MaterialId> material)
+{
+    juce::String patternTitle = "Apply pattern";
+    if (material)
+        patternTitle << " (material " << juce::String (*material) << ")";
+    auto* window = new juce::AlertWindow (patternTitle,
+        "Separate attacks with commas. Use + to combine signs and . to skip an attack. "
+        "The pattern repeats in each voice and layer.\n"
+        "Try mf+accent, ., p, sfz.\n"
+        "Use accent, staccato, staccatissimo, marcato, tenuto, trill, tremolo or fermata.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("pattern", lastDynamicsPattern, "Dynamics and articulations");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
+         revision = document->revision(), selection = scoreView.selectedEvents(), material] (int result)
+        {
+            if (result == 1 && safe && dialog && safe->document == owner
+                && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
+                safe->applyDynamicsPattern (dialog->getTextEditorContents ("pattern"), material);
+        }), true);
+}
+
+bool CompositionLabComponent::applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material)
+{
+    const auto fail = [this] (const juce::String& message)
+    {
+        status.setText (message, juce::dontSendNotification);
+        return false;
+    };
+    const auto tokens = juce::StringArray::fromTokens (text.trim(), ",", "");
+    if (tokens.isEmpty() || text.trim().endsWithChar (','))
+        return fail ("Enter a pattern such as mf+accent, ., p.");
+    std::vector<ExpressionStep> steps;
+    for (const auto& token : tokens)
+        if (! steps.emplace_back().parse (token.trim()))
+            return fail ("Invalid pattern step " + juce::String ((int) steps.size()) + ". Use one dynamic, articulations or .");
+
+    using Event = guerrero::MusicalEvent;
+    std::set<Event*> pending;
+    for (auto* note : selectedPitchedEvents (material))
+        if (! note->isGraceNote() && note->dynamics > 0.0)
+            pending.insert (note);
+    if (pending.empty())
+        return fail ("Select sounding notes first.");
+    auto& saved = document->composition();
+    const auto& displayed = workingTupletMesh && tupletMeshPreview ? *tupletMeshPreview : saved;
+    std::vector<std::pair<Event*, const ExpressionStep*>> changes;
+    const auto plan = [&] (auto& events, const auto& visible)
+    {
+        std::map<guerrero::EventId, Event*> selected;
+        for (auto& note : events)
+            if (pending.count (&note))
+                selected.emplace (note.id, &note);
+        std::map<guerrero::VoiceId, std::map<guerrero::RationalBeatTime, std::vector<Event*>>> attacks;
+        for (const auto& point : visible)
+            if (const auto it = selected.find (point.id); it != selected.end())
+            {
+                attacks[point.voiceId][point.startTime].push_back (it->second);
+                pending.erase (it->second);
+                selected.erase (it);
+            }
+        for (const auto& voice : attacks)
+        {
+            size_t index = 0;
+            for (const auto& onset : voice.second)
+            {
+                const auto& step = steps[index++ % steps.size()];
+                for (auto* note : onset.second)
+                    changes.emplace_back (note, &step);
+            }
+        }
+    };
+    plan (saved.events, displayed.events);
+    plan (saved.secondLayer, displayed.secondLayer);
+    if (! pending.empty())
+        return fail ("Could not resolve the displayed attack times.");
+
+    int changed = 0;
+    for (const auto& [note, step] : changes)
+    {
+        const auto before = note->writtenArticulations;
+        note->writtenArticulations |= step->articulations;
+        const bool marked = step->dynamic && assignDynamic (*note, step->level, *step->dynamic);
+        if (marked || before != note->writtenArticulations)
+            ++changed;
+    }
+    lastDynamicsPattern = text.trim();
+    if (changed)
+    {
+        if (! recordDocumentChange ("Apply dynamics and articulations pattern"))
+            return false;
+        refreshAfterEdit();
+    }
+    status.setText ("Pattern changed " + juce::String (changed) + " events.", juce::dontSendNotification);
+    return true;
+}
+
 void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::MaterialId> material)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return;
-    constexpr std::array<double, 9> levels {0.05, 0.15, 0.25, 0.36, 0.50, 0.65, 0.77, 0.87, 0.96};
+    constexpr auto levels = dynamicPalette;
     constexpr int writtenOffset = (int) levels.size();
     constexpr int removeRepeats = writtenOffset + (int) guerrero::kWrittenDynamicNames.size();
     constexpr int balance = removeRepeats + 1;
     constexpr int contour = balance + 1;
-    constexpr int firstArticulation = contour + 1;
+    constexpr int pattern = contour + 1;
+    constexpr int firstArticulation = pattern + 1;
     constexpr int firstTechnique = firstArticulation + (int) std::size (guerrero::kWrittenArticulations);
     constexpr int firstMaterial = firstTechnique + (int) std::size (guerrero::kWrittenTechniques);
     juce::PopupMenu menu;
@@ -5960,12 +6127,13 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
     }
     menu.addSubMenu ("Techniques", techniques);
     menu.addSeparator();
+    menu.addItem (pattern, "Apply pattern...", hasPitchedSelection);
     menu.addItem (balance, "Balance dynamics...", hasPitchedSelection);
     menu.addItem (contour, "Follow pitch contour...", hasPitchedSelection);
     menu.addItem (removeRepeats, "Hide repeated dynamics");
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editDynamicsButton),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats, balance, contour,
+         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats, balance, contour, pattern,
          writtenOffset, firstArticulation, firstTechnique, firstMaterial, material, materials = std::move (materials)] (int item)
         {
             if (item == 0 || safe == nullptr || safe->document != owner || owner->revision() != revision
@@ -5977,6 +6145,8 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
                 safe->setSelectedTechnique (static_cast<std::uint8_t> (item - firstTechnique), material);
             else if (item >= firstArticulation)
                 safe->toggleSelectedArticulation (guerrero::kWrittenArticulations[item - firstArticulation].mark, material);
+            else if (item == pattern)
+                safe->showDynamicsPattern (material);
             else if (item == balance || item == contour)
                 safe->showDynamicsShape (item == contour, material);
             else if (item == removeRepeats)
@@ -6223,14 +6393,8 @@ bool CompositionLabComponent::editSelectedDynamics (std::optional<double> level,
     {
         for (auto& event : events)
             if (event.pitch && ! event.isGraceNote() && targeted (event, ids)
-                && ((level && event.dynamics != *level) || ! event.hasDynamicMark() || event.writtenDynamic() != written))
-            {
-                if (level)
-                    event.dynamics = *level;
-                event.setWrittenDynamic (written);
-                event.notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
+                && assignDynamic (event, level, written))
                 ++changed;
-            }
     };
     const auto hideRepeats = [&] (auto& events, const auto& ids)
     {

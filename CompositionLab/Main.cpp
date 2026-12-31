@@ -12725,6 +12725,36 @@ private:
                     return false;
             return true;
         };
+        const auto patternUndo = document.undoCount();
+        bool patternOk = selectCurves();
+        for (auto invalid : {"", "p,,f", "mf, f+", "sfz+ff", "p, unknown", "ff,", "trill+trill"})
+            patternOk &= ! lab->applyDynamicsPatternForTest (invalid);
+        patternOk = patternOk && document.identity() == curveIdentity && document.undoCount() == patternUndo
+            && lab->applyDynamicsPatternForTest ("mf+Accent, ., sfz+tenuto, ffff", 0);
+        const auto& patterned = document.composition();
+        patternOk = patternOk && patterned.events[0].dynamics == 0.65
+            && patterned.events[0].hasWrittenArticulation (Articulation::Accent)
+            && patterned.events[1].writtenDynamic() == WrittenDynamic::Sfz && patterned.events[1].dynamics == 0.5
+            && patterned.events[2].writtenDynamic() == WrittenDynamic::Sfz
+            && patterned.events[2].hasWrittenArticulation (Articulation::Tenuto)
+            && patterned.events[2].dynamics == 0.5 && patterned.events[2].chord == curves.events[2].chord
+            && patterned.events[6].writtenDynamic() == WrittenDynamic::Sfz
+            && patterned.events[6].hasWrittenArticulation (Articulation::Tenuto)
+            && patterned.events[3].writtenDynamic() == WrittenDynamic::Ffff && patterned.events[3].dynamics == 1
+            && patterned.events[4].dynamics == 0.65 && patterned.events[5].dynamics == 0.5
+            && patterned.events[7].dynamics == 0.65 && patterned.events[8].dynamics == 0.5
+            && patterned.secondLayer[0].dynamics == 0.65 && ! patterned.secondLayer[1].hasDynamicMark()
+            && patterned.secondLayer[2].writtenDynamic() == WrittenDynamic::Sfz
+            && document.undoCount() == patternUndo + 1;
+        patternOk = patternOk && selectCurves()
+            && lab->applyDynamicsPatternForTest ("mf+accent, ., sfz+tenuto, ffff", 0)
+            && document.undoCount() == patternUndo + 1;
+        lab->undoDocument();
+        if (! patternOk || document.identity() != curveIdentity)
+        {
+            std::cout << "FAIL expression pattern validation, attack grouping, filters or undo\n";
+            ok = false;
+        }
         bool curvesOk = selectCurves() && lab->shapeDynamicsForTest (true, "20", "120", 0, true);
         const auto& shapedScore = document.composition();
         const int expectedLevels[] {20, 45, 120, 120, 95, 20, 120, 70};
@@ -12763,7 +12793,21 @@ private:
             std::cout << "FAIL smoothed contour levels, layer separation or mesh timing " << curvesOk << "/" << meshRamp << '\n';
             ok = false;
         }
-        std::cout << (ok ? "Dynamics: palette, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
+        const bool meshPattern = lab->toggleWorkingTupletMeshForTest() && selectCurves()
+            && lab->applyDynamicsPatternForTest ("pp, f+staccato")
+            && document.composition().events[0].dynamics == 0.25
+            && document.composition().events[1].dynamics == 0.77
+            && document.composition().events[1].hasWrittenArticulation (Articulation::Staccato)
+            && document.composition().events[1].startTime == guerrero::RationalBeatTime (1, 5)
+            && document.composition().events[2].dynamics == 0.25
+            && lab->toggleWorkingTupletMeshForTest();
+        lab->undoDocument();
+        if (! meshPattern || document.identity() != meshIdentity)
+        {
+            std::cout << "FAIL expression pattern under tuplet mesh\n";
+            ok = false;
+        }
+        std::cout << (ok ? "Dynamics: palette, expression patterns, repeated marks by voice and layer, unchanged MIDI after cleanup, and undo"
                          : "FAIL selection dynamics palette or repeated markings") << '\n';
         return ok;
     }
