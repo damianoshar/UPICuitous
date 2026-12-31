@@ -1226,5 +1226,174 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                  " right ear would hear its own previous block; the app clears each bus it offers every block"
                  " (MainComponentAudio.cpp:634-635), which is the only reason the same layout is silent there.");
     }
+
+    // --- U29: the bus count is per call, the voices are per session ------------------------------------
+    // U28 varied the negotiated bus count across engines. MainComponentAudio.cpp:598 reads outCh from an atomic
+    // EVERY callback and :609 clamps it into scoreChannelCount, so a host can move the count between blocks of one
+    // session - and nothing in the engine stores it: routedChannelCount is a defaulted parameter
+    // (UpicEngine.h:198-208) with exactly four reads, :665, :714, :725 and :730, and the bucket rows are re-laid
+    // out from this call's numSamples at :261 and cleared at :265-267. What DOES carry from block to block is the
+    // arc's voice: prepare() releases every sample slot (:982), so the next call finds no slot at :1203 and
+    // re-anchors through v.reset() (:1233, LivePitch.h:695-701, :127), while a slot that stays live keeps walking
+    // (v.grain.advance at :1321, LivePitch.h:158-172). Freeze does TWO things, and gate92 measured the first one on
+    // a first block: it stops the transport cursor (`step = freeze ? 0.0 : rate * invSr` at :287), which pins the x
+    // every per-sample read comes from (:1290), and it holds the grain's start (:1321, LivePitch.h:177-188), which
+    // needs a boundary 1,764 output samples away. Four rows, one engine each pair, same page and playhead.
+    {
+        const int blk = 512, kBuses = 6;              // a width the block guard accepts, buses offered
+        const float sentinel = 0.25f;                  // a value no render of this fixture can produce
+        upic::Envelope flat; flat.presetFlat();
+        std::vector<upic::Envelope> envs { flat };
+        auto waves = upic::defaultWaveforms();
+        std::vector<upic::SampleSlot> slots { sineSlot (220.0) };
+        auto mixOf = [] (std::vector<int> ids) {
+            std::vector<upic::Channel> ch;
+            for (int id : ids) {
+                upic::Channel c; c.id = id; c.name = "C" + juce::String (id); c.gain = 1.0f;
+                ch.push_back (c);
+            }
+            return upic::buildChannelMix (ch);
+        };
+        auto pageOf = [] (const std::vector<int>& chs) {
+            upic::Page pg; pg.durationSec = 2.0;
+            int id = 980;
+            for (int ch : chs) {
+                upic::Arc a; a.id = id; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0; a.intensity = 1.0f;
+                a.channelId = ch; a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+                pg.arcs.push_back (a);
+                ++id;
+            }
+            return pg;
+        };
+        auto peak = [] (const std::vector<float>& b) {
+            float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
+        };
+        auto kept = [sentinel] (const std::vector<float>& b) {
+            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+        };
+        auto firstDiff = [] (const std::vector<float>& x, const std::vector<float>& y) {
+            const int m = (int) juce::jmin (x.size (), y.size ());
+            for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            return -1;
+        };
+        auto diffCount = [] (const std::vector<float>& x, const std::vector<float>& y) {
+            const int m = (int) juce::jmin (x.size (), y.size ());
+            int k = 0; for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) ++k;
+            return k;
+        };
+        // how many of the offered buses disagree at all - the unit a "nothing carried over" claim needs, since
+        // comparing one pointer would leave the other five untested.
+        auto diffPointers = [&firstDiff] (const std::vector<std::vector<float>>& x,
+                                          const std::vector<std::vector<float>>& y, int buses) {
+            int d = 0;
+            for (int k = 0; k < buses; ++k) if (firstDiff (x[(size_t) k], y[(size_t) k]) != -1) ++d;
+            return d;
+        };
+        // Every bus pointer is wired on every call and only `buses` varies, as in U28. `freeze` is the twelfth
+        // argument; the buffers are re-filled with the sentinel before each call so a survivor count means
+        // "nothing landed here in THIS block".
+        auto call = [&waves, &envs, &slots, blk, kBuses, sentinel] (
+                UpicEngine& e, const upic::Page& pg, const std::vector<upic::ChannelMix>& mix,
+                int buses, std::vector<std::vector<float>>& outs, bool freeze) {
+            outs.assign ((size_t) kBuses, std::vector<float> ((size_t) blk, sentinel));
+            std::vector<float*> ptrs ((size_t) kBuses);
+            for (int k = 0; k < kBuses; ++k) ptrs[(size_t) k] = outs[(size_t) k].data ();
+            e.render (pg, 0.5, waves, envs, slots, ptrs[0], ptrs[1], blk, 1.0f, 1.0, freeze,
+                      nullptr, nullptr, nullptr, &mix, ptrs.data (), buses);
+        };
+        auto arm = [sr, blk] (UpicEngine& e) {
+            e.prepare ((double) sr, blk);
+            e.setOverloadGuardEnabled (false);
+            e.setChannelFilter (-1);
+        };
+        const auto mix4 = mixOf ({ 4, 7, 9, 11 });     // buckets 1..4 in bank order (Channel.h:113)
+        const upic::Page pg = pageOf ({ 4, 7, 9, 11 });
+        std::vector<std::vector<float>> a, b, c, d, f, g2, h, k, m, n;
+        UpicEngine e1, e2, e3, e4, e5, e6;
+        arm (e1); call (e1, pg, mix4, 6, a, false);    // row 1: first block on e1
+        arm (e1); call (e1, pg, mix4, 6, b, false);    // row 1: same engine, re-armed
+        arm (e2); call (e2, pg, mix4, 6, c, false);    // row 1: a different engine, same request
+        arm (e3); call (e3, pg, mix4, 6, d, false);    // row 2: six buses
+        arm (e3); call (e3, pg, mix4, 2, f, false);    // row 2: two, after re-arming
+        arm (e4); call (e4, pg, mix4, 2, g2, false);   // row 2: a fresh engine at two
+        arm (e5); call (e5, pg, mix4, 6, h, false);    // rows 3 and 4: the first block
+        call (e5, pg, mix4, 6, k, false);              // row 3: the second, NO re-arm
+        arm (e6); call (e6, pg, mix4, 6, m, true);     // row 4: frozen first block
+        call (e6, pg, mix4, 6, n, true);               // row 4: frozen second block
+
+        check (diffPointers (a, b, kBuses) == 0 && diffPointers (a, c, kBuses) == 0
+               && peak (a[0]) > 0.01f && kept (a[5]) == blk,
+               "U29 re-arming one engine reproduces a fresh engine's routed block bit for bit",
+               "U29 the same engine armed twice through six buses: "
+                 + juce::String (diffPointers (a, b, kBuses)) + " of " + juce::String (kBuses)
+                 + " pointers differ at all, and a second engine armed the same way agrees on "
+                 + juce::String (diffPointers (a, c, kBuses)) + " of " + juce::String (kBuses)
+                 + " - because prepare() runs releaseSampleSlots() (:982), so sampleSlotFor at :1203 finds no slot"
+                 " and v.reset() at :1233 re-anchors the voice, which zeroes the crossfade and both taps"
+                 " (LivePitch.h:695-701, :127). acquireSampleSlot (:1013-1022) clears nothing when it recycles a"
+                 " slot, unlike the phase-modulation pool (:1038) or the additive one (:1051), so the reset comes"
+                 " from the id being released and not from the take. Output 0 peaks "
+                 + juce::String (peak (a[0]), 4) + " and output 5 keeps " + juce::String (kept (a[5])) + " of "
+                 + juce::String (blk) + " sentinel samples - the bus with no bucket behind it, skipped at :732 -"
+                 " so what reproduces is a rendered block, not an unwritten one.");
+
+        check (firstDiff (f[0], f[1]) == -1 && firstDiff (f[0], g2[0]) == -1
+               && diffCount (d[1], f[1]) > 0 && peak (f[0]) > peak (d[1]),
+               "U29 a host that widens to six buses and shrinks back to two gets the mirror again, not a hybrid",
+               "U29 six buses then two on one engine: the six-bus block left " + juce::String (peak (d[1]), 4)
+                 + " on output 1 (one bucket's own stem, :730-738) and the block after it, re-armed and negotiated"
+                 " at two, puts " + juce::String (peak (f[0]), 4) + " there - " + juce::String (diffCount (d[1], f[1]))
+                 + " of " + juce::String (blk) + " samples differ - and that pointer now agrees with output 0 to the"
+                 " bit (" + juce::String (diffCount (f[0], f[1])) + " of " + juce::String (blk)
+                 + " differ), because routeToHost at :665 is computed from THIS call's count and the engine keeps no"
+                 " copy of it: routedChannelCount is a defaulted parameter (UpicEngine.h:208) read at :665, :714,"
+                 " :725 and :730 and nowhere else. It is also identical to a fresh engine asked for two buses ("
+                 + juce::String (diffPointers (f, g2, kBuses)) + " of " + juce::String (kBuses)
+                 + " pointers differ, outputs 2 through 5 holding their sentinels in both), which answers what U28"
+                 " left open about a host whose layout shrinks mid-session: it gets the mirror back, not a hybrid of"
+                 " the two layouts.");
+
+        check (firstDiff (h[0], k[0]) != -1 && firstDiff (h[0], a[0]) == -1 && peak (k[0]) > 0.01f,
+               "U29 the routed block that follows another is not a repeat, because the grain taps walk every sample",
+               "U29 one armed engine asked the same question twice, with no re-arm between: the second block differs"
+                 " from the first at sample " + juce::String (firstDiff (h[0], k[0])) + " ("
+                 + juce::String (diffCount (h[0], k[0])) + " of " + juce::String (blk) + " samples), peaks "
+                 + juce::String (peak (h[0]), 4) + " against " + juce::String (peak (k[0]), 4)
+                 + ", while the FIRST block of this engine is bit-identical to the first block of the engine in the"
+                 " row above (" + juce::String (diffCount (h[0], a[0])) + " of " + juce::String (blk)
+                 + " differ). The bus count is not what moved: the granular branch calls v.grain.advance() for every"
+                 " sample (:1321) and LivePitch.h:158-172 advances both taps and the crossfade phase, rolling the"
+                 " grain start at each boundary. A slot that is still live is found again by sampleSlotFor (:1203)"
+                 " and nothing re-anchors it, so a repeated request is a LATER block of the same note - which is why"
+                 " rows 1 and 2 re-arm before comparing anything.");
+
+        check (firstDiff (m[0], n[0]) != -1 && firstDiff (m[0], h[0]) != -1 && firstDiff (m[0], h[0]) != 0
+               && peak (n[0]) > 0.01f,
+               "U29 freeze pins the arc's x and the first block hears it, while the grain's hold needs a boundary it never reaches",
+               "U29 the same two blocks asked for with freeze set: they differ at sample "
+                 + juce::String (firstDiff (m[0], n[0])) + " (" + juce::String (diffCount (m[0], n[0])) + " of "
+                 + juce::String (blk) + " samples, peaks " + juce::String (peak (m[0]), 4) + " against "
+                 + juce::String (peak (n[0]), 4) + "), and the FIRST frozen block is not the first unfrozen one"
+                 " either - they part at sample " + juce::String (firstDiff (m[0], h[0])) + " ("
+                 + juce::String (diffCount (m[0], h[0])) + " of " + juce::String (blk) + " differ, both peaking "
+                 + juce::String (peak (h[0]), 4) + ") - because freeze is not only a grain rule, it is the"
+                 " transport: step = freeze ? 0.0 : rate * invSr at :287, so the x the block is read at (:1290,"
+                 " t = playhead + n * step) sits at the playhead for all " + juce::String (blk) + " samples on the"
+                 " frozen road and walks at rate * invSr on the other, and that x is where the pitch is read from"
+                 " (:1304), what the taps are scaled by (:1306), and what the envelope, the edge fade and the"
+                 " intensity curve are read at (:1308, :1311, :1356). Sample 0 is the same audio both ways - t is"
+                 " the playhead there whatever step is, and the voice was anchored at :1233, so u = 0, the"
+                 " crossfade weight is 0 (LivePitch.h:149-151) and both taps sit on the anchor - which is why this"
+                 " row asks for a difference and not for a difference at a place. The grain rule cannot have moved"
+                 " a block of this size: advance (:158) and advanceHold (:177) are the same four statements up to"
+                 " the extra q += hop * qScale inside u >= hop, and u ends the block at "
+                 + juce::String ((double) blk / (0.04 * (double) sr), 3) + " of the hop (GrainCore::kHopSec = 0.04"
+                 " at LivePitch.h:112 with uStep = 1/sampleRate at :1268 and LivePitch.h:684), so the first"
+                 " boundary is output sample " + juce::String ((int) juce::roundToInt (0.04 * (double) sr))
+                 + " - block " + juce::String (1 + (int) (juce::roundToInt (0.04 * (double) sr) / blk))
+                 + " of this size. The grain SIZE matches too: :1279 takes scrubGrainMs when frozen and sampleGrainMs"
+                 " otherwise, both default to 40 ms (UpicEngine.h:409-410), and setHop returns on an equal value"
+                 " (LivePitch.h:137-141). Freeze is a hold on WHERE the arc is read, not a pause of the sound.");
+    }
 }
 
