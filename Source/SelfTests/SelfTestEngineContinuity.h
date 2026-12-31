@@ -1365,6 +1365,101 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                            + ", but it is there, and it is Main's own sound");
             }
         }
+
+        // U22: where the master fader sits. U20 and U21 both ended on this same open item, so this block asks
+        // the question they named. The engine multiplies master AFTER the soft clip (UpicEngine.cpp:728, :738,
+        // :747) and the plugin renders its score with masterGain = 1.0 (MainComponentAudio.cpp:1404) before
+        // mixing the smoothed slider in per sample (:1086). So the fader scales a render that has already been
+        // bent. The alternative - gain in front of the curve - is not a quieter version of the same sound, and
+        // the level it would produce is one this suite already prints, which is what row 1 compares against.
+        {
+            std::vector<std::vector<float>> f02, f15, t02, t15;
+            renderBuses (loud, mix, 0, 0.2f, f02);   // the mix, fader at a fifth
+            renderBuses (loud, mix, 0, 1.5f, f15);   // and past the slider's usual reach
+            renderBuses (loud, mix, 3, 0.2f, t02);   // three buses at the same fader
+            renderBuses (loud, mix, 3, 1.5f, t15);
+
+            // 1. The fader is a scale. A fifth of the master is a fifth of the number at the probe; a fifth of
+            // the DRIVE would have been 0.5552, which is one saturated bucket at unity - three times as loud.
+            {
+                const double faded = bus (f02, 0), full = bus (o0, 0);
+                const double preCurve = bus (o3, 1);
+                check (std::abs (faded - 0.1797) < 0.0015 && std::abs (faded - 0.2 * full) < 1.0e-6
+                           && std::abs (preCurve - 0.5552) < 0.0015 && preCurve - faded > 0.30,
+                       "U22 a fifth of the master is a fifth of the sound, not a fifth of the drive",
+                       "mix at master 0.2 reads " + juce::String (faded, 4) + " (booked 0.1797) against "
+                           + juce::String (full, 4) + " at unity, and a fifth of that is "
+                           + juce::String (0.2 * full, 6) + " - equal to the render to "
+                           + juce::String (std::abs (faded - 0.2 * full), 9) + ". Gain in FRONT of the curve"
+                           + " would read " + juce::String (preCurve, 4) + ", which is the level :738 already"
+                           + " puts on one saturated bucket: a fifth of the drive is "
+                           + juce::String (preCurve - faded, 4) + " louder than a fifth of the master");
+            }
+
+            // 2. U20's finding is a property of the curve, so it survives the fader: buses-over-mix is the same
+            // ratio at 0.2, 1.0 and 1.5. Pulling the fader does not repair the disagreement.
+            {
+                const double r02 = (bus (t02, 0) + bus (t02, 1) + bus (t02, 2)) / bus (f02, 0);
+                const double r10 = (bus (o3, 0) + bus (o3, 1) + bus (o3, 2)) / bus (o0, 0);
+                const double r15 = (bus (t15, 0) + bus (t15, 1) + bus (t15, 2)) / bus (f15, 0);
+                check (std::abs (r02 - 2.2109) < 0.0015 && std::abs (r10 - 2.2109) < 0.0015
+                           && std::abs (r15 - 2.2109) < 0.0015 && std::abs (r02 - r10) < 1.0e-5
+                           && std::abs (r15 - r10) < 1.0e-5 && std::abs (bus (f15, 0) - 1.3480) < 0.0015,
+                       "U22 the mix the buses disagree with keeps that disagreement at every fader position",
+                       "three buses over the mix: " + juce::String (r02, 6) + " at master 0.2, "
+                           + juce::String (r10, 6) + " at 1.0 and " + juce::String (r15, 6) + " at 1.5"
+                           + " (booked 2.2109 throughout, booked levels 0.3974 / 1.9868 / 2.9802 over 0.1797"
+                           + " / 0.8987 / 1.3480). The buses still outweigh the mix by more than a factor of"
+                           + " two at any fader position, because the fader is downstream of the bend");
+            }
+
+            // 3. The two ways the host path reaches the same number. The engine applies master inside the
+            // stage; the plugin multiplies a float in afterwards (:1086). Across every sample of the block the
+            // two agree to float rounding - which is what lets the host keep its fader separable from the clip.
+            {
+                double mixMax = 0.0, stemMax = 0.0;
+                int mixAt = 0;
+                for (int i = 0; i < span; ++i)
+                {
+                    const float post = o0[(size_t) 0][(size_t) i] * 0.2f;
+                    const double d = std::abs ((double) f02[(size_t) 0][(size_t) i] - (double) post);
+                    if (d > mixMax) { mixMax = d; mixAt = i; }
+                    const float postStem = o3[(size_t) 1][(size_t) i] * 0.2f;
+                    const double ds = std::abs ((double) t02[(size_t) 1][(size_t) i] - (double) postStem);
+                    if (ds > stemMax) stemMax = ds;
+                }
+                check (mixMax < 2.0e-7 && stemMax < 2.0e-7,
+                       "U22 the host path's post-stage multiply lands on the number the engine's master argument gives",
+                       "over all " + juce::String (span) + " samples the largest gap between a render asked"
+                           + " for master 0.2 and a render at unity multiplied by 0.2f is "
+                           + juce::String (mixMax, 10) + " (worst at sample " + juce::String (mixAt)
+                           + ") on the mix and " + juce::String (stemMax, 10) + " on a stem: the two are the"
+                           + " same audio, and neither path needs the other - which is why a clip decision and"
+                           + " a fader move are separable here and nowhere else in the engine");
+            }
+
+            // 4. What the fader cannot buy. Main sits at 97.4% of its own ceiling at every fader position,
+            // because the ceiling is 0.9 x master and the bend happens before the multiply.
+            {
+                const double c02 = bus (t02, 0) / (0.9 * 0.2);
+                const double c10 = bus (o3, 0) / 0.9;
+                const double c15 = bus (t15, 0) / (0.9 * 1.5);
+                const double h02 = 0.9 * 0.2 - bus (t02, 0);
+                const double h10 = 0.9 - bus (o3, 0);
+                check (std::abs (c02 - 0.9737) < 0.0015 && std::abs (c10 - 0.9737) < 0.0015
+                           && std::abs (c15 - 0.9737) < 0.0015 && std::abs (c02 - c10) < 1.0e-5
+                           && std::abs (c15 - c10) < 1.0e-5 && std::abs (h02 / h10 - 0.2) < 1.0e-3
+                           && h10 > 0.0234 && h10 < 0.0238,
+                       "U22 the fader moves the ceiling with it, so it buys no headroom inside the curve",
+                       "Main at three buses is " + juce::String (c02, 6) + " of its ceiling at master 0.2, "
+                           + juce::String (c10, 6) + " at 1.0 and " + juce::String (c15, 6)
+                           + " at 1.5 (booked 0.973750, which is tanh(2.16) exactly): the fraction of headroom"
+                           + " used does not change with the fader. The absolute room does - "
+                           + juce::String (h02, 6) + " against " + juce::String (h10, 6)
+                           + ", a ratio of " + juce::String (h02 / h10, 4) + " - so a quieter master only"
+                           + " protects whatever sits downstream of the plugin, never the curve inside it");
+            }
+        }
     }
 
     // 19. v1.16 host latency: the host can only compensate ONE number for
