@@ -6007,7 +6007,26 @@ public:
                     && click ("Show all colours") && render().getPixelAt (otherPixel.x, otherPixel.y) == initialColour;
                 if (! soloOk)
                     std::cout << "FAIL Fractal Scape display-only colour isolation\n";
-                paletteOk = soloOk && click ("Keep palette ID")
+                bool sourceOk = click ("See source");
+                const auto& lowerLeft = mapped.fractalMatrix.cells.front();
+                const auto pairedImage = render();
+                sourceOk = sourceOk && lowerLeft.transferred
+                    && pairedImage.getPixelAt (17, 316) == compositionlab::materialColour (lowerLeft.paletteIndex)
+                    && pairedImage.getPixelAt (274, 316) == juce::Colour (lowerLeft.sourceRgb);
+                const auto mouseSource = juce::Desktop::getInstance().getMainMouseSource();
+                const auto stamp = juce::Time::getCurrentTime();
+                const juce::Point<float> sourcePixel {274.0f, 316.0f};
+                auto* pairedView = workMatrix.get();
+                pairedView->mouseDown ({mouseSource, sourcePixel, juce::ModifierKeys::leftButtonModifier,
+                    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, pairedView, pairedView, stamp, sourcePixel, stamp, 1, false});
+                const auto marked = render();
+                sourceOk = sourceOk && marked.getPixelAt (12, 316) == juce::Colours::white
+                    && marked.getPixelAt (269, 316) == juce::Colours::white
+                    && click ("Hide source") && settingsPanel.previewHashForTest() == beforePalette
+                    && pick (20);
+                if (! sourceOk)
+                    std::cout << "FAIL Fractal Scape source and work colour comparison or paired selection\n";
+                paletteOk = soloOk && sourceOk && click ("Keep palette ID")
                     && pick (other) && click ("Add palette ID")
                     && settingsPanel.getParameterListForTest ("matrixPaletteIds") == juce::StringArray {"20", juce::String (other)}
                     && settingsPanel.previewEvents() != nullptr

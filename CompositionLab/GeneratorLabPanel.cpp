@@ -1166,6 +1166,16 @@ public:
             repaint();
         };
         addAndMakeVisible (soloColour);
+        compareSource.setTooltip ("Compare the work colours with the source RGB before palette mapping. Both panes edit the same matrix.");
+        compareSource.onClick = [this]
+        {
+            showSource = ! showSource;
+            compareSource.setButtonText (showSource ? "Hide source" : "See source");
+            resized();
+            updateControls();
+            repaint();
+        };
+        addAndMakeVisible (compareSource);
         updateControls();
     }
 
@@ -1189,7 +1199,10 @@ public:
         details.setBounds (detailRow);
         cursorReadout.setBounds (detailRow);
         auto cloudActions = area.removeFromBottom (28);
-        cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
+        compareSource.setBounds (cloudActions.removeFromLeft (96).reduced (2, 0));
+        cloudOrderLabel.setVisible (cloudActions.getWidth() >= 510);
+        if (cloudOrderLabel.isVisible())
+            cloudOrderLabel.setBounds (cloudActions.removeFromLeft (108));
         saveCloud.setBounds (cloudActions.removeFromRight (100).reduced (2, 0));
         station.setBounds (cloudActions.removeFromRight (82).reduced (2, 0));
         cloudOrder.setBounds (cloudActions.reduced (2, 0));
@@ -1237,7 +1250,16 @@ public:
         iterationFilter.setBounds (navigation.reduced (2, 0));
         grid = area.reduced (2, 6);
         comparisonGrid = {};
-        if (comparisonVisible && comparison && areLinkedFractals (view.mode, comparison->viewport.mode))
+        rgbGrid = {};
+        if (showSource)
+        {
+            rgbGrid = grid.removeFromRight (grid.getWidth() / 2);
+            rgbGrid.removeFromLeft (4);
+            grid.removeFromRight (4);
+            grid.removeFromTop (18);
+            rgbGrid.removeFromTop (18);
+        }
+        else if (comparisonVisible && comparison && areLinkedFractals (view.mode, comparison->viewport.mode))
         {
             comparisonGrid = view.mode == "julia" ? grid.removeFromLeft (grid.getWidth() / 2)
                                                   : grid.removeFromRight (grid.getWidth() / 2);
@@ -1260,6 +1282,14 @@ public:
     {
         g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
         drawGrid (g, matrix, grid, displayColour);
+        if (! rgbGrid.isEmpty())
+        {
+            drawGrid (g, matrix, rgbGrid, std::nullopt, true);
+            g.setColour (findColour (juce::Label::textColourId));
+            g.drawText ("Work matrix", grid.translated (0, -18).withHeight (18), juce::Justification::centredLeft);
+            g.drawText (juce::String (view.mode) + " source RGB",
+                        rgbGrid.translated (0, -18).withHeight (18), juce::Justification::centredLeft);
+        }
         if (! comparisonGrid.isEmpty())
         {
             const bool juliaActive = view.mode == "julia";
@@ -1283,10 +1313,18 @@ public:
                 g.drawRect (cellBounds (origin, source, sourceGrid), 2);
             }
         }
-        const auto matrixPoint = [this] (double x, double y)
+        drawOverlays (g, grid);
+        if (! rgbGrid.isEmpty())
+            drawOverlays (g, rgbGrid);
+    }
+
+    void drawOverlays (juce::Graphics& g, juce::Rectangle<int> pane) const
+    {
+        const auto boundsAt = [&] (juce::Point<int> position) { return cellBounds (position, matrix, pane); };
+        const auto matrixPoint = [this, &boundsAt] (double x, double y)
         {
-            const auto first = cellBounds ({0, 0}).getCentre().toFloat();
-            const auto last = cellBounds ({matrix.columns - 1, matrix.rows - 1}).getCentre().toFloat();
+            const auto first = boundsAt ({0, 0}).getCentre().toFloat();
+            const auto last = boundsAt ({matrix.columns - 1, matrix.rows - 1}).getCentre().toFloat();
             return juce::Point<float> {first.x + (float) x * (last.x - first.x),
                                        first.y + (float) y * (last.y - first.y)};
         };
@@ -1296,13 +1334,13 @@ public:
         if (selected.x >= 0)
         {
             g.setColour (juce::Colours::white);
-            g.drawRect (cellBounds (selected), 2);
+            g.drawRect (boundsAt (selected), 2);
         }
         if (view.areaMode != "all")
         {
-            const auto corner = cellBounds ({(int) std::ceil (view.areaLeft * (matrix.columns - 1) - 1e-10),
+            const auto corner = boundsAt ({(int) std::ceil (view.areaLeft * (matrix.columns - 1) - 1e-10),
                                             (int) std::ceil (view.areaLow * (matrix.rows - 1) - 1e-10)});
-            const auto opposite = cellBounds ({(int) std::floor (view.areaRight * (matrix.columns - 1) + 1e-10),
+            const auto opposite = boundsAt ({(int) std::floor (view.areaRight * (matrix.columns - 1) + 1e-10),
                                               (int) std::floor (view.areaHigh * (matrix.rows - 1) + 1e-10)});
             g.setColour (view.areaMode == "preserve" ? juce::Colour (0xff86dba7)
                                                      : juce::Colour (0xfffba88f));
@@ -1312,8 +1350,8 @@ public:
         }
         if (! pendingArea.isEmpty())
         {
-            const auto corner = cellBounds (pendingArea.getPosition());
-            const auto opposite = cellBounds ({pendingArea.getRight() - 1, pendingArea.getBottom() - 1});
+            const auto corner = boundsAt (pendingArea.getPosition());
+            const auto opposite = boundsAt ({pendingArea.getRight() - 1, pendingArea.getBottom() - 1});
             g.setColour (juce::Colours::white);
             g.drawRect (corner.getUnion (opposite), 2);
         }
@@ -1331,11 +1369,12 @@ public:
     {
         const auto p = event.getPosition();
         const bool linked = comparison && comparisonGrid.contains (p);
-        if (! isPairedFractalMode (view.mode) || (! linked && ! grid.contains (p)))
+        const auto pane = rgbGrid.contains (p) ? rgbGrid : grid;
+        if (! isPairedFractalMode (view.mode) || (! linked && ! pane.contains (p)))
             return hideCursor();
 
         const auto [index, coord] = linked ? FractalCursor::at (p, comparisonGrid, comparison->matrix)
-                                           : FractalCursor::at (p, grid, matrix);
+                                           : FractalCursor::at (p, pane, matrix);
         juce::String text;
         text << "X " << index.x << "   Y " << index.y << "     (" << juce::String (coord.x, 7)
              << ", " << juce::String (coord.y, 7) << ")    ";
@@ -1381,11 +1420,12 @@ public:
             }
             return;
         }
-        if (! grid.contains (event.getPosition()))
+        const auto pane = rgbGrid.contains (event.getPosition()) ? rgbGrid : grid;
+        if (! pane.contains (event.getPosition()))
             return;
         if (event.mods.isShiftDown() && isPairedFractalMode (view.mode))
         {
-            const auto c = FractalCursor::at (event.getPosition(), grid, matrix).coordinate;
+            const auto c = FractalCursor::at (event.getPosition(), pane, matrix).coordinate;
             if (std::abs (c.x) <= 2.0 && std::abs (c.y) <= 2.0
                 && (view.span > 0.01 || matrix.verticalSpan > 0.01))
             {
@@ -1397,7 +1437,7 @@ public:
             }
             return;
         }
-        selected = cellAt (event.getPosition(), matrix, grid);
+        selected = cellAt (event.getPosition(), matrix, pane);
         pendingArea = {};
         updateControls();
         repaint();
@@ -1405,9 +1445,10 @@ public:
 
     void mouseDrag (const juce::MouseEvent& event) override
     {
-        if (selected.x < 0 || ! grid.contains (event.getMouseDownPosition()))
+        const auto pane = rgbGrid.contains (event.getMouseDownPosition()) ? rgbGrid : grid;
+        if (selected.x < 0 || ! pane.contains (event.getMouseDownPosition()))
             return;
-        const auto end = cellAt (event.getPosition(), matrix, grid);
+        const auto end = cellAt (event.getPosition(), matrix, pane);
         dragEnd = end;
         const auto left = std::min (selected.x, end.x);
         const auto low = std::min (selected.y, end.y);
@@ -1487,11 +1528,6 @@ private:
                                                           x (position.x + 1), y (position.y));
     }
 
-    juce::Rectangle<int> cellBounds (juce::Point<int> position) const
-    {
-        return cellBounds (position, matrix, grid);
-    }
-
     static std::optional<juce::Colour> cellColour (const Matrix::Cell& sample)
     {
         if (sample.edgeMaterial >= 0)
@@ -1507,7 +1543,7 @@ private:
     }
 
     static void drawGrid (juce::Graphics& g, const Matrix& matrix, juce::Rectangle<int> grid,
-                          std::optional<juce::Colour> displayColour = std::nullopt)
+                          std::optional<juce::Colour> displayColour = std::nullopt, bool sourceOnly = false)
     {
         if (grid.isEmpty())
             return;
@@ -1531,7 +1567,9 @@ private:
                 auto colour = juce::Colour (sample.sourceClass < 0 && sample.sourceRgb != 0 && ! displayColour
                     ? sample.sourceRgb : 0xff171b24u);
                 const auto base = cellColour (sample);
-                if (base && (! displayColour || base == displayColour))
+                if (sourceOnly && sample.sourceRgb != 0)
+                    colour = juce::Colour (sample.sourceRgb);
+                else if (base && (! displayColour || base == displayColour))
                 {
                     colour = *base;
                     if (! sample.transferred)
@@ -1917,7 +1955,9 @@ private:
     juce::Point<int> dragEnd {-1, -1};
     juce::Point<int> selected {-1, -1};
     juce::Rectangle<int> grid;
-    juce::Rectangle<int> comparisonGrid;
+    juce::Rectangle<int> comparisonGrid, rgbGrid;
+    bool showSource = false;
+    juce::TextButton compareSource {"See source"};
     juce::Rectangle<int> pendingArea;
     juce::TextButton back {"Back"};
     juce::TextButton zoom {"Zoom in"};
@@ -7417,8 +7457,9 @@ void GeneratorLabPanel::showFractalMatrix()
     options.componentToCentreAround = this;
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.launchAsync();
+    options.resizable = true;
+    if (auto* dialog = options.launchAsync())
+        dialog->setResizeLimits (530, 594, 4096, 4096);
 }
 
 std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
