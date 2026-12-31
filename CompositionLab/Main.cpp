@@ -1549,9 +1549,37 @@ public:
                     const bool viewsOk = different (wavelength, mapped) && different (mapped, bandsImage)
                         && table->getText() == full && panel->previewHashForTest() == hydrogen;
                     const auto swatches = display.createComponentSnapshot (display.getLocalBounds());
-                    const bool swatchesOk = swatches.getPixelAt (softest->getX() + 25, softest->getBottom() - 2)
-                            == juce::Colour (0xffeeeeee)
-                        && swatches.getPixelAt (loudest->getX() + 25, loudest->getBottom() - 2) == juce::Colour (0xffff6666);
+                    const std::array<juce::uint32, 7> expectedBands {
+                        0xffffffff, 0xffdee43c, 0xff00ff00, 0xff008dff, 0xff0400ff, 0xffe828e7, 0xfff90000};
+                    bool swatchesOk = true;
+                    for (int i = 0; i < (int) expectedBands.size(); ++i)
+                        swatchesOk &= swatches.getPixelAt (softest->getX() + i * softest->getWidth() + 25,
+                                                          softest->getBottom() - 2) == juce::Colour (expectedBands[(size_t) i]);
+                    spectrumView->setSelectedId (3, juce::sendNotificationSync);
+                    const auto stacked = display.createComponentSnapshot (display.getLocalBounds());
+                    int redY = -1, whiteY = -1;
+                    for (int y = table->getY(); y < table->getBottom(); ++y)
+                    {
+                        const auto ink = stacked.getPixelAt (85, y);
+                        if (ink != stacked.getPixelAt (155, y))
+                            continue;
+                        if (ink == juce::Colour (expectedBands.front())) whiteY = y;
+                        if (ink == juce::Colour (expectedBands.back())) redY = y;
+                    }
+                    if (redY >= 0 && whiteY > redY)
+                        for (const int y : {whiteY, redY})
+                        {
+                            const juce::Point<float> point {120.0f, (float) y};
+                            const auto now = juce::Time::getCurrentTime();
+                            display.mouseDown ({juce::Desktop::getInstance().getMainMouseSource(), point,
+                                juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, &display, &display, now, point, now, 1, false});
+                        }
+                    const bool verticalOk = firstLine->getSelectedId() == 1 && secondLine->getSelectedId() == 4
+                        && table->getText() == full && panel->previewHashForTest() == hydrogen;
+                    if (! verticalOk || ! swatchesOk)
+                        std::cout << "FAIL vertical spectrum or band colours " << whiteY << " " << redY << '\n';
+                    firstLine->setSelectedId (0, juce::sendNotificationSync);
+                    secondLine->setSelectedId (0, juce::sendNotificationSync);
                     spectrumView->setSelectedId (1, juce::sendNotificationSync);
                     const auto clickWavelength = [&] (double wavelengthNm)
                     {
@@ -1569,7 +1597,7 @@ public:
                     spectrumView->setSelectedId (2, juce::sendNotificationSync);
                     filter->setValue (100, juce::sendNotificationSync);
                     const auto strongest = table->getText();
-                    chartOk = viewsOk && swatchesOk && pickedInterval
+                    chartOk = viewsOk && verticalOk && swatchesOk && pickedInterval
                               && filter->isEnabled() && auditionFilter->isEnabled()
                               && full.contains ("410.2000000") && ! strongest.contains ("410.2000000")
                               && measured.contains ("1.59995:1") && measured.contains ("813.63 cents")

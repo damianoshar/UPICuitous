@@ -3531,7 +3531,7 @@ public:
         intervalResult.setTitle ("Spectral interval");
         addAndMakeVisible (intervalResult);
         table.setTitle ("Spectral line values");
-        table.setMultiLine (true);
+        table.setMultiLine (true, false);
         table.setReadOnly (true);
         table.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(),
                                                        14.0f, juce::Font::plain)));
@@ -3607,15 +3607,16 @@ public:
         timbre.onChange = [this] { stopListening(); };
         addAndMakeVisible (timbre);
         chartView.setTitle ("Spectrum view");
-        chartView.addItemList ({"Wavelength", "Mapped pitch"}, 1);
+        chartView.addItemList ({"Wavelength", "Mapped pitch", "Vertical spectrum (nm)"}, 1);
         chartColour.setTitle ("Spectrum colour");
         chartColour.addItemList ({"Intensity gradient", "Dynamic bands", "Monochrome"}, 1);
         for (auto* control : {&chartView, &chartColour})
         {
             control->setSelectedId (1, juce::dontSendNotification);
-            control->onChange = [this] { repaint(); };
             addAndMakeVisible (*control);
         }
+        chartColour.onChange = [this] { repaint(); };
+        chartView.onChange = [this] { resized(); repaint(); };
         elementButton.setTooltip ("Choose another preset from the periodic table");
         elementButton.onClick = [this, chooseElement = std::move (chooseElement)] { chooseElement (*this); };
         addAndMakeVisible (elementButton);
@@ -3670,8 +3671,11 @@ public:
         elementButton.setBounds (display.removeFromLeft (158).reduced (2, 1));
         chartView.setBounds (display.removeFromLeft (display.getWidth() / 2).reduced (2, 1));
         chartColour.setBounds (display.reduced (2, 1));
-        auto chart = area.removeFromTop (132);
-        plot = chart.withTrimmedBottom (22).withTrimmedTop (8).reduced (20, 0).toFloat();
+        if (! verticalSpectrum())
+        {
+            auto chart = area.removeFromTop (132);
+            plot = chart.withTrimmedBottom (22).withTrimmedTop (8).reduced (20, 0).toFloat();
+        }
         auto interval = area.removeFromTop (28);
         const auto lineWidth = juce::jmin (130, interval.getWidth() / 4);
         intervalFirst.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
@@ -3705,6 +3709,8 @@ public:
             copyForPaste.setBounds (copyRow.removeFromLeft (160));
             mapSelection.setBounds (copyRow.removeFromLeft (190).reduced (2, 0));
         }
+        if (verticalSpectrum())
+            plot = area.removeFromLeft (168).withTrimmedLeft (54).reduced (6, 10).toFloat();
         table.setBounds (area.withTrimmedTop (4));
     }
 
@@ -3717,7 +3723,8 @@ public:
             g.setColour (juce::Colour (bandColours[i]));
             g.fillRect (row.getX() + 24, row.getBottom() - 3, 18, 3);
         }
-        g.setColour (juce::Colour (0xff171b24));
+        const bool vertical = verticalSpectrum();
+        g.setColour (vertical ? juce::Colours::black : juce::Colour (0xff171b24));
         g.fillRect (plot);
         const bool pitchView = chartView.getSelectedId() == 2;
         const auto mapping = pitchMapping();
@@ -3726,19 +3733,26 @@ public:
                                      : std::array<int, 5> {100, 200, 400, 800, 2000};
         for (const auto value : ticks)
         {
-            const auto x = axisX (value);
+            const auto tick = juce::roundToInt (axisPosition (value));
+            if (vertical)
+            {
+                g.setColour (findColour (juce::Label::textColourId));
+                g.drawText (juce::String (value) + " nm", (int) plot.getX() - 59,
+                            tick - 8, 54, 16, juce::Justification::centredRight);
+                continue;
+            }
             g.setColour (juce::Colour (0xff343b48));
-            g.drawVerticalLine (juce::roundToInt (x), plot.getY(), plot.getBottom());
+            g.drawVerticalLine (tick, plot.getY(), plot.getBottom());
             g.setColour (findColour (juce::Label::textColourId));
-            g.drawText (juce::String (value) + (pitchView ? " q.t." : " nm"), (int) x - 25,
+            g.drawText (juce::String (value) + (pitchView ? " q.t." : " nm"), tick - 25,
                         (int) plot.getBottom() + 2, 50, 16, juce::Justification::centred);
         }
         for (const auto& line : lines)
         {
             if (! visible (line))
                 continue;
-            const auto x = lineX (line, mapping);
-            if (! x)
+            const auto position = linePosition (line, mapping);
+            if (! position)
                 continue;
             const auto strength = fraction (line);
             const auto known = line.relativeIntensity > 0;
@@ -3749,14 +3763,22 @@ public:
                 ink = juce::Colour (bandColours[bandFor (line)]);
             g.setColour (ink);
             const auto height = known ? juce::jmax (3.0f, strength * (plot.getHeight() - 3.0f)) : 8.0f;
-            g.fillRect (*x - 1.0f, plot.getBottom() - height, 2.0f, height);
+            if (vertical)
+                g.drawHorizontalLine (juce::roundToInt (*position), plot.getX(), plot.getRight());
+            else
+                g.fillRect (*position - 1.0f, plot.getBottom() - height, 2.0f, height);
         }
         g.setColour (juce::Colours::white);
         for (const auto* box : {&intervalFirst, &intervalSecond})
             if (const auto id = box->getSelectedId(); id > 0)
             {
-                if (const auto x = lineX (lines[(size_t) id - 1], mapping))
-                    g.fillRect (*x - 3.0f, plot.getY(), 6.0f, 3.0f);
+                if (const auto position = linePosition (lines[(size_t) id - 1], mapping))
+                {
+                    if (vertical)
+                        g.fillRect (plot.getRight() + 1.0f, *position - 2.0f, 4.0f, 5.0f);
+                    else
+                        g.fillRect (*position - 3.0f, plot.getY(), 6.0f, 3.0f);
+                }
             }
     }
 
@@ -3772,9 +3794,9 @@ public:
             const auto& line = lines[i];
             if (! visible (line))
                 continue;
-            if (const auto x = lineX (line, mapping))
+            if (const auto position = linePosition (line, mapping))
             {
-                const auto offset = std::abs (event.position.x - *x);
+                const auto offset = std::abs ((verticalSpectrum() ? event.position.y : event.position.x) - *position);
                 if (offset < distance)
                 {
                     distance = offset;
@@ -3801,20 +3823,25 @@ public:
 private:
     static constexpr std::array<const char*, 7> bandNames {"ppp", "pp", "p", "mf", "f", "ff", "fff"};
     static constexpr std::array<juce::uint32, bandNames.size()> bandColours {
-        0xffeeeeee, 0xffe6d653, 0xff57d37a, 0xff5eb5ff, 0xff777eff, 0xffe66fd9, 0xffff6666};
+        // Median RGB of the seven swatches in Elements frame 162637.
+        0xffffffff, 0xffdee43c, 0xff00ff00, 0xff008dff, 0xff0400ff, 0xffe828e7, 0xfff90000};
 
-    float axisX (double value) const
+    bool verticalSpectrum() const { return chartView.getSelectedId() == 3; }
+
+    float axisPosition (double value) const
     {
         const auto unit = chartView.getSelectedId() == 2 ? value / 127.0 : std::log (value / 100.0) / std::log (20.0);
+        if (verticalSpectrum())
+            return plot.getBottom() - 1.0f - (plot.getHeight() - 1.0f) * static_cast<float> (unit);
         return plot.getX() + plot.getWidth() * static_cast<float> (unit);
     }
 
-    std::optional<float> lineX (const Line& line, const PitchMapping& mapping) const
+    std::optional<float> linePosition (const Line& line, const PitchMapping& mapping) const
     {
         if (chartView.getSelectedId() != 2)
-            return axisX (line.wavelengthNm);
+            return axisPosition (line.wavelengthNm);
         const auto pitch = mapping.map (line);
-        return pitch ? std::optional<float> (axisX (pitch->value)) : std::nullopt;
+        return pitch ? std::optional<float> (axisPosition (pitch->value)) : std::nullopt;
     }
 
     float fraction (const Line& line) const
@@ -6674,7 +6701,8 @@ void GeneratorLabPanel::showSpectrumChart()
                     openChart->setSource (element.name, std::move (preset));
             }, true, expanded);
         });
-    chart->setSize (590, allowCopy ? 690 : 664);
+    // Reserve room for the vertical plot without wrapping the wavelength table.
+    chart->setSize (758, allowCopy ? 690 : 664);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (chart.release());
     options.dialogTitle = "Spectrum";
