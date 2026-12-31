@@ -1102,6 +1102,168 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         }
     }
 
+    // U20: the routed host output. U18 wrote the output stage's formula and named four places it is applied,
+    // including ":728 (a host's Main)" and ":738 (once PER host stem)" - and no row in the suite had ever
+    // handed render() a routedOutputs array, so those two lines were described rather than measured. This
+    // block renders one page through 0, 2, 3 and 4 host buses and reads what each buffer holds.
+    //   routeToHost needs routedChannelCount > 2 (UpicEngine.cpp:665). A channel whose bucket fits the layout
+    //   leaves Main and gets its own saturating stage (:738); one past it is folded back into Main's sum
+    //   (:724). So the plugin's mix is a function of the bus count the host negotiated, which the golden
+    //   M2 row (SelfTestEngineGolden.h:715) assumes away by measuring additivity only at a quiet level.
+    {
+        auto waves = upic::defaultWaveforms();
+        auto envs = upic::defaultEnvelopes();
+        const int sr = 44100;
+        const int blk = 512;
+        const int span = sr / 4;
+        const int probe = sr / 10;
+        const int kBuses = 4;
+
+        auto rampSlot = [sr] {
+            upic::SampleSlot s;
+            s.id = 1; s.name = "ramp1s"; s.sampleRate = (double) sr; s.refFreq = 220.0;
+            juce::AudioBuffer<float> buf (1, sr);
+            for (int i = 0; i < sr; ++i) buf.setSample (0, i, (float) i / (float) (sr - 1));
+            s.data = std::make_shared<const juce::AudioBuffer<float>> (std::move (buf));
+            return s;
+        };
+        const std::vector<upic::SampleSlot> slots { rampSlot() };
+        // Five buckets, two arcs each. An arc contributes 0.6 at the probe (U18 row 1), so a bucket carries
+        // 1.2 raw and the page 6.0: every number below is tanh (S * 0.6) * master * 0.9 with S a multiple of
+        // 1.2, which is what makes a disagreement here a routing fact rather than a rendering one.
+        auto pageArcs = [] (float amp) {
+            std::vector<upic::Arc> out;
+            int idBase = 800;
+            for (int ch : { 0, 4, 7, 9, 11 })
+                for (int i = 0; i < 2; ++i)
+                {
+                    upic::Arc a;
+                    a.id = idBase + i; a.mode = 1; a.sampleId = 1; a.intensity = amp;
+                    a.pitchMode = 0; a.channelId = ch;
+                    a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+                    out.push_back (a);
+                    if (i == 1) idBase += 10;
+                }
+            return out;
+        };
+        auto makeBank = [] {
+            std::vector<upic::Channel> bank;
+            for (int id : { 4, 7, 9, 11 })
+            {
+                upic::Channel c;
+                c.id = id; c.name = "C" + juce::String (id); c.gain = 1.0f;
+                bank.push_back (c);
+            }
+            return bank;
+        };
+        auto mixMuting = [&] (std::initializer_list<int> ids) {
+            auto bank = makeBank();
+            for (auto& c : bank)
+                for (int id : ids) if (c.id == id) c.muted = true;
+            return upic::buildChannelMix (bank);
+        };
+        const auto mix = upic::buildChannelMix (makeBank());
+        const auto prep = [sr] (UpicEngine& e) {
+            e.prepare ((double) sr, 8192);
+            e.setOverloadGuardEnabled (false);
+            e.setChannelFilter (-1);
+        };
+        // `buses` is the negotiated layout handed to render() as routedChannelCount; the buffers beyond it
+        // exist so a row can show the engine did not touch them. Each block writes its own offset once, so
+        // the caller's zeroing survives (U18 row 4 is what happens when it does not).
+        //
+        // routedOutputs entries are BLOCK pointers, not channel bases: the stem loop writes dest[n] for
+        // n in [0, numSamples) and knows nothing about where in the caller's stream it is, exactly as the
+        // plugin builds them (`outputs[c] = scoreChannels[c] + offset`, MainComponentAudio.cpp:1400-1402).
+        // Handing it the base instead is silent and awful - every stem keeps block 0 accumulated over all
+        // blocks and reads 0.0 from numSamples onward, which is what the first draft of this harness did.
+        auto renderBuses = [&] (const std::vector<upic::Arc>& arcs, const std::vector<upic::ChannelMix>& m,
+                                int buses, float master, std::vector<std::vector<float>>& outs) {
+            outs.assign ((size_t) kBuses, std::vector<float> ((size_t) span, 0.0f));
+            std::vector<float*> ptrs ((size_t) kBuses);
+            upic::Page pg; pg.durationSec = 2.0; pg.arcs = arcs;
+            UpicEngine e; prep (e);
+            for (int done = 0; done < span; done += blk)
+            {
+                const int n = std::min (blk, span - done);
+                for (int k = 0; k < kBuses; ++k) ptrs[(size_t) k] = outs[(size_t) k].data() + done;
+                e.render (pg, 0.5 + (double) done / sr, waves, envs, slots, ptrs[0],
+                          ptrs[1], n, master, 1.0, false, nullptr, nullptr, nullptr,
+                          &m, ptrs.data(), buses);
+            }
+        };
+        auto bus = [probe] (const std::vector<std::vector<float>>& outs, int k) {
+            return (double) outs[(size_t) k][(size_t) probe];
+        };
+
+        std::vector<std::vector<float>> o0, o2, o3, o4, o3m, oq;
+        const auto loud = pageArcs (1.0f);
+        renderBuses (loud, mix, 0, 1.0f, o0);   // the mix, no layout claimed
+        renderBuses (loud, mix, 2, 1.0f, o2);   // a stereo host
+        renderBuses (loud, mix, 3, 1.0f, o3);   // Main + two stems
+        renderBuses (loud, mix, 4, 1.0f, o4);   // Main + three stems
+        renderBuses (loud, mixMuting ({ 7, 9 }), 0, 1.0f, o3m); // the two that got wires, silenced
+        renderBuses (pageArcs (0.001f), mix, 3, 1.0f, oq);      // the same layout, unsaturating
+
+        // 1. Main is not the mix with the stems labelled: a channel that has a wire is out of Main's sum.
+        {
+            const double main3 = bus (o3, 0), whole = bus (o0, 0), control = bus (o3m, 0);
+            check (main3 == control && std::abs (main3 - 0.8764) < 0.0015
+                       && std::abs (whole - 0.8987) < 0.0015 && main3 < whole,
+                   "U20 a host stem is not a mix-down - Main loses every channel the layout gave a wire",
+                   "three buses put " + juce::String (main3, 4) + " on Main (booked 0.8764); the same page"
+                       " with the two wired channels muted renders " + juce::String (control, 4)
+                       + " as a whole mix - equal to the last bit - against an unmuted mix of "
+                       + juce::String (whole, 4) + " (booked 0.8987)");
+        }
+
+        // 2. The buses together outweigh the mix, because each saturates alone; at a level where the curve is
+        // straight they agree, which is the regime every earlier mix row lived in.
+        {
+            const double sum3 = bus (o3, 0) + bus (o3, 1) + bus (o3, 2);
+            const double whole = bus (o0, 0);
+            check (sum3 - whole > 0.5 && std::abs (sum3 - 1.9868) < 0.004 && std::abs (whole - 0.8987) < 0.0015,
+                   "U20 what a host sums across its buses outweighs what the plugin outputs as a mix",
+                   "three buses read " + juce::String (bus (o3, 0), 4) + " + "
+                       + juce::String (bus (o3, 1), 4) + " + " + juce::String (bus (o3, 2), 4)
+                       + " = " + juce::String (sum3, 4) + " (booked 1.9868) against a whole-mix render of "
+                       + juce::String (whole, 4) + ": one tanh over 6.0 is smaller than three over 1.2, so"
+                       + " the stems are not a decomposition of the mix");
+        }
+
+        // 3. The quiet control for row 2, and the golden M2 row's assumption measured instead of asserted.
+        {
+            const double sumQ = bus (oq, 0) + bus (oq, 1) + bus (oq, 2);
+            std::vector<std::vector<float>> oq0;
+            renderBuses (pageArcs (0.001f), mix, 0, 1.0f, oq0);
+            const double wQ = bus (oq0, 0);
+            check (sumQ > 0.0 && wQ > 0.0 && std::abs (sumQ - wQ) < 1.0e-6,
+                   "U20 the buses do add up to the mix while the output stage is still a straight line",
+                   "at intensity 0.001 three buses sum to " + juce::String (sumQ, 9) + " against a whole"
+                       + " mix of " + juce::String (wQ, 9) + " (spread " + juce::String (sumQ - wQ, 9)
+                       + ", booked 1.1e-8) - the additivity SelfTestEngineGolden.h:715 relies on holds"
+                       + " only here, not at the levels row 2 measures");
+        }
+
+        // 4. Two buses is not a routing request (:665 needs more than two), and a channel past the layout is
+        // folded back into Main (:724) - so the negotiated bus count changes the audio, twice over.
+        {
+            const double stereo = bus (o2, 0), stereoR = bus (o2, 1), untouched = bus (o2, 2);
+            const double whole = bus (o0, 0), main3 = bus (o3, 0), main4 = bus (o4, 0);
+            const double stem4 = bus (o4, 3), stem4Absent = bus (o3, 3);
+            check (stereo == stereoR && stereo == whole && untouched == 0.0
+                       && std::abs (main3 - 0.8764) < 0.0015 && std::abs (main4 - 0.8043) < 0.0015
+                       && std::abs (stem4 - 0.5552) < 0.0015 && stem4Absent == 0.0,
+                   "U20 the mix is a function of the bus count the host negotiated",
+                   "two buses: both buffers " + juce::String (stereo, 4) + " (the whole mix, routing needs"
+                       + " more than two, and buffer 3 stays " + juce::String (untouched, 1) + "). Three"
+                       + " buses: Main " + juce::String (main3, 4) + ", and channel 11 - bucket 4, no wire"
+                       + " left - is folded back in. Four buses: Main " + juce::String (main4, 4) + " and"
+                       + " channel 11 on its own at " + juce::String (stem4, 4) + " (booked 0.8043 /"
+                       + " 0.5552): the same page, the same mixer, a different mix");
+        }
+    }
+
     // 19. v1.16 host latency: the host can only compensate ONE number for
     //     the whole plugin. The score paths have no delay, the live path
     //     has a lot - so the latency is only reported when the page is
