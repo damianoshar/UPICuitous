@@ -993,6 +993,103 @@ void upic::runExportChecks (upic::SelfTest& t)
                juce::String (framesWarped / 1.0e6, 0) + " M frames");
     }
 
+    // U34: UpicConstants.h:47-50 and UpicEngine.h:625-629 both say a file that cannot fit in a WAV's 4 GB is
+    // "refused before the render starts". WP10's two rows above (SelfTestFiles.cpp:964-993) stand on a warp of
+    // 0.99 (:970), which PageCodec.h:232 clamps to 0.9 and FrequencyInspector.h:133-135 cannot reach, so the
+    // corpus has never asked whether a page the app can actually hold gets there, which of the function's two
+    // ceilings decides, or whether the answer is the same for the two kinds of file one export writes.
+    {
+        constexpr double kDataBound = 4294967295.0 - 65536.0; // the byte clause, UpicEngine.h:634
+        constexpr double kFrameClause = 2147483647.0;         // the frame clause, :633
+        const double stereoBound = (double) (juce::int64) (kDataBound / 4.0); // 16-bit stereo -> 4 bytes/frame
+        const double monoBound = (double) (juce::int64) (kDataBound / 2.0);
+        check (wavLengthFits (stereoBound, 2, 16) && ! wavLengthFits (stereoBound + 1.0, 2, 16)
+                   && wavLengthFits (monoBound, 1, 16) && ! wavLengthFits (monoBound + 1.0, 1, 16)
+                   && stereoBound < kFrameClause && monoBound < kFrameClause
+                   && ! wavLengthFits (kFrameClause + 1.0, 1, 8) && wavLengthFits (kFrameClause, 1, 8),
+              "U34 the WAV ceiling that decides is the byte one, not the frame one the cast needs",
+              "16-bit " + juce::String ((juce::int64) stereoBound) + " frames is the last stereo file the guard "
+                  + "accepts (" + juce::String ((juce::int64) (stereoBound * 4.0)) + " of "
+                  + juce::String ((juce::int64) kDataBound) + " bytes) and mono " + juce::String ((juce::int64) monoBound)
+                  + ", both under the frame clause's " + juce::String ((juce::int64) kFrameClause) + " by "
+                  + juce::String ((juce::int64) (kFrameClause - stereoBound)) + " and "
+                  + juce::String ((juce::int64) (kFrameClause - monoBound)) + " frames, so the clause that keeps the "
+                  + "(int) at UpicEngine.cpp:1497 in range never binds as the app writes; it binds only at 8-bit "
+                  + "mono, a file the app does not make.");
+
+        upic::Page pg;
+        pg.durationSec = upic::kMaxPageSeconds;
+        pg.warp = 0.9; // the ceiling the app can reach: FrequencyInspector.h:133-135, PageCodec.h:232
+        upic::Arc a;
+        a.id = 1; a.waveformId = 0; a.envelopeId = 0; a.intensity = 0.5f;
+        a.points = { { 0.0, 220.0 }, { upic::kMaxPageSeconds, 220.0 } };
+        pg.arcs.push_back (a);
+        const double audio = pg.audioDurationSec();
+        const double audioNeg = [&] { upic::Page q = pg; q.warp = -0.9; return q.audioDurationSec(); }();
+        const double f92 = std::ceil (audio * 192000.0);
+        const double maxDur92 = (stereoBound / 192000.0) / (audio / upic::kMaxPageSeconds);
+        check (audio > 5888.8 && audio < 5888.9 && std::abs (audio - audioNeg) < 1.0e-9
+                   && wavLengthFits (std::ceil (audio * 44100.0), 2, 16)
+                   && wavLengthFits (std::ceil (audio * 48000.0), 2, 16)
+                   && wavLengthFits (std::ceil (audio * 96000.0), 2, 16)
+                   && ! wavLengthFits (f92, 2, 16) && maxDur92 < upic::kMaxPageSeconds,
+              "U34 the hour fits a WAV at every rate the app runs but the top one, and the warp's sign is no help",
+              juce::String (upic::kMaxPageSeconds, 0) + " s of score at warp 0.9 is " + juce::String (audio, 6)
+                  + " s of audio - the same at -0.9 to " + juce::String (std::abs (audio - audioNeg), 18)
+                  + " - which is " + juce::String ((juce::int64) std::ceil (audio * 96000.0)) + " frames at 96 kHz "
+                  + "(fits), " + juce::String ((juce::int64) std::ceil (audio * 48000.0)) + " at 48 kHz (fits) and "
+                  + juce::String ((juce::int64) f92) + " at 192 kHz (" + juce::String ((juce::int64) (f92 * 4.0))
+                  + " bytes, refused); at 192 kHz the longest page that still exports as a stereo file is "
+                  + juce::String (maxDur92, 3) + " s, " + juce::String (upic::kMaxPageSeconds - maxDur92, 3)
+                  + " s short of the cap the duration box allows.");
+
+        const bool stereoFits = wavLengthFits (f92, 2, 16);
+        const bool monoFits = wavLengthFits (f92, 1, 16);
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory);
+        const auto stTarget = dir.getChildFile ("upic_u34_voice.wav");
+        // juce::TemporaryFile decorates the stem, so deleting the target alone cannot clear what an earlier
+        // attempt left; the sweep runs before the call and the leftover count is taken after it.
+        for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, "upic_u34_voice*")) f.deleteFile();
+        const auto waves = upic::defaultWaveforms();
+        const auto envs = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlots;
+        // The writer is asked only in the case the arithmetic says cannot fit. If wavLengthFits ever starts
+        // accepting this frame count the row goes red instead of asking the export for a 4.5 GB render, which is the
+        // one failure mode a fidelity row must not have.
+        const bool wroteStereo = ! stereoFits && writePageToWavFile (stTarget, pg, waves, envs, noSlots, 192000.0,
+                                                                    0.5f, 0, 0, 0, nullptr, nullptr, -1, {}, false);
+        const int leftovers = dir.findChildFiles (juce::File::findFiles, false, "upic_u34_voice*").size();
+        check (! stereoFits && monoFits && ! wroteStereo && ! stTarget.existsAsFile() && leftovers == 0
+                   && f92 * 4.0 > 4294901759.0 && f92 * 2.0 <= 4294901759.0,
+              "U34 one page at one rate is a file the export may make as a channel stem and may not as a voice stem",
+              juce::String ((juce::int64) f92) + " frames is " + juce::String ((juce::int64) (f92 * 4.0))
+                  + " bytes as the stereo stems the export writes at UpicEngine.cpp:1717, :1725, :1735 and :1745 and "
+                  + juce::String ((juce::int64) (f92 * 2.0)) + " as the mono channel stem it writes at :1756 - refused "
+                  + "and accepted by the same guard, from the same page, at the rate the session runs at "
+                  + "(MainComponent.h:514 takes it from the device); the refusal returns at :1496 before the "
+                  + "TemporaryFile at :1499, so " + juce::String (leftovers) + " files are left behind.");
+
+        const auto hdrTarget = dir.getChildFile ("upic_u34_header.wav");
+        hdrTarget.deleteFile();
+        juce::AudioBuffer<float> buf (2, 1000);
+        const bool wroteHdr = writeWavFile (hdrTarget, buf, 44100.0);
+        const juce::int64 data = 1000 * 2 * 2;
+        const juce::int64 overhead = wroteHdr ? (hdrTarget.getSize() - data) : -1;
+        hdrTarget.deleteFile();
+        check (wroteHdr && overhead >= 44 && overhead < 4096 && stereoBound * 4.0 + overhead < 4294967296.0
+                   && 4294967296.0 - (stereoBound * 4.0 + overhead) < 65536.0 + 4096.0,
+              "U34 the 64 KiB the guard keeps back is the header the RIFF size field has to share its 32 bits with",
+              "a 1,000 frame stereo file the app's own writer made is " + juce::String (data) + " bytes of samples "
+                  + "under " + juce::String (hdrTarget.getFileName()) + " at " + juce::String (overhead)
+                  + " bytes of chunks; the guard allows " + juce::String ((juce::int64) (stereoBound * 4.0))
+                  + " data bytes, which with that header is " + juce::String ((juce::int64) (stereoBound * 4.0 + overhead))
+                  + " of file against the 4,294,967,295 the RIFF field can name - " + juce::String ((juce::int64) (4294967296.0 - (stereoBound * 4.0 + overhead)))
+                  + " left, so the 65,536 at UpicEngine.h:634 is not a rounding, it is what keeps the size field from "
+                  + "wrapping on the file the data field still says fits.");
+
+        stTarget.deleteFile();
+    }
+
 }
 
 void upic::runPmPresetChecks (upic::SelfTest& t)
