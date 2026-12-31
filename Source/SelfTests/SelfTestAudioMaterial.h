@@ -894,7 +894,9 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                      " sample wider - " + juce::String (over) + " - and all " + juce::String (kept2)
                    + " sentinel samples survive. The step is UpicEngine::kMaxBlockSize at UpicEngine.h:43,"
                      " reached through prepare()'s jmax (blockSize, kMaxBlockSize) at :39, which a smaller"
-                     " blockSize never lowers and a larger one never raises.");
+                     " blockSize never lowers - the ceiling is the larger of the two, so a caller that was"
+                     " told to expect a bigger block lifts it above the documented limit, which no row"
+                     " here asks.");
 
         // U25 read this write as landing "at the next block". It lands at the next block that FITS.
         std::vector<float> bigC, bigP;
@@ -928,9 +930,9 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                "U26 a refusal is a skipped block, not a silent one, because no position advances",
                "mode 0 advances v.pos at :1351 inside the per-sample loop, and a refused call never reaches"
                  " the loop, so the engine cannot tell a refusal from a block nobody asked for: "
-                   + juce::String (fdBE) + " is how many samples of " + juce::String (total)
-                   + " differ between the refused run and the run that skipped window "
-                   + juce::String (flipAt) + " outright - they are bit-identical. Rendering window "
+                   + juce::String (total) + " samples in the refused run and in the run that skipped"
+                     " window " + juce::String (flipAt) + " outright, none differs - firstDiff answers "
+                   + juce::String (fdBE) + ", its not-found sentinel. Rendering window "
                    + juce::String (flipAt) + " instead of refusing it parts the two at sample "
                    + juce::String (fdAB) + ", inside the " + juce::String (blk * 3) + " to "
                    + juce::String (blk * 4) + " window that was lost, and the two never meet again: the tail"
