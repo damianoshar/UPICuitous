@@ -11968,6 +11968,49 @@ private:
             std::cout << "FAIL written dynamics round-trip, playback preservation or MusicXML\n";
         ok = ok && marksOk;
 
+        // Measure the opening of each rendered wedge independently of the label font.
+        auto hairpinScore = score;
+        hairpinScore.events = {note (1, 0, 60, 0.25), note (2, 2, 64, 0.75), note (3, 4, 60, 0.25)};
+        hairpinScore.secondLayer.clear();
+        auto wedgeView = std::make_unique<ScoreView>();
+        wedgeView->setSize (960, 400);
+        const auto openings = [&]
+        {
+            wedgeView->setComposition (&hairpinScore);
+            wedgeView->setDynamicHairpins (false);
+            const auto before = wedgeView->createComponentSnapshot (wedgeView->getLocalBounds());
+            wedgeView->setDynamicHairpins (true);
+            const auto after = wedgeView->createComponentSnapshot (wedgeView->getLocalBounds());
+            std::vector<int> spans;
+            for (int x = 0; x < before.getWidth(); ++x)
+            {
+                int top = before.getHeight(), bottom = -1;
+                for (int y = 0; y < before.getHeight(); ++y)
+                    if (before.getPixelAt (x, y) != after.getPixelAt (x, y))
+                    {
+                        top = std::min (y, top);
+                        bottom = y;
+                    }
+                if (bottom >= top)
+                    spans.push_back (bottom - top);
+            }
+            return spans;
+        };
+        const auto wedges = openings();
+        bool hairpinsOk = wedges.size() > 20 && wedges.front() < wedges[wedges.size() / 2]
+            && wedges.back() < wedges[wedges.size() / 2];
+        hairpinScore.events[1].voiceId = 2;
+        hairpinsOk = hairpinsOk && openings().empty();
+        hairpinScore.events[1].voiceId = 1;
+        hairpinScore.secondLayer.push_back (hairpinScore.events[1]);
+        hairpinScore.events.erase (hairpinScore.events.begin() + 1);
+        hairpinsOk = hairpinsOk && openings().empty();
+        hairpinScore.secondLayer.clear();
+        hairpinsOk = hairpinsOk && openings().empty();
+        if (! hairpinsOk)
+            std::cout << "FAIL dynamic hairpin direction, voice, layer or equal levels\n";
+        ok = ok && hairpinsOk;
+
         guerrero::Composition labelScore;
         labelScore.events = {note (1, 0, 76, 0.30), note (2, 1, 68, 0.5)};
         labelScore.secondLayer = {note (3, 1, 84, 0.8)};

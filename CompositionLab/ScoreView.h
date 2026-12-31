@@ -43,6 +43,8 @@ public:
     juce::Rectangle<float> durationOverviewBoundsForTest() const { return durationOverviewArea(); }
     void setShowDynamics (bool on)    { showDynamics = on; refreshHoveredEvent(); }
     void setDynamicsBesideNotes (bool on) { dynamicsBesideNotes = on; refreshHoveredEvent(); }
+    void setDynamicHairpins (bool on) { dynamicHairpins = on; repaint(); }
+    bool showsDynamicHairpins() const { return dynamicHairpins; }
     bool showsDynamicsBesideNotes() const { return dynamicsBesideNotes; }
     void setShowMaterials (bool on)   { showMaterials = on; repaint(); }
     void setShowMeasures (bool on)    { showMeasures = on; repaint(); }
@@ -331,6 +333,7 @@ private:
     bool showPointerTime = false;
     bool showDynamics = true;
     bool dynamicsBesideNotes = false;
+    bool dynamicHairpins = false;
     bool showSealed = false;
     bool showMaterials = true;
     bool showMeasures = true;

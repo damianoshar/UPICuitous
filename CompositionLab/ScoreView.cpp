@@ -2212,7 +2212,15 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     juce::Graphics::ScopedSaveState clipState (g);
     g.reduceClipRegion (clip);
     g.setColour (juce::Colour (0xffd0d4de));
-    std::map<std::pair<int, int>, juce::StringArray> marks;
+    struct Mark
+    {
+        juce::StringArray labels;
+        int voice = 0;
+        bool overlay = false;
+        int level = 0;
+        bool ambiguous = false;
+    };
+    std::map<std::pair<int, int>, Mark> marks;
     const auto collect = [&] (const auto& events, bool secondLayer)
     {
         for (const auto& event : events)
@@ -2249,8 +2257,15 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
                 if (y < clip.getY() || y + height > clip.getBottom())
                     continue;
             }
-            marks[{(int) x, y}].addIfNotAlreadyThere (
-                guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()));
+            auto& mark = marks[{(int) x, y}];
+            const int level = (int) std::lround (event.dynamics * 127.0);
+            if (! mark.labels.isEmpty() && (mark.voice != (int) event.voiceId
+                || mark.overlay != secondLayer || mark.level != level))
+                mark.ambiguous = true;
+            mark.voice = (int) event.voiceId;
+            mark.overlay = secondLayer;
+            mark.level = level;
+            mark.labels.addIfNotAlreadyThere (guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()));
         }
     };
     collect (composition->events, false);
@@ -2260,16 +2275,41 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     const juce::Font font (juce::FontOptions (12.0f, juce::Font::italic));
     g.setFont (font);
     std::vector<int> nextLabel ((size_t) clip.getHeight(), clip.getX());
-    for (const auto& [position, levels] : marks)
+    struct LastLabel { const Mark* mark; int right, centre; };
+    std::map<int, LastLabel> previous;
+    for (const auto& [position, mark] : marks)
     {
         const auto [x, y] = position;
         if (ruler)
             g.drawVerticalLine (x, area.getBottom() - 3.0f, area.getBottom());
-        const auto label = levels.joinIntoString (" / ");
+        const auto label = mark.labels.joinIntoString (" / ");
         const int width = juce::GlyphArrangement::getStringWidthInt (font, label) + 2;
         const auto first = nextLabel.begin() + (y - clip.getY());
         const auto last = first + height;
-        if (x + width + 2 <= clip.getRight() && x >= *std::max_element (first, last))
+        const bool fits = x + width + 2 <= clip.getRight() && x >= *std::max_element (first, last);
+        if (dynamicHairpins)
+        {
+            // The ruler and pitch plot share horizontal space across voices.
+            // A suppressed or conflicting label breaks the path.
+            auto& prior = previous[lanes ? y : 0];
+            const int centre = y + height / 2;
+            if (! fits || mark.ambiguous || mark.level <= 0)
+                prior = {};
+            else
+            {
+                if (prior.mark && prior.mark->voice == mark.voice && prior.mark->overlay == mark.overlay
+                    && prior.mark->level != mark.level && x - prior.right >= 18)
+                {
+                    const bool rising = prior.mark->level < mark.level;
+                    const float left = (float) prior.right, right = (float) x - 4.0f;
+                    for (float side : {-3.0f, 3.0f})
+                        g.drawLine (left, (float) prior.centre + (rising ? 0.0f : side),
+                                    right, (float) prior.centre + (rising ? side : 0.0f), 1.0f);
+                }
+                prior = {&mark, x + width + 6, centre};
+            }
+        }
+        if (fits)
         {
             g.drawText (label, x + 2, y, width, height, juce::Justification::centredLeft);
             std::fill (first, last, x + width + 6);

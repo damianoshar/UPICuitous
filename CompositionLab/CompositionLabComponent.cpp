@@ -798,6 +798,8 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addItem (13, "Measure bar below score", hasComposition(), scoreView.isMeasureBarBelowScore());
         menu.addItem (14, "Pointer time", hasComposition(), scoreView.showsPointerTime());
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
+        menu.addItem (35, "Show dynamic hairpins", hasComposition() && dynamicsBtn.getToggleState(),
+                      scoreView.showsDynamicHairpins());
         menu.addItem (7, "Dynamics beside notes", hasComposition(), scoreView.showsDynamicsBesideNotes());
         menu.addItem (11, "Working under tuplet mesh", hasComposition()
                        && ! document->composition().rhythmGrids.empty(), workingTupletMesh);
@@ -889,6 +891,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setCompletePitchInformation (! safe->scoreView.hasCompletePitchInformation());
             else if (item == 7)
                 safe->scoreView.setDynamicsBesideNotes (! safe->scoreView.showsDynamicsBesideNotes());
+            else if (item == 35)
+                safe->scoreView.setDynamicHairpins (! safe->scoreView.showsDynamicHairpins());
             else if (item == 8)
                 safe->applySelectedTupletMesh();
             else if (item == 9)
