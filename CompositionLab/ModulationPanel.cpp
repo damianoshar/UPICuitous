@@ -171,6 +171,26 @@ ModulationPanel::ModulationPanel()
     selectionTitle.setFont (juce::Font (juce::FontOptions (14.0f)));
     selectionTitle.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (selectionTitle);
+    tintButton.setTooltip ("Limit modulation to the selected primary-layer events. Voice, material and beat filters still apply.");
+    tintButton.onClick = [this]
+    {
+        auto ids = getSelectedPrimaryIds ? getSelectedPrimaryIds() : std::vector<guerrero::EventId> {};
+        if (ids.empty())
+        {
+            status.setText ("Select primary-layer events only. The current filters are unchanged.", juce::dontSendNotification);
+            return;
+        }
+        std::sort (ids.begin(), ids.end());
+        ids.erase (std::unique (ids.begin(), ids.end()), ids.end());
+        cancelPreview();
+        setTint (std::move (ids));
+        refreshPreviewNow();
+    };
+    clearTintButton.setEnabled (false);
+    clearTintButton.setTooltip ("Cancel the temporary group and restore the original material colours");
+    clearTintButton.onClick = [this] { cancelPreview(); };
+    addAndMakeVisible (tintButton);
+    addAndMakeVisible (clearTintButton);
 
     voicesField.setInputRestrictions (32, "0123456789");
     voicesField.setTooltip ("Add voice numbers; leave the list empty for all voices.");
@@ -230,8 +250,22 @@ ModulationPanel::ModulationPanel()
     updateFields();
 }
 
+void ModulationPanel::setTint (std::vector<guerrero::EventId> ids)
+{
+    if (tintIds == ids)
+        return;
+    tintIds = std::move (ids);
+    clearTintButton.setEnabled (! tintIds.empty());
+    selectionTitle.setText (tintIds.empty() ? juce::String ("Selection")
+                                            : "Tinted " + juce::String ((int) tintIds.size()),
+                            juce::dontSendNotification);
+    if (onTintChanged)
+        onTintChanged (tintIds);
+}
+
 void ModulationPanel::setComposition (guerrero::Composition* newComposition)
 {
+    setTint ({});
     composition = newComposition;
     ++documentContext;
     replayButton.setEnabled (composition != nullptr && ! composition->modulations.empty());
@@ -259,6 +293,7 @@ std::size_t ModulationPanel::previewAffectedCount() const noexcept
 
 void ModulationPanel::discardPreview()
 {
+    setTint ({});
     const bool pending = previewScheduler.isPending();
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
@@ -392,6 +427,7 @@ bool ModulationPanel::readSelection (guerrero::EventSelection& selection,
     for (const int material : materials)
         selection.materials.push_back ((guerrero::MaterialId) material);
 
+    selection.eventIds = tintIds;
     const bool hasFrom = fromField.hasValue();
     const bool hasTo = toField.hasValue();
     if (hasFrom != hasTo)
@@ -595,6 +631,7 @@ void ModulationPanel::apply()
     for (const auto& existing : composition->modulations)
         record.id = std::max (record.id, existing.id + 1);
     record.name = "modulation " + std::to_string (record.id);
+    setTint ({});
     composition->events = result.events;
     composition->modulations.push_back (std::move (record));
     replayButton.setEnabled (true);
@@ -684,6 +721,7 @@ bool ModulationPanel::replay (std::uint32_t recordId, const juce::File& original
     previewScheduler.cancel();
     previewResult = std::move (result);
     previewActive = true;
+    setTint ({});
     showingReplay = true;
     applyButton.setEnabled (false);
     status.setText ("Replay matched the saved output. "
@@ -697,6 +735,7 @@ bool ModulationPanel::replay (std::uint32_t recordId, const juce::File& original
 
 void ModulationPanel::cancelPreview()
 {
+    setTint ({});
     previewScheduler.cancel();
     previewActive = false;
     showingReplay = false;
@@ -930,7 +969,10 @@ void ModulationPanel::resized()
     tensionField.setBounds (area.removeFromTop (24));
 
     area.removeFromTop (6);
-    selectionTitle.setBounds (area.removeFromTop (20));
+    auto selectionRow = area.removeFromTop (22);
+    clearTintButton.setBounds (selectionRow.removeFromRight (80).reduced (1, 0));
+    tintButton.setBounds (selectionRow.removeFromRight (106).reduced (1, 0));
+    selectionTitle.setBounds (selectionRow);
     area.removeFromTop (4);
     voicesField.setBounds (area.removeFromTop (72));
     area.removeFromTop (2);

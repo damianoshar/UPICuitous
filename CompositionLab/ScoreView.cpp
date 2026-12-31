@@ -861,6 +861,12 @@ void ScoreView::selectEvent (bool secondLayer, int index, bool toggle)
     repaint();
 }
 
+void ScoreView::setModulationTint (const std::vector<guerrero::EventId>& ids)
+{
+    modulationTint = ids;
+    refreshHoveredEvent();
+}
+
 void ScoreView::setPreviewEvents (
     const std::vector<guerrero::MusicalEvent>* events)
 {
@@ -1203,7 +1209,7 @@ std::map<guerrero::VoiceId, ScoreView::StaffNoteColours> ScoreView::verticalStaf
             if (! active)
                 continue;
             const auto spelling = event.prefersFlats();
-            const auto colour = eventColour (event, juce::Colour (0xffd0d4de));
+            const auto colour = eventColour (event, juce::Colour (0xffd0d4de), secondLayer);
             notes.try_emplace ({event.pitch->value, spelling}, colour);
             for (const auto tone : displayedChordTones (event))
                 notes.try_emplace ({tone.value, spelling}, colour);
@@ -1695,7 +1701,7 @@ void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> 
             const auto bounds = durationLaneBounds (event, area, true);
             if (! area.intersects (bounds))
                 continue;
-            g.setColour (eventColour (event, juce::Colour (0xffd0d4de)));
+            g.setColour (eventColour (event, juce::Colour (0xffd0d4de), secondLayer));
             if (secondLayer && bounds.getHeight() > 2.0f)
                 g.drawRect (bounds, 1.0f);
             else
@@ -1890,8 +1896,10 @@ void ScoreView::drawStaffOverlayEvent (juce::Graphics& g, const guerrero::Musica
 }
 
 juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
-                                     juce::Colour fallback) const
+                                     juce::Colour fallback, bool secondLayer) const
 {
+    if (! secondLayer && std::binary_search (modulationTint.begin(), modulationTint.end(), event.id))
+        return juce::Colour (0xff44ebdf);
     double dynamics = event.dynamics;
     if (colourMode == compositionlab::ScoreColourMode::DynamicsMono
         && event.pitch && ! event.isGraceNote() && guerrero::RationalBeatTime (0, 1) < event.duration)
@@ -2525,7 +2533,7 @@ void ScoreView::paint (juce::Graphics& g)
             if (! eventIsVisible (event, true))
                 continue;
             const bool owned = ownedBySelected (event.id);
-            const auto ink = owned ? juce::Colour (0xffffc060) : eventColour (event, layerColour);
+            const auto ink = owned ? juce::Colour (0xffffc060) : eventColour (event, layerColour, true);
             if (event.isGraceNote())
             {
                 drawGraceNote (g, event, ink, isSelected (true, event.id));

@@ -33,6 +33,8 @@ public:
     // without touching this panel's status line.
     void discardPreview();
 
+    std::function<std::vector<guerrero::EventId>()> getSelectedPrimaryIds;
+    std::function<void (const std::vector<guerrero::EventId>&)> onTintChanged;
     std::function<void()> onPreviewChanged;
     std::function<void (const juce::String&)> onDocumentChanged;
     std::function<void()> onUndoRequested;
@@ -71,6 +73,7 @@ public:
     void paint (juce::Graphics& g) override;
 
 private:
+    void setTint (std::vector<guerrero::EventId> ids);
     void updateFields();
     void refreshSwatches();
     void selectSwatch (int material);
@@ -113,6 +116,9 @@ private:
                                                      2};
 
     juce::Label selectionTitle;
+    juce::TextButton tintButton {"Tint selection"};
+    juce::TextButton clearTintButton {"Clear tint"};
+    std::vector<guerrero::EventId> tintIds;
     compositionlab::ui::LabListField voicesField {"Voices (empty = all)"};
     compositionlab::ui::LabListField materialsField {"Materials (empty = all)"};
     compositionlab::ui::LabNumberField fromField {"From beat", -100000.0, 100000.0,

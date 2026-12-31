@@ -1033,6 +1033,18 @@ CompositionLabComponent::CompositionLabComponent()
         status.setText (source + " copied. Choose a voice and slot, then Paste.",
                         juce::dontSendNotification);
     };
+    modulationPanel.getSelectedPrimaryIds = [this]
+    {
+        std::vector<guerrero::EventId> ids;
+        for (const auto& ref : scoreView.selectedEvents())
+        {
+            if (ref.secondLayer)
+                return std::vector<guerrero::EventId> {};
+            ids.push_back (ref.id);
+        }
+        return ids;
+    };
+    modulationPanel.onTintChanged = [this] (const auto& ids) { scoreView.setModulationTint (ids); };
     modulationPanel.onPreviewChanged = [this]
     {
         scoreView.setPreviewEvents (modulationPanel.previewEvents());

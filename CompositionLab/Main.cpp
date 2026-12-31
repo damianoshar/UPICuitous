@@ -959,7 +959,7 @@ public:
                                   << composition.events.size() << "->"
                                   << expanded.events.size() << "; hash "
                                   << raised.provenance.outputHash << '\n';
-                        if (! checkRealisedModulations())
+                        if (! checkRealisedModulations() || ! checkTintedModulation())
                             setApplicationReturnValue (1);
                     }
                     }
@@ -13181,6 +13181,70 @@ private:
         return source;
     }
 
+
+    static bool checkTintedModulation()
+    {
+        using namespace guerrero;
+        Composition original;
+        for (int i = 0; i < 3; ++i)
+        {
+            MusicalEvent event;
+            event.id = (EventId) (i + 1);
+            event.voiceId = 1;
+            event.materialId = i == 2 ? 9 : 4;
+            event.startTime = {0, 1};
+            event.duration = {1, 1};
+            event.pitch = QuarterTonePitch {60 + 4 * i};
+            original.events.push_back (event);
+        }
+        original.secondLayer.push_back (original.events.front());
+        upic::GuerreroDocument document;
+        document.setComposition (original);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setSize (1280, 900);
+        lab->setDocument (&document);
+        auto& panel = lab->modulationPanelForTest();
+        auto& view = lab->scoreViewForTest();
+        auto* tint = findLabButton (panel, "Tint selection");
+        auto* clear = findLabButton (panel, "Clear tint");
+        if (! tint || ! clear || ! panel.setOperationForTest ((int) ModulationKind::TransposePitch)
+            || ! panel.setAmountForTest (2))
+            return false;
+        const auto initial = document.identity();
+        const auto before = document.undoCount();
+        const auto ink = [&] (int i) { return view.eventColourForTest (document.composition().events[(size_t) i]); };
+        const auto firstColour = ink (0), lastColour = ink (2);
+        bool ok = lab->selectEventInScoreForTest (false, 0) && lab->selectEventInScoreForTest (true, 0, true);
+        tint->onClick();
+        ok = ok && ! clear->isEnabled() && ink (0) == firstColour
+            && lab->selectEventInScoreForTest (false, 2) && lab->selectEventInScoreForTest (false, 0, true);
+        tint->onClick();
+        ok = ok && clear->isEnabled() && ink (0) != firstColour && ink (0) == ink (2)
+            && ink (1) == firstColour && panel.previewAffectedCount() == 2 && document.identity() == initial;
+        clear->onClick();
+        ok = ok && ! panel.hasPreview() && ink (0) == firstColour && ink (2) == lastColour;
+        tint->onClick();
+        ok = ok && panel.setMaterialsForTest ({"4"}) && panel.previewAffectedCount() == 1
+            && lab->selectEventInScoreForTest (false, 1) && document.identity() == initial;
+        panel.applyForTest();
+        const auto saved = saveComposition (document.composition());
+        const auto restored = loadComposition (saved.text);
+        const auto& score = restored.composition;
+        ok = ok && saved.success && restored.success && score.modulations.size() == 1
+            && score.events.size() == 3 && score.events[0].pitch->value == 62
+            && score.events[1].pitch == original.events[1].pitch && score.events[2].pitch == original.events[2].pitch
+            && score.secondLayer.front().pitch == original.secondLayer.front().pitch
+            && score.events[0].materialId == 4 && score.events[2].materialId == 9
+            && score.modulations.front().replayInput
+            && score.modulations.front().replayInput->eventIds == std::vector<EventId> {1, 3}
+            && replayModulation (original.events, score.modulations.front()).success
+            && ! clear->isEnabled() && ink (0) == firstColour && ink (2) == lastColour
+            && document.undoCount() == before + 1 && document.undo() && document.identity() == initial;
+        if (! ok)
+            std::cout << "FAIL temporary tint, selection intersection, replay or undo: "
+                      << panel.statusTextForTest() << " " << saved.error << restored.error << '\n';
+        return ok;
+    }
 
     static bool checkRealisedModulations()
     {

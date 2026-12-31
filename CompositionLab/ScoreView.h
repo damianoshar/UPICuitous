@@ -28,6 +28,7 @@ public:
 
     // A preview (generator or reduction) drawn over the score in a distinct
     // colour. Ownership stays with the caller; nullptr clears it.
+    void setModulationTint (const std::vector<guerrero::EventId>& ids);
     void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events);
     int previewEventCountForTest() const noexcept
     {
@@ -268,7 +269,7 @@ private:
     void drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
                          juce::Rectangle<float> bounds) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
-                             juce::Colour fallback) const;
+                             juce::Colour fallback, bool secondLayer = false) const;
     juce::Colour primaryNoteColour (const guerrero::MusicalEvent& event) const;
     void cacheMonoDynamics();
     juce::String eventText (const guerrero::MusicalEvent& event) const;
@@ -310,6 +311,7 @@ private:
     void drawDynamicMarks (juce::Graphics&, juce::Rectangle<float>, DynamicPlacement) const;
 
     const guerrero::Composition* composition = nullptr;
+    std::vector<guerrero::EventId> modulationTint;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
 
     bool showPitch = true;
