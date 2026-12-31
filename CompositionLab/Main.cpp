@@ -3280,15 +3280,36 @@ public:
             const juce::TemporaryFile destination (".txt");
             const auto file = destination.getFile();
             const auto defaultHash = panel.previewHashForTest();
+            const juce::TemporaryFile threePassSettings (".json");
             bool presetsOk = panel.setParameterText ("localRulesW", "F")
-                && panel.loadGrammarPresetForTest (true)
+                && panel.setParameterNumber ("stepNoise", 0.25)
+                && panel.setParameterNumber ("globalRotateX", 35)
+                && panel.loadGrammarPresetForTest (1)
+                && panel.getParameterNumberForTest ("stepNoise") == 0
+                && panel.getParameterNumberForTest ("globalRotateX") == 0
+                && panel.getParameterNumberForTest ("stepLength") == 10
                 && panel.getParameterNumberForTest ("iterations") == 1
                 && panel.getParameterNumberForTest ("angleDegrees") == 45
                 && std::abs (panel.getParameterNumberForTest ("branchContractor") - 0.618) < 1e-8
                 && panel.writeExpandedGrammarForTest (file)
                 && file.loadFileAsString() == "F[+F[--F]-F]+[F[+F[--F]-F]-F[+F[--F]-F]]"
                 && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 12
-                && panel.loadGrammarPresetForTest (false)
+                && panel.loadGrammarPresetForTest (3)
+                && panel.writeExpandedGrammarForTest (file)
+                && panel.previewEvents() && panel.previewEvents()->size() == 192;
+            // All six display lines transcribed from 181359, excluding visual wraps.
+            const auto expanded = file.loadFileAsString();
+            const auto threePassHash = panel.previewHashForTest();
+            presetsOk = presetsOk && expanded.length() == 700
+                && (juce::uint64) expanded.hashCode64() == 0xe785b3821a6915e6ULL
+                && panel.saveGeneratorSettingsForTest (threePassSettings.getFile())
+                && panel.setParameterNumber ("stepLength", 0.005)
+                && panel.getParameterNumberForTest ("stepLength") == 0.005
+                && panel.loadGeneratorSettingsForTest (threePassSettings.getFile())
+                && panel.getParameterNumberForTest ("stepLength") == 10
+                && panel.previewHashForTest() == threePassHash
+                && panel.loadGrammarPresetForTest (0)
+                && panel.setParameterNumber ("stepLength", 0.1)
                 && panel.getParameterNumberForTest ("iterations") == 3
                 && panel.setParameterNumber ("angleDegrees", 25)
                 && panel.setParameterNumber ("branchContractor", 1)

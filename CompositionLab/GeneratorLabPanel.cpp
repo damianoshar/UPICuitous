@@ -5829,7 +5829,7 @@ void GeneratorLabPanel::rebuildForGenerator()
                 if (span > 0.0)
                     interval = std::min (interval,
                                          std::max (0.001, span / 10.0));
-                if (spec.key == "branchContractor")
+                if (spec.key == "branchContractor" || spec.key == "stepLength")
                     interval = 0.001; // The reference uses three decimal places (e.g. 0.618).
                 if (spec.key.compare (0, 10, "graftScale") == 0 && spec.key != "graftScale")
                     interval = 0.01;
@@ -6814,8 +6814,9 @@ void GeneratorLabPanel::showGrammarModels()
 {
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     juce::PopupMenu menu;
-    menu.addItem ("Campos Example 1", [safe] { if (safe != nullptr) safe->loadGrammarPreset (true); });
-    menu.addItem ("Reset grammar to Lab defaults", [safe] { if (safe != nullptr) safe->loadGrammarPreset (false); });
+    menu.addItem ("Campos Example 1", [safe] { if (safe != nullptr) safe->loadGrammarPreset (1); });
+    menu.addItem ("Campos Example 1 (3 iterations)", [safe] { if (safe != nullptr) safe->loadGrammarPreset (3); });
+    menu.addItem ("Reset grammar to Lab defaults", [safe] { if (safe != nullptr) safe->loadGrammarPreset (0); });
     menu.addSeparator();
     menu.addItem ("Add current model", [safe] { if (safe != nullptr) safe->addGrammarModel(); });
     juce::PopupMenu load;
@@ -6842,7 +6843,7 @@ void GeneratorLabPanel::showGrammarModels()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grammarModelsButton));
 }
 
-bool GeneratorLabPanel::loadGrammarPreset (bool example)
+bool GeneratorLabPanel::loadGrammarPreset (int passes)
 {
     const auto* generator = registry.find ("l-system");
     if (selectedId() != "l-system" || generator == nullptr)
@@ -6859,15 +6860,20 @@ bool GeneratorLabPanel::loadGrammarPreset (bool example)
             grammar.emplace (spec.key, GeneratorParam::makeText (spec.defaultText));
     }
 
-    if (example)
+    if (passes > 0)
     {
-        // Cygnus X-1 tutorial 09, reference frame 181312.
+        // Tutorial 09 shows the same grammar at one and three rewrites (181312, 181359).
         grammar["axiom"] = GeneratorParam::makeText ("F+[F-F]");
         grammar["rules"] = GeneratorParam::makeText ("F=F[+F[--F]-F]");
-        grammar["iterations"] = GeneratorParam::makeInteger (1);
+        grammar["iterations"] = GeneratorParam::makeInteger (passes);
         const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
         setParameterNumber ("angleDegrees", 45, false);
-        setParameterNumber ("iterationAngleDegrees", 0, false);
+        for (const auto* key : {"iterationAngleDegrees", "phiDegrees", "xAngleDegrees", "globalRotateX",
+                                "globalRotateY", "globalRotateZ", "stepNoise", "thetaNoise", "phiNoise", "xAngleNoise"})
+            setParameterNumber (key, 0, false);
+        setParameterNumber ("stepLength", 10, false);
+        setParameterNumber ("lsystemSystemScale", 1, false);
+        setParameterChoice ("globalRotationOrder", "zyx", false);
         setParameterNumber ("branchContractor", 0.618, false);
     }
     applyRules (grammar, true);
