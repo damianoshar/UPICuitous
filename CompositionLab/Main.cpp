@@ -3721,7 +3721,8 @@ public:
                 && stepPanel.setParameterNumber ("iterations", 2)
                 && stepPanel.setParameterList ("lsystemSymbolMaterials", {"W,23", "F,7"})
                 && stepPanel.setParameterList ("lsystemSymbolInstruments", {"W,12", "F,8,4"})
-                && stepPanel.setParameterList ("lsystemSymbolDurations", {"W,3", "F,2"});
+                && stepPanel.setParameterList ("lsystemSymbolDurations", {"W,3", "F,2"})
+                && stepPanel.setParameterList ("lsystemSectionMaterials", {"F,3,2,5,11"});
             const auto fullPreview = stepPanel.previewHashForTest();
             if (auto* work = findLabButton (stepPanel, "Work L-system..."))
                 work->onClick();
@@ -3782,6 +3783,7 @@ public:
                             std::cout << "FAIL L-system instrument sequence: " << expanded->getText() << '\n';
                         mode->setSelectedId (6, juce::sendNotificationSync);
                         stepsOk = stepsOk && instrumentsOk
+                            && expanded->getText().contains ("3\tF\t2\t2\t1\t2,5,11\t8,4")
                             && expanded->getText().contains ("4\tF\t2\t3\t1\t7\t8,4");
                         auto* split = findLabButton (view, "Subdivide");
                         auto* undoSplit = findLabButton (view, "Undo split");
@@ -3821,6 +3823,7 @@ public:
                     == juce::StringArray {"W,12", "F,8,4"}
                 && instrumentRestored.getParameterListForTest ("lsystemSymbolDurations")
                     == juce::StringArray {"W,3", "F,0.125"}
+                && instrumentRestored.getParameterListForTest ("lsystemSectionMaterials") == juce::StringArray {"F,3,2,5,11"}
                 && instrumentRestored.getParameterBooleanForTest ("lsystemAbsoluteDurations")
                 && instrumentRestored.getParameterListForTest ("lsystemSectionSplits") == juce::StringArray {"2,1"};
             if (! instrumentRecipeOk)

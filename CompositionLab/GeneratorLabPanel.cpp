@@ -2792,7 +2792,12 @@ private:
                     report << ++index << "\t" << juce::String::charToString (entry.symbol) << "\t"
                            << beat (entry.weight) << "\t" << beat (entry.start) << "\t"
                            << beat (entry.duration) << "\t";
-                    if (entry.material)
+                    if (! entry.materialGroup.empty())
+                    {
+                        for (auto id : entry.materialGroup)
+                            report << (id == entry.materialGroup.front() ? "" : ",") << juce::String (id);
+                    }
+                    else if (entry.material)
                         report << juce::String (*entry.material);
                     report << "\t";
                     for (auto voice : entry.voices)
@@ -5925,8 +5930,12 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
         setParameterNumber ("iterations", (double) params.at ("iterations").integer, false);
         if (params.count ("lsystemSymbolDurations"))
         {
-            for (const auto* key : {"lsystemSymbolDurations", "lsystemSectionSplits"})
-                setParameterList (key, splitListItems (juce::String (params.at (key).text), ';'), false);
+            for (const auto* key : {"lsystemSymbolDurations", "lsystemSectionSplits", "lsystemSectionMaterials"})
+            {
+                const auto it = params.find (key);
+                setParameterList (key, it == params.end() ? juce::StringArray{}
+                    : splitListItems (juce::String (it->second.text), ';'), false);
+            }
             setParameterBoolean ("lsystemAbsoluteDurations", params.at ("lsystemAbsoluteDurations").boolean, false);
         }
     }
@@ -6466,7 +6475,7 @@ bool GeneratorLabPanel::addGrammarModel()
     guerrero::generator::GeneratorParams model;
     for (const auto* key : {"axiom", "iterations", "rules", "localRulesW",
                             "localRulesX", "localRulesY", "localRulesZ", "lsystemSymbolDurations",
-                            "lsystemSectionSplits", "lsystemAbsoluteDurations"})
+                            "lsystemSectionSplits", "lsystemSectionMaterials", "lsystemAbsoluteDurations"})
         model.emplace (key, std::move (params.at (key)));
     grammarModels.push_back (std::move (model));
     grammarModelIndex = grammarModels.size() - 1;
