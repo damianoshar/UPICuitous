@@ -2275,5 +2275,156 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      "(ArcCodec.h:186-187): a tie's order survives a file.");
     }
 
+
+    // U37: U36's second open item asks whether the bit the mirror moved survives a file. It goes through
+    // upic::arcToVar, juce::JSON::toString, juce::JSON::parse and upic::arcFromVar, so it is the same shape in both
+    // builds. JSON writes a double as serialiseDouble (d, opt.getMaxDecimalPlaces()) (juce_JSON.cpp:506) and
+    // FormatOptions::maxDecimalPlaces defaults to 15 (juce_JSON.h:167), which bypasses the digit ladder inside
+    // serialiseDouble (juce_String.cpp:2288-2289) and prints every finite non-integral double at fifteen fixed places
+    // before reduceLengthOfFloatString trims the zeros (:2316). A fifteen-place step is 1e-15, so whether a one-bit
+    // motion reaches the text depends on ULP(x) against that step, not on the arc and not on the operation - and the
+    // reader normalises to nineteen significant digits and calls _strtod_l (juce_CharacterFunctions.h:407-410), so it
+    // rounds correctly rather than approximately. Three arcs U36 already produced give three different answers.
+    // Two entry points read that text back and they are not the same: JSON::parse goes to parseObjectOrArray, which
+    // throws "Expected '{' or '['" on a bare number (juce_JSON.cpp:576 and :88) and leaves a void var that casts to
+    // 0.0, while JSON::fromString goes to parseAny (:555 and :216) and runs the scanner the file's own numbers use
+    // (:270). juce_JSON.h:66 says to use fromString for a primitive. Rows one to three read through fromString;
+    // row five prints the difference, because the first gate100 was red on exactly this.
+    {
+        auto mkArcU7 = [] (std::initializer_list<std::pair<double, double>> tf)
+        {
+            upic::Arc a;
+            for (const auto& q : tf)
+            {
+                upic::ArcPoint p;
+                p.t = q.first; p.freq = q.second; p.i = 1.0f;
+                a.points.push_back (p);
+            }
+            return a;
+        };
+        auto bitsU7 = [] (double v) { juce::uint64 b = 0; std::memcpy (&b, &v, sizeof (b)); return b; };
+        auto stepsU7 = [&bitsU7] (double a, double b)   // representable neighbours between two values
+        {
+            const juce::uint64 x = bitsU7 (a), y = bitsU7 (b);
+            return (int) (y > x ? y - x : x - y);
+        };
+        auto writeU7 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
+        auto readU7 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
+        auto thruFileU7 = [] (const upic::Arc& a)
+        {
+            return upic::arcFromVar (juce::JSON::parse (juce::JSON::toString (upic::arcToVar (a))));
+        };
+        auto timesHoldU7 = [&bitsU7] (const upic::Arc& x, const upic::Arc& y)
+        {
+            if (x.points.size() != y.points.size()) return false;
+            for (size_t k = 0; k < x.points.size(); ++k)
+                if (bitsU7 (x.points[k].t) != bitsU7 (y.points[k].t)) return false;
+            return true;
+        };
+
+        // One: the thirds arc. The mirror moved slot 1 by one neighbour; the file writes both of them as the same
+        // decimal and that decimal is a third value sitting above both, which it then stays.
+        upic::Arc hU7 = mkArcU7 ({ { 1.0 / 3.0, 333.0 }, { 2.0 / 3.0, 555.0 } });
+        upic::Arc hR = hU7; hR.retrograde();
+        const double hsU7 = hU7.points[1].t, hdU7 = hR.points[1].t;
+        const juce::String htU7 = writeU7 (hsU7), hxU7 = writeU7 (hdU7);
+        const double hbU7 = readU7 (htU7);
+        check (stepsU7 (hsU7, hdU7) == 1 && htU7 == hxU7 && hbU7 != hsU7 && hbU7 != hdU7
+                   && hbU7 > hdU7 && stepsU7 (hsU7, hbU7) == 3 && stepsU7 (hdU7, hbU7) == 2
+                   && writeU7 (hbU7) == htU7 && readU7 (writeU7 (hbU7)) == hbU7,
+               "U37 a piece file writes two neighbouring times as one decimal and reads it back as a third value above both",
+               "the retrograde of the thirds arc leaves slot 1 one neighbour up - " + juce::String (bitsU7 (hdU7) - bitsU7 (hsU7))
+                   + " step, " + juce::String (hdU7 - hsU7, 20) + " s - and the file writes the stored "
+                   + juce::String (hsU7, 17) + " and the drifted " + juce::String (hdU7, 17)
+                   + " as the one text \"" + htU7 + "\", so the two are no longer distinguishable. Reading that text back "
+                   "gives " + juce::String (hbU7, 17) + ", which is neither: " + juce::String (stepsU7 (hsU7, hbU7))
+                   + " neighbours above the stored value and " + juce::String (stepsU7 (hdU7, hbU7))
+                   + " above the drift, because the print step is 1e-15 and an ulp here is "
+                   + juce::String (hdU7 - hsU7, 20)
+                   + " s, so the text is coarser than the bits it carries. Writing the value it read gives \""
+                   + writeU7 (hbU7) + "\" again, so the snap happens once and then holds.");
+
+        // Two: the tenth-of-a-second arc. The same map collapses a pair two neighbours apart, but here the decimal it
+        // collapses them onto is the stored value's own, so the file undoes U36's drift instead of keeping it.
+        upic::Arc oU7 = mkArcU7 ({ { 0.1, 300.0 }, { 0.3, 600.0 } });
+        upic::Arc oR = oU7; oR.retrograde();
+        const double osU7 = oU7.points[0].t, odU7 = oR.points[0].t;
+        const juce::String otU7 = writeU7 (osU7), oxU7 = writeU7 (odU7);
+        check (stepsU7 (osU7, odU7) == 2 && otU7 == oxU7 && readU7 (oxU7) == osU7
+                   && odU7 - osU7 < 1.0e-15 && ! otU7.contains ("00000") && otU7.containsChar ('.'),
+               "U37 another pair of neighbours writes as one decimal too and reads back home, so this file repairs what it collapsed",
+               "slot 0 of the retrograde of (0.1, 0.3) is " + juce::String (odU7 - osU7, 20)
+                   + " s above its stored value - " + juce::String (stepsU7 (osU7, odU7))
+                   + " neighbours - and both write as \"" + otU7 + "\", so the collapse is the same as the thirds arc's. It "
+                   "lands differently: reading \"" + oxU7 + "\" back gives " + juce::String (readU7 (oxU7), 20)
+                   + ", the stored bits again, because the fifteen-place text of 0.1 trims its zeros and the decimal left "
+                   "over is the one 0.1 is nearest to. An undo on the save button: the drift U36 booked for this arc does "
+                   "not survive writing the piece, so the same op 106 that moved it is erased by a save and a load.");
+
+        // Three: the far end of the page. The same one-neighbour motion is coarser than the print step at this
+        // magnitude, so both texts stay distinct and each parses back to its own bits - the drift survives here.
+        upic::Arc zU7 = mkArcU7 ({ { 1800.0, 300.0 }, { 1800.0001, 600.0 } });
+        upic::Arc zR = zU7; zR.retrograde();
+        const double zsU7 = zU7.points[1].t, zdU7 = zR.points[1].t;
+        const juce::String ztU7 = writeU7 (zsU7), zxU7 = writeU7 (zdU7);
+        upic::Arc zF = thruFileU7 (zR);
+        check (stepsU7 (zsU7, zdU7) == 1 && ztU7 != zxU7 && readU7 (ztU7) == zsU7 && readU7 (zxU7) == zdU7
+                   && zdU7 - zsU7 > 1.0e-15 && timesHoldU7 (zF, zR) && osU7 != odU7 && odU7 - osU7 < 1.0e-15,
+               "U37 the same one-neighbour drift survives the file at one magnitude and is erased at another, and the cut is the fifteenth decimal",
+               "at 1800 s one neighbour is " + juce::String (zdU7 - zsU7, 20)
+                   + " s, which is coarser than the 1e-15 print step, so the stored time writes \"" + ztU7 + "\" and the "
+                   "drifted one \"" + zxU7 + "\", two texts that parse back to their own bits: "
+                   + juce::String (readU7 (ztU7), 20) + " and " + juce::String (readU7 (zxU7), 20)
+                   + ", and a whole arc sent through toString and parse keeps its time "
+                   + juce::String (zF.points[1].t, 20) + " against the drifted " + juce::String (zdU7, 20) + " s"
+                   + ". At 0.1 s the same single step is " + juce::String (odU7 - osU7, 20)
+                   + " s, finer than the step, and it vanishes; at 2/3 s it is finer still and the text itself is the "
+                   "wrong number. The cut between the three is the size of an ulp against 1e-15, so the file keeps a "
+                   "drift at one end of the page and loses it at the other, and a save re-quantises every time in the "
+                   "piece to the decimal grid whether or not anything moved it.");
+
+        // Four: the corner. Both times are integral so they take the one-decimal branch, the keys stay equal, and the
+        // order the reversed list was written in is what the loaded arc reads - the tie's audible answer is stored.
+        upic::Arc dU7 = mkArcU7 ({ { 1.0, 440.0 }, { 1.0, 880.0 } });
+        upic::Arc dR = dU7; dR.retrograde();
+        upic::Arc dF = thruFileU7 (dR);
+        upic::Arc sF = thruFileU7 (dU7);
+        const juce::String dtU7 = writeU7 (dR.points[0].t);
+        check (dtU7 == writeU7 (dR.points[1].t) && dF.points.size() == 2 && dF.points[0].freq == 880.0
+                   && dF.points[1].freq == 440.0 && dF.points[0].t == 1.0 && dF.points[1].t == 1.0
+                   && dF.freqAt (1.0) == 880.0 && sF.freqAt (1.0) == 440.0,
+               "U37 a shared instant crosses the file with its order, so which point is first is stored and not remembered",
+               "both tied times write as the one text \"" + dtU7
+                   + "\", because an exactly integral double takes the one-decimal branch at juce_String.cpp:2283 rather "
+                   "than the fifteen-place one, so the keys stay equal through the round trip. ArcCodec.h:188 is a "
+                   "stable_sort on x.t < y.t, so equal keys keep the order the text lists them in, and the loaded arc "
+                   "reads " + juce::String (dF.points[0].freq, 1) + " then " + juce::String (dF.points[1].freq, 1)
+                   + " where the stored order loads as " + juce::String (sF.points[0].freq, 1) + " then "
+                   + juce::String (sF.points[1].freq, 1) + ". freqAt (1.0) answers " + juce::String (dF.freqAt (1.0), 1)
+                   + " for the saved retrograde and " + juce::String (sF.freqAt (1.0), 1)
+                   + " for the saved original, so U36's corner - no time moved, a different pitch sounds - is not an "
+                     "accident of memory order that a save resets. It is in the file, and reopening the piece plays the "
+                     "same wrong note.");
+
+        // Five: the trap this block fell into. The file writes a time as a decimal and that decimal, on its own, is not
+        // a JSON document. parse answers a void var and nothing errors - the time simply becomes zero.
+        const juce::String qT = writeU7 (hsU7);
+        const juce::var qBare = juce::JSON::parse (qT);
+        const juce::var qWrap = juce::JSON::parse (juce::String ("[") + qT + "]");
+        check (qBare.isVoid() && ! qBare.isDouble() && static_cast<double> (qBare) == 0.0
+                   && qWrap.isArray() && qWrap[0].isDouble() && static_cast<double> (qWrap[0]) == readU7 (qT)
+                   && readU7 (qT) != 0.0 && stepsU7 (readU7 (qT), hdU7) == 2,
+               "U37 the same decimal read bare is void and reads as zero, so a file number only survives a reader that expects a container",
+               "\"" + qT + "\" is the text the file writes for the stored 2/3. Sent to JSON::parse by itself it comes back "
+                   "void - isVoid " + juce::String (qBare.isVoid() ? "yes" : "no") + ", isDouble "
+                   + juce::String (qBare.isDouble() ? "yes" : "no") + ", cast to double "
+                   + juce::String (static_cast<double> (qBare), 1)
+                   + " - and the very same text inside an array reads as "
+                   + juce::String (static_cast<double> (qWrap[0]), 17) + ", which is row one's third value, "
+                   + juce::String (stepsU7 (readU7 (qT), hdU7))
+                   + " neighbours above the drift. So the loss is not in the decimal and not in the arc: a caller that "
+                   "reads one stored time through the top-level entry point gets no failure and no time either.");
+    }
+
 }
 
