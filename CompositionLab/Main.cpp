@@ -8806,6 +8806,45 @@ public:
                 if (! guidesOk)
                     std::cout << "FAIL sealed note display, cross-layer fit or undo\n";
                 ok &= guidesOk;
+
+                // A sealed note of another material conflicts unless the
+                // fit is restricted. Leave its selected attack unchanged.
+                score.secondLayer.front().notationFlags |= guerrero::MusicalEvent::kFlagSealed;
+                auto otherGuide = score.secondLayer.front();
+                otherGuide.id = 2;
+                otherGuide.voiceId = 3;
+                otherGuide.materialId = 7;
+                otherGuide.pitch = guerrero::QuarterTonePitch {73};
+                score.secondLayer.push_back (otherGuide);
+                auto otherAttack = score.events.front();
+                otherAttack.id = 2;
+                otherAttack.voiceId = 4;
+                otherAttack.materialId = 7;
+                otherAttack.pitch = guerrero::QuarterTonePitch {82};
+                score.events.push_back (otherAttack);
+                doc.setComposition (score);
+                lab->setDocument (&doc);
+                const auto beforeFit = doc.identity();
+                const auto pickAttacks = [&] { return lab->selectEventInScoreForTest (false, 0)
+                                                   && lab->selectEventInScoreForTest (false, 1, true); };
+                const auto scale = "0 4 8 12 16 20";
+                bool scaleOk = pickAttacks()
+                    && ! lab->fitScaleForTest (scale, "4", "3", "4")
+                    && ! lab->fitScaleForTest (scale, "2", "2", "")
+                    && ! lab->fitScaleForTest (scale, "2", "2", "-1")
+                    && doc.identity() == beforeFit
+                    && lab->fitScaleForTest (scale, "2", "2", "4")
+                    && doc.composition().events[0].pitch->value == 76
+                    && doc.composition().events[1].pitch->value == 82
+                    && doc.composition().secondLayer[0].pitch->value == 72
+                    && doc.composition().secondLayer[1].pitch->value == 73;
+                const auto fromScale = doc.identity();
+                lab->undoDocument();
+                scaleOk = scaleOk && doc.identity() == beforeFit && pickAttacks()
+                    && lab->fitHarmonyForTest ("0 4", "4") && doc.identity() == fromScale;
+                if (! scaleOk)
+                    std::cout << "FAIL harmonic scale fit, material scope or undo\n";
+                ok &= scaleOk;
             }
             const auto taste = [&fallback] (int material, std::uint8_t flavour)
             {

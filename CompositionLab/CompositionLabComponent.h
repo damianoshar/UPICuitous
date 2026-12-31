@@ -346,7 +346,11 @@ public:
     void showScoreVoicePickerForTest() { showScoreVoicePicker(); }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
     bool sealForTest (bool on) { return editHarmonicGuides (on); }
-    bool fitHarmonyForTest (const juce::String& shapes) { return editHarmonicGuides (std::nullopt, shapes); }
+    bool fitHarmonyForTest (const juce::String& shapes, const juce::String& material = {})
+    { return editHarmonicGuides (std::nullopt, shapes, material); }
+    bool fitScaleForTest (const juce::String& scale, const juce::String& interval,
+                          const juce::String& tones, const juce::String& material)
+    { return editHarmonicGuides (std::nullopt, scale, material, std::make_pair (interval, tones)); }
     bool setSelectedFlavourForTest (const juce::String& text) { return setSelectedCategory (text, true); }
     bool shapeDynamicsForTest (bool contour, const juce::String& a, const juce::String& b,
                                std::optional<guerrero::MaterialId> material = std::nullopt)
@@ -404,8 +408,10 @@ private:
     bool setScoreFilters (const juce::String& voices, const juce::String& materials,
                           const juce::String& instruments);
     void showCategoryEditor (bool isFlavour);
-    void showHarmonicFit();
-    bool editHarmonicGuides (std::optional<bool> seal, const juce::String& shapes = {});
+    void showHarmonicFit (bool fromScale);
+    bool editHarmonicGuides (std::optional<bool> seal, const juce::String& shapes = {},
+                             const juce::String& material = {},
+                             std::optional<std::pair<juce::String, juce::String>> scaleSettings = {});
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
     void showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material);
     bool shapeDynamics (bool contour, const juce::String& a, const juce::String& b,

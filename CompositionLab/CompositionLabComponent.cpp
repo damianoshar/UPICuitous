@@ -846,6 +846,7 @@ CompositionLabComponent::CompositionLabComponent()
         guides.addItem (31, "Seal selection", hasSelection);
         guides.addItem (32, "Unseal selection", hasSelection);
         guides.addItem (33, "Fit selection to harmony...", hasSelection);
+        guides.addItem (34, "Fit from scale...", hasSelection);
         menu.addSubMenu ("Sealed notes", guides, hasComposition());
         constexpr int firstMaterial = 100;
         int command = firstMaterial;
@@ -868,8 +869,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setShowSealed (! safe->scoreView.showsSealed());
             else if (item == 31 || item == 32)
                 safe->editHarmonicGuides (item == 31);
-            else if (item == 33)
-                safe->showHarmonicFit();
+            else if (item == 33 || item == 34)
+                safe->showHarmonicFit (item == 34);
             else if (item >= firstMaterial && item - firstMaterial < (int) ids.size())
             {
                 const auto id = *std::next (ids.begin(), item - firstMaterial);
@@ -5617,32 +5618,54 @@ bool CompositionLabComponent::setSelectedSpelling (bool preferFlats)
     return true;
 }
 
-void CompositionLabComponent::showHarmonicFit()
+void CompositionLabComponent::showHarmonicFit (bool fromScale)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return;
-    auto* window = new juce::AlertWindow ("Fit selection to harmony",
-        "Enter quarter-tone classes 0 to 23, separated by spaces. Separate shapes with |. "
-        "All transpositions are tried. Sounding sealed notes in both layers stay fixed, even outside the selection.",
-        juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("shapes", "0 8 14 | 0 6 14", "Chord shapes");
+    juce::String instructions = fromScale
+        ? "Enter ascending quarter-tone pitches. Start a shape on each degree and wrap around. An interval of 4 takes degrees 1, 4, 7 and so on."
+        : "Enter quarter-tone classes 0 to 23, separated by spaces. Separate shapes with |.";
+    instructions << " All transpositions are tried. Sounding sealed notes in both layers stay fixed. "
+                    "A material ID limits both guides and changes. Leave blank for all.";
+    auto* window = new juce::AlertWindow (fromScale ? "Fit from scale" : "Fit selection to harmony",
+        instructions, juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("shapes", fromScale ? "" : "0 8 14 | 0 6 14", fromScale ? "Scale pitches" : "Chord shapes");
+    if (fromScale)
+    {
+        window->addTextEditor ("interval", "4", "Inclusive interval");
+        window->addTextEditor ("tones", "6", "Tones per shape");
+    }
+    window->addTextEditor ("material", "", "Material ID (optional)");
     window->addButton ("Fit", 1, juce::KeyPress (juce::KeyPress::returnKey));
     window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
     window->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
          dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents()] (int result)
+         revision = document->revision(), selection = scoreView.selectedEvents(), fromScale] (int result)
         {
-            if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner
-                && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
-                safe->editHarmonicGuides (std::nullopt, dialog->getTextEditorContents ("shapes"));
+            if (result != 1 || safe == nullptr || dialog == nullptr || safe->document != owner
+                || owner->revision() != revision || safe->scoreView.selectedEvents() != selection)
+                return;
+            std::optional<std::pair<juce::String, juce::String>> settings;
+            if (fromScale)
+                settings.emplace (dialog->getTextEditorContents ("interval"), dialog->getTextEditorContents ("tones"));
+            safe->editHarmonicGuides (std::nullopt, dialog->getTextEditorContents ("shapes"),
+                                      dialog->getTextEditorContents ("material"), settings);
         }), true);
 }
 
-bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text)
+bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text,
+    const juce::String& material, std::optional<std::pair<juce::String, juce::String>> scaleSettings)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
+    const bool restricted = material.trim().isNotEmpty();
+    guerrero::MaterialId materialId = 0;
+    if (restricted && ! readUnsignedNumber (material, materialId))
+    {
+        status.setText ("Enter a non-negative material ID or leave it blank.", juce::dontSendNotification);
+        return false;
+    }
     std::set<guerrero::EventId> firstIds, secondIds;
     for (const auto& ref : scoreView.selectedEvents())
         (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
@@ -5652,7 +5675,7 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
     {
         for (auto& event : layer)
         {
-            if (event.isRest() || event.isGraceNote())
+            if (event.isRest() || event.isGraceNote() || (restricted && event.materialId != materialId))
                 continue;
             const bool selected = ids.count (event.id) != 0;
             if (seal ? (selected && event.isSealed() != *seal) : (selected || event.isSealed()))
@@ -5684,12 +5707,31 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
                 if (token.isEmpty())
                     continue;
                 std::uint32_t value = 0;
-                if (! readUnsignedNumber (token, value) || value > 23)
+                if (! readUnsignedNumber (token, value)
+                    || value > (scaleSettings ? (std::uint32_t) std::numeric_limits<int>::max() : 23u))
                 {
-                    status.setText ("Enter quarter-tone classes from 0 to 23.", juce::dontSendNotification);
+                    status.setText (scaleSettings ? "Enter non-negative quarter-tone pitches."
+                                                  : "Enter quarter-tone classes from 0 to 23.", juce::dontSendNotification);
                     return false;
                 }
                 shape.push_back ((int) value);
+            }
+        }
+        if (scaleSettings)
+        {
+            std::uint32_t interval = 0, tones = 0;
+            if (shapes.size() != 1 || ! readUnsignedNumber (scaleSettings->first, interval)
+                || ! readUnsignedNumber (scaleSettings->second, tones))
+            {
+                status.setText ("Enter one scale and whole numbers for interval and tones.", juce::dontSendNotification);
+                return false;
+            }
+            const auto scale = std::move (shapes.front());
+            const auto problem = guerrero::harmonicScaleShapes (scale, interval, tones, shapes);
+            if (! problem.empty())
+            {
+                status.setText (juce::String (problem), juce::dontSendNotification);
+                return false;
             }
         }
         const auto error = guerrero::fitSealedHarmony (work, shapes);
@@ -5712,7 +5754,8 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
         status.setText ("No sustained notes needed changing.", juce::dontSendNotification);
         return false;
     }
-    const juce::String label = ! seal ? "Fit selection to harmony" : *seal ? "Seal notes" : "Unseal notes";
+    const juce::String label = scaleSettings ? "Fit from scale" : ! seal ? "Fit selection to harmony"
+                                                                      : *seal ? "Seal notes" : "Unseal notes";
     if (! recordDocumentChange (label))
         return false;
     if (seal.value_or (false))
