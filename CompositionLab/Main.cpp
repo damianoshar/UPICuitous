@@ -5088,6 +5088,11 @@ public:
                 && restored->setParameterList ("fractalScoreModel", {"0.25,0.5,17", "0.75,0.5,17"})
                 && restored->setParameterNumber ("gridX", 9) && restored->setParameterNumber ("gridY", 9)
                 && restored->setParameterNumber ("durationBeats", 9);
+            stationMaterials.clear();
+            restored->onObjectOpened = [&stationMaterials] (const GeneratedMaterial& cloud, const juce::String&)
+            {
+                stationMaterials = cloud.objectMaterials;
+            };
             auto workReading = restored->makeFractalMatrixForTest();
             juce::ComboBox* modeChoice = nullptr;
             compositionlab::ui::LabNumberField* contract = nullptr;
@@ -5164,8 +5169,28 @@ public:
                         && transferParams.at ("fractalContractY").number == 0.25
                         && transferParams.at ("fractalShiftY").integer == 2
                         && transferParams.at ("fractalMicrointervalDepth").number == 0;
+                    modeChoice->setSelectedId (5, juce::sendNotificationSync);
+                    transfer->onClick();
+                    auto* edgeDialog = dynamic_cast<juce::AlertWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    workReadingOk = workReadingOk && edgeDialog && edgeDialog->getTextEditor ("edgeMaterials");
+                    if (edgeDialog && edgeDialog->getTextEditor ("edgeMaterials"))
+                    {
+                        edgeDialog->getTextEditor ("edgeMaterials")->setText ("21,72");
+                        edgeDialog->getComboBoxComponent ("edges")->setSelectedId (3, juce::dontSendNotification);
+                        edgeDialog->getButton ("Apply")->onClick();
+                        const auto* lower = restored->previewEvents();
+                        workReadingOk = workReadingOk && ! edgeDialog->isCurrentlyModal() && lower && lower->size() == 1
+                            && lower->front().voiceId == 9 && lower->front().materialId == 72;
+                    }
+                    if (edgeDialog && edgeDialog->isCurrentlyModal())
+                        edgeDialog->exitModalState (0);
+                    if (auto* station = findLabButton (*workReading, "3D Station"))
+                        station->onClick();
+                    workReadingOk = workReadingOk && stationMaterials == std::vector<MaterialId> {72, 72};
                 }
             }
+            restored->onObjectOpened = {};
             if (! workReadingOk)
                 std::cout << "FAIL work matrix reading, pitch mapping or direct send\n";
             ok = ok && workReadingOk;
