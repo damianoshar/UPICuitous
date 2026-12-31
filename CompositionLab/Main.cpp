@@ -6327,6 +6327,7 @@ public:
                 auto& picker = *dialog->getContentComponent();
                 auto* enable = findLabButton (picker, "Filter by iteration");
                 auto* campos = findLabButton (picker, "Campos sampling (squared radius)");
+                auto* modeOne = findLabButton (picker, "Campos colour mode 1");
                 auto* apply = findLabButton (picker, "Apply");
                 compositionlab::ui::LabNumberField* first = nullptr;
                 compositionlab::ui::LabNumberField* last = nullptr;
@@ -6341,13 +6342,14 @@ public:
                         if (field->getCaption() == "Escape value") escapeRadius = field;
                     }
                 if (enable == nullptr || apply == nullptr || first == nullptr || last == nullptr
-                    || iterationLimit == nullptr || escapeRadius == nullptr || campos == nullptr)
+                    || iterationLimit == nullptr || escapeRadius == nullptr || campos == nullptr || modeOne == nullptr)
                 {
                     dialog->exitModalState (0);
                     return false;
                 }
                 enable->setToggleState (true, juce::sendNotificationSync);
                 campos->setToggleState (useCampos, juce::sendNotificationSync);
+                modeOne->setToggleState (useCampos, juce::sendNotificationSync);
                 iterationLimit->setValue (maxIterations);
                 escapeRadius->setValue (radius);
                 bool rejected = true;
@@ -6421,14 +6423,17 @@ public:
                 std::cout << "FAIL shared Work matrix sampling and independent iteration filters\n";
             ok = ok && samplingOk;
             samplingParams["camposSampling"] = GeneratorParam::makeBoolean (true);
+            samplingParams["camposColour"] = GeneratorParam::makeBoolean (true);
             const auto reference = engine.generate (samplingParams, 0);
             if (! reference.success || ! editWorkRange (2, 2, false, 28, 2.5, true)
                 || reference.provenance.outputHash == sampledMandelbrot.provenance.outputHash
                 || settingsPanel.previewHashForTest() != reference.provenance.outputHash
                 || ! settingsPanel.saveGeneratorSettingsForTest (rangeRecipe.getFile())
                 || ! settingsPanel.setParameterBoolean ("camposSampling", false)
+                || ! settingsPanel.setParameterBoolean ("camposColour", false)
                 || settingsPanel.previewHashForTest() != sampledMandelbrot.provenance.outputHash
                 || ! settingsPanel.loadGeneratorSettingsForTest (rangeRecipe.getFile())
+                || ! settingsPanel.getParameterBooleanForTest ("camposColour")
                 || settingsPanel.previewHashForTest() != reference.provenance.outputHash)
             {
                 std::cout << "FAIL Campos sampling editor or settings replay\n";
