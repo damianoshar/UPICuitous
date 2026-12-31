@@ -1886,5 +1886,111 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    + ", and " + juce::String (nonFinite) + " reads were non-finite");
     }
 
+    // --- U33: the page's rate is score per audio second, and the export asks for audio the page has not got ---
+    // Page.h carries four clocks and one comment that names the wrong conservation law. rateAt (Page.h:170) is ds/da -
+    // score seconds per audio second - and the map's own slope da/ds is its reciprocal; averageRate (:227)
+    // measures the same quantity over a window, and its zero-length branch hands back rateAt, so the two branches
+    // agree to the window's second-order term rather than disagreeing. Neither of them is what :168-169 promises: the
+    // integral of rateAt over the page is the SCORE duration, while the audio a warped page needs is longer by a
+    // factor. The three map functions clamp |warp| to 0.99 (:196, :205, :215) and rateAt clamps nothing, while both
+    // of the app's gates stop at 0.9 (FrequencyInspector.h:134, PageCodec.h:232) - so the guard has 0.09 of slack
+    // nothing in the app can reach, and an out-of-range warp is a model-only state where the two readings even lose
+    // the same sign. Lastly the export's frame count is a ceil (UpicEngine.cpp:1495) and the playback chunk is a
+    // floor (MainComponentAudio.cpp:1617), so one of the two paths can map past the end of its own page.
+    {
+        const double dU = 4.0, wU = 0.9, srU = 44100.0;
+        auto wavesU = upic::defaultWaveforms();
+        auto envsU = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlotsU;
+
+        upic::Page clk; clk.durationSec = dU; clk.warp = wU;
+        upic::Arc ca; ca.id = 7; ca.intensity = 1.0f;
+        ca.points = { { 0.0, 300.0 }, { 4.0, 300.0 } };
+        clk.arcs.push_back (ca);
+
+        // Which way round is the rate? Read it three ways at three interior positions: the function, a short
+        // averageRate window, and central differences of each of the two map directions.
+        const double r08 = clk.rateAt (0.8), r20 = clk.rateAt (2.0), r32 = clk.rateAt (3.2);
+        double maxRateErr = 0.0, maxSlopeErr = 0.0;
+        double slope[3] = { 0.0, 0.0, 0.0 };
+        const double probe[3] = { 0.8, 2.0, 3.2 };
+        for (int k = 0; k < 3; ++k)
+        {
+            const double s = probe[k];
+            const double a = clk.audioTimeAtScore (s);
+            const double avg = clk.averageRate (s, 1.0e-4);
+            const double dsda = (clk.scoreAtAudioTime (a + 1.0e-5) - clk.scoreAtAudioTime (a - 1.0e-5)) / 2.0e-5;
+            const double dads = (clk.audioTimeAtScore (s + 1.0e-5) - clk.audioTimeAtScore (s - 1.0e-5)) / 2.0e-5;
+            maxRateErr = juce::jmax (maxRateErr, std::abs (avg - clk.rateAt (s)));
+            maxSlopeErr = juce::jmax (maxSlopeErr, std::abs (dsda * dads - 1.0));
+            slope[k] = dads;
+        }
+        check (maxRateErr < 1.0e-3 && maxSlopeErr < 1.0e-3 && r20 == 1.0 && r08 < 1.0 && r32 > 1.0,
+               "U33 the page's rate is score per audio second, the reciprocal of its own map",
+               "rateAt reads " + juce::String (r08, 6) + " / " + juce::String (r20, 6) + " / "
+                   + juce::String (r32, 6) + " at score 0.8 / 2.0 / 3.2 of a 4 s page warped 0.9, averageRate over "
+                   + "1e-4 s of audio lands within " + juce::String (maxRateErr, 8) + " of it, and the map's own "
+                   + "slope da/ds (" + juce::String (slope[0], 6) + " / " + juce::String (slope[1], 6) + " / "
+                   + juce::String (slope[2], 6) + ") multiplies to 1 within " + juce::String (maxSlopeErr, 14)
+                   + " - so Page.h:170's rate is score per audio second, not the other way round");
+
+        // The conservation law the comment claims, measured: the integral of rateAt over the page.
+        double integral = 0.0;
+        const int steps = 100000;
+        for (int i = 0; i < steps; ++i)
+            integral += clk.rateAt (((double) i + 0.5) * dU / (double) steps) * (dU / (double) steps);
+        const double audio = clk.audioDurationSec();
+        check (std::abs (integral - dU) < 1.0e-9 && audio > dU && std::abs (audio - 6.543197731) < 1.0e-5
+                   && std::abs (audio / integral - 1.635799) < 1.0e-5,
+               "U33 a warped page conserves score time, not audio time",
+               "the midpoint sum of rateAt across the page is " + juce::String (integral, 12) + " against a "
+                   + "durationSec of " + juce::String (dU, 1) + ", while the same page needs "
+                   + juce::String (audio, 6) + " s of audio (x" + juce::String (audio / integral, 6) + ") - "
+                   + "Page.h:168-169 says the page still lasts as long, and it does, in score time only");
+
+        // The clamp only one of the four functions is missing. Both app gates first, then the model-only state.
+        const auto gated = upic::pageFromVar (juce::JSON::parse (
+            "{\"duration\":4.0,\"warp\":3.0,\"arcs\":[]}"));
+        upic::Page wild; wild.durationSec = dU; wild.warp = 1.5;
+        const double wildRate = wild.rateAt (0.0);
+        const double wildAudio = wild.audioDurationSec();
+        const double wildAvg = wild.averageRate (0.0, 1.0e-4);
+        check (gated.warp == upic::frequency_inspector::kMaxWarp
+                   && upic::frequency_inspector::kMaxWarp < 0.99 && wildRate < 0.0 && wildAudio > 0.0
+                   && wildAvg > 0.0 && std::abs (wildAudio - 10.693545) < 1.0e-4
+                   && std::abs (wildAvg - 0.01) < 1.0e-4,
+               "U33 rateAt is the only page clock that does not clamp its warp",
+               "the slider stops at " + juce::String (upic::frequency_inspector::kMaxWarp, 2)
+                   + " (FrequencyInspector.h:134) and a file reading of warp 3.0 comes back "
+                   + juce::String (gated.warp, 2) + " (PageCodec.h:232), so the map's 0.99 clamp keeps 0.09 of slack "
+                   + "nothing in the app can reach; on a hand-built warp of 1.5 rateAt (0) is "
+                   + juce::String (wildRate, 4) + " while the same page's audio length is "
+                   + juce::String (wildAudio, 4) + " s and averageRate over 1e-4 s is "
+                   + juce::String (wildAvg, 6) + " - one function, two branches, opposite signs");
+
+        // The export asks for ceil frames; the playback path asks for a floor of what is left. Both measured here.
+        UpicEngine eU;
+        const int framesU = (int) std::ceil (audio * srU);
+        int blocksU = 0, lastNU = 0, summedU = 0;
+        const bool okU = eU.renderPageBlocks (clk, wavesU, envsU, noSlotsU, nullptr, nullptr, srU, 0.8f,
+            framesU,
+            [&] (const juce::AudioBuffer<float>&, int n) { ++blocksU; lastNU = n; summedU += n; return true; });
+        const double pastEnd = clk.scoreAtAudioTime ((double) framesU / srU) - dU;
+        const double ceilAdded = (double) framesU - audio * srU;
+        const double a0rt = clk.audioTimeAtScore (0.0);
+        const int chunkRt = (int) std::floor ((audio - a0rt) * srU);
+        const double a1rt = a0rt + (double) chunkRt / srU;
+        check (okU && summedU == framesU && blocksU == 564 && lastNU == 300 && pastEnd > 0.0 && pastEnd < 1.0e-3
+                   && ceilAdded > 0.0 && ceilAdded < 1.0 && a1rt <= audio,
+               "U33 the export's last block outlasts the page by the frame the ceil added",
+               juce::String (framesU) + " frames over " + juce::String (blocksU) + " blocks of 512 (last "
+                   + juce::String (lastNU) + ") sum exactly to the ceil at UpicEngine.cpp:1495; the ceil itself adds "
+                   + juce::String (ceilAdded, 3) + " of a sample, and mapping that much audio back through the page "
+                   + "lands " + juce::String (pastEnd, 7) + " s of score past durationSec because scoreAtAudioTime "
+                   + "clamps its warp at :205 and its result nowhere; the playback path floors instead "
+                   + "(MainComponentAudio.cpp:1617) and reaches " + juce::String (a1rt, 9) + " of the page's "
+                   + juce::String (audio, 9) + " s");
+    }
+
 }
 
