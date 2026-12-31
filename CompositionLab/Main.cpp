@@ -3242,6 +3242,8 @@ public:
                       && panel.setParameterList ("rules", {"F=FF"})
                       && panel.setParameterText ("localRulesW", "?45?+F")
                       && panel.setParameterNumber ("iterations", 2)
+                      && panel.setParameterList ("lsystemSymbolInstruments", {"F,8,4"})
+                      && panel.setParameterList ("lsystemSectionVoices", {"F,2,duet,4,6"})
                       && panel.addGrammarModelForTest()
                       && panel.writeExpandedGrammarForTest (file)
                       && file.loadFileAsString() == "?45?+FF"
@@ -3252,9 +3254,13 @@ public:
             ok = ok && panel.setParameterText ("axiom", "F")
                  && panel.setParameterText ("localRulesW", "")
                  && panel.setParameterNumber ("iterations", 1)
+                 && panel.setParameterList ("lsystemSymbolInstruments", {"F,1"})
+                 && panel.setParameterList ("lsystemSectionVoices", {})
                  && panel.addGrammarModelForTest()
                  && panel.setParameterNumber ("durationBeats", 9)
                  && panel.loadGrammarModelForTest (0)
+                 && panel.getParameterListForTest ("lsystemSymbolInstruments") == juce::StringArray {"F,8,4"}
+                 && panel.getParameterListForTest ("lsystemSectionVoices") == juce::StringArray {"F,2,duet,4,6"}
                  && panel.getParameterNumberForTest ("durationBeats") == 9
                  && panel.getParameterNumberForTest ("iterations") == 2;
             const bool navigationOk = ok && emptyNavigation && ! previous->isEnabled() && next->isEnabled();
@@ -3722,7 +3728,8 @@ public:
                 && stepPanel.setParameterList ("lsystemSymbolMaterials", {"W,23", "F,7"})
                 && stepPanel.setParameterList ("lsystemSymbolInstruments", {"W,12", "F,8,4"})
                 && stepPanel.setParameterList ("lsystemSymbolDurations", {"W,3", "F,2"})
-                && stepPanel.setParameterList ("lsystemSectionMaterials", {"F,3,2,5,11"});
+                && stepPanel.setParameterList ("lsystemSectionMaterials", {"F,3,2,5,11"})
+                && stepPanel.setParameterList ("lsystemSectionVoices", {"F,3,duet,1,3,4,6"});
             const auto fullPreview = stepPanel.previewHashForTest();
             if (auto* work = findLabButton (stepPanel, "Work L-system..."))
                 work->onClick();
@@ -3783,7 +3790,7 @@ public:
                             std::cout << "FAIL L-system instrument sequence: " << expanded->getText() << '\n';
                         mode->setSelectedId (6, juce::sendNotificationSync);
                         stepsOk = stepsOk && instrumentsOk
-                            && expanded->getText().contains ("3\tF\t2\t2\t1\t2,5,11\t8,4")
+                            && expanded->getText().contains ("3\tF\t2\t2\t1\t2,5,11\t4,6")
                             && expanded->getText().contains ("4\tF\t2\t3\t1\t7\t8,4");
                         auto* split = findLabButton (view, "Subdivide");
                         auto* undoSplit = findLabButton (view, "Undo split");
@@ -3823,6 +3830,7 @@ public:
                     == juce::StringArray {"W,12", "F,8,4"}
                 && instrumentRestored.getParameterListForTest ("lsystemSymbolDurations")
                     == juce::StringArray {"W,3", "F,0.125"}
+                && instrumentRestored.getParameterListForTest ("lsystemSectionVoices") == juce::StringArray {"F,3,duet,1,3,4,6"}
                 && instrumentRestored.getParameterListForTest ("lsystemSectionMaterials") == juce::StringArray {"F,3,2,5,11"}
                 && instrumentRestored.getParameterBooleanForTest ("lsystemAbsoluteDurations")
                 && instrumentRestored.getParameterListForTest ("lsystemSectionSplits") == juce::StringArray {"2,1"};

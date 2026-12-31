@@ -5930,7 +5930,8 @@ void GeneratorLabPanel::applyRules (const guerrero::generator::GeneratorParams& 
         setParameterNumber ("iterations", (double) params.at ("iterations").integer, false);
         if (params.count ("lsystemSymbolDurations"))
         {
-            for (const auto* key : {"lsystemSymbolDurations", "lsystemSectionSplits", "lsystemSectionMaterials"})
+            for (const auto* key : {"lsystemSymbolDurations", "lsystemSectionSplits", "lsystemSectionMaterials",
+                                    "lsystemSectionVoices", "lsystemSymbolInstruments"})
             {
                 const auto it = params.find (key);
                 setParameterList (key, it == params.end() ? juce::StringArray{}
@@ -6475,7 +6476,8 @@ bool GeneratorLabPanel::addGrammarModel()
     guerrero::generator::GeneratorParams model;
     for (const auto* key : {"axiom", "iterations", "rules", "localRulesW",
                             "localRulesX", "localRulesY", "localRulesZ", "lsystemSymbolDurations",
-                            "lsystemSectionSplits", "lsystemSectionMaterials", "lsystemAbsoluteDurations"})
+                            "lsystemSectionSplits", "lsystemSectionMaterials", "lsystemSectionVoices",
+                            "lsystemSymbolInstruments", "lsystemAbsoluteDurations"})
         model.emplace (key, std::move (params.at (key)));
     grammarModels.push_back (std::move (model));
     grammarModelIndex = grammarModels.size() - 1;
