@@ -10829,6 +10829,21 @@ public:
                      && segment.pouredEventIds.size() == 3
                      && composition.secondLayer[2].startTime == RationalBeatTime (65, 16)
                      && composition.secondLayer[2].duration == RationalBeatTime (1, 32);
+                const auto xml = guerrero::exportCompositionMusicXml (composition);
+                const auto score = juce::XmlDocument::parse (juce::String (xml.text));
+                const auto* layer = score ? score->getChildByAttribute ("id", "P1L2") : nullptr;
+                int notes = 0, compressed = 0;
+                if (layer)
+                    for (auto* measure : layer->getChildWithTagNameIterator ("measure"))
+                        for (auto* note : measure->getChildWithTagNameIterator ("note"))
+                        {
+                            ++notes;
+                            const auto* duration = note->getChildByName ("duration");
+                            if (duration && duration->getAllSubText() == "1")
+                                ++compressed;
+                        }
+                ok = ok && xml.success && notes == 4 && compressed == 3
+                     && xml.lossItems.size() == 1 && xml.lossItems.front().kind == "second-layer-segments";
             }
             lab->undoPouredForTest();
             ok = ok && lab->compositionData() == original;
