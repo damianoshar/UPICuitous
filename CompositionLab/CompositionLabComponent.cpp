@@ -931,6 +931,8 @@ CompositionLabComponent::CompositionLabComponent()
     };
     scoreView.onToolShortcut = [this] (const juce::KeyPress& key)
     {
+        if (key.getKeyCode() == juce::KeyPress::escapeKey && stopMouseExpression())
+            return true;
         if (! hasComposition())
             return false;
         const auto code = key.getKeyCode();
@@ -1449,8 +1451,8 @@ CompositionLabComponent::CompositionLabComponent()
     setFlavourButton.setTooltip ("Assign or clear the flavour colour of the selected score events");
     setFlavourButton.onClick = [this] { showCategoryEditor (true); };
     editDynamicsButton.setEnabled (false);
-    editDynamicsButton.setTooltip ("Assign dynamics, articulations or techniques, or hide repeated dynamics in the score selection");
-    editDynamicsButton.onClick = [this] { showDynamicsEditor(); };
+    editDynamicsButton.setTooltip (expressionTooltip);
+    editDynamicsButton.onClick = [this] { if (! stopMouseExpression()) showDynamicsEditor(); };
     enharmonyButton.setEnabled (false);
     enharmonyButton.setTooltip ("Choose sharp or flat spelling for selected pitches (Ctrl+E)");
     enharmonyButton.onClick = [this] { showEnharmony(); };
@@ -1463,7 +1465,7 @@ CompositionLabComponent::CompositionLabComponent()
         eraserButton.setEnabled (scoreView.hasSelection());
         setMaterialButton.setEnabled (scoreView.hasSelection());
         setFlavourButton.setEnabled (scoreView.hasSelection());
-        editDynamicsButton.setEnabled (scoreView.hasSelection());
+        editDynamicsButton.setEnabled (scoreView.hasSelection() || scoreView.onNoteTap);
         enharmonyButton.setEnabled (scoreView.hasSelection());
         copyScoreButton.setEnabled (scoreView.hasSelection());
         syncSegmentSelectionFromScore();
@@ -1572,6 +1574,7 @@ CompositionLabComponent::CompositionLabComponent()
 
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
 {
+    stopMouseExpression();
     stopPlayback();
     workingTupletMesh = false;
     clearTupletMeshPreview();
@@ -1651,6 +1654,7 @@ void CompositionLabComponent::refreshFromDocument (bool reopenStation)
 
 void CompositionLabComponent::syncDocumentViews (bool clearPreview, bool reopenStation)
 {
+    stopMouseExpression();
     if (! hasComposition())
         return;
 
@@ -3147,7 +3151,7 @@ bool CompositionLabComponent::keyPressed (const juce::KeyPress& key)
             hideStartScreen();
             return true;
         }
-        return false;
+        return stopMouseExpression();
     }
     const auto lower = code >= 'A' && code <= 'Z' ? code + ('a' - 'A') : code;
     if (mods.isCommandDown() && ! mods.isShiftDown() && lower == 'z')
@@ -6140,10 +6144,8 @@ bool CompositionLabComponent::applyDynamicsPattern (const juce::String& text, st
     return true;
 }
 
-void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::MaterialId> material)
+namespace expressionMenu
 {
-    if (! hasComposition() || ! scoreView.hasSelection())
-        return;
     constexpr auto levels = dynamicPalette;
     constexpr int writtenOffset = (int) levels.size();
     constexpr int removeRepeats = writtenOffset + (int) guerrero::kWrittenDynamicNames.size();
@@ -6151,12 +6153,97 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
     constexpr int contour = balance + 1;
     constexpr int pattern = contour + 1;
     constexpr int buildPattern = pattern + 1;
-    constexpr int firstArticulation = buildPattern + 1;
+    constexpr int mouseMode = buildPattern + 1;
+    constexpr int firstArticulation = mouseMode + 1;
     constexpr int firstTechnique = firstArticulation + (int) std::size (guerrero::kWrittenArticulations);
     constexpr int firstMaterial = firstTechnique + (int) std::size (guerrero::kWrittenTechniques);
+}
+
+void CompositionLabComponent::armExpressionForTest (const juce::String& label, std::optional<guerrero::MaterialId> material)
+{
+    using namespace expressionMenu;
+    for (int i = 0; i < writtenOffset; ++i)
+        if (label == guerrero::dynamicMarkName (levels[(size_t) i]))
+            return chooseExpressionMark (i + 1, material, true);
+    for (int i = 1; i < (int) guerrero::kWrittenDynamicNames.size(); ++i)
+        if (label == guerrero::kWrittenDynamicNames[(size_t) i])
+            return chooseExpressionMark (writtenOffset + i, material, true);
+    for (int i = firstArticulation; i < firstTechnique; ++i)
+        if (label == guerrero::kWrittenArticulations[i - firstArticulation].label)
+            return chooseExpressionMark (i, material, true);
+    for (int i = firstTechnique; i < firstMaterial; ++i)
+        if (label == guerrero::kWrittenTechniques[i - firstTechnique])
+            return chooseExpressionMark (i, material, true);
+}
+
+bool CompositionLabComponent::stopMouseExpression()
+{
+    if (! scoreView.onNoteTap)
+        return false;
+    scoreView.onNoteTap = nullptr;
+    editDynamicsButton.setButtonText ("Set dynamics...");
+    editDynamicsButton.setTooltip (expressionTooltip);
+    editDynamicsButton.setEnabled (scoreView.hasSelection());
+    status.setText ("Mouse editing stopped.", juce::dontSendNotification);
+    return true;
+}
+
+void CompositionLabComponent::chooseExpressionMark (int item, std::optional<guerrero::MaterialId> material, bool byMouse)
+{
+    using namespace expressionMenu;
+    juce::String label;
+    std::function<void()> apply;
+    if (item >= firstTechnique && item < firstMaterial)
+    {
+        const auto technique = static_cast<std::uint8_t> (item - firstTechnique);
+        label = technique == 0 ? "Clear technique" : guerrero::kWrittenTechniques[technique];
+        apply = [this, technique, material] { setSelectedTechnique (technique, material); };
+    }
+    else if (item >= firstArticulation && item < firstTechnique)
+    {
+        const auto option = guerrero::kWrittenArticulations[item - firstArticulation];
+        label = option.label;
+        apply = [this, option, material] { toggleSelectedArticulation (option.mark, material); };
+    }
+    else if (item > 0 && item < removeRepeats)
+    {
+        const auto mark = item <= writtenOffset ? guerrero::WrittenDynamic::Automatic
+                                               : static_cast<guerrero::WrittenDynamic> (item - writtenOffset);
+        std::optional<double> level;
+        if (item <= writtenOffset)
+            level = levels[(size_t) item - 1];
+        else if (mark == guerrero::WrittenDynamic::Ffff)
+            level = 1.0;
+        label = guerrero::dynamicMarkName (level.value_or (0.0), mark);
+        apply = [this, level, mark, material] { editSelectedDynamics (level, mark, material); };
+    }
+    else
+        return;
+
+    if (! byMouse)
+        return apply();
+
+    scoreView.onNoteTap = std::move (apply);
+    editDynamicsButton.setButtonText ("Stop " + label);
+    if (material)
+        label << " (material " << juce::String (*material) << ")";
+    editDynamicsButton.setTooltip ("Click notes to apply " + label + ". Click here or press Escape to stop.");
+    status.setText (editDynamicsButton.getTooltip(), juce::dontSendNotification);
+    scoreView.grabKeyboardFocus();
+}
+
+void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::MaterialId> material, bool byMouse)
+{
+    using namespace expressionMenu;
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return;
     juce::PopupMenu menu;
     auto selected = selectedScoreEvents();
     std::vector<guerrero::MaterialId> materials;
+    if (byMouse)
+        menu.addSectionHeader ("Choose a mark, then click notes");
+    else
+        menu.addItem (mouseMode, "By mouse...");
     if (material)
     {
         menu.addSectionHeader ("Material " + juce::String (*material));
@@ -6164,7 +6251,7 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
                                          [material] (const auto& event) { return event.materialId != *material; }),
                         selected.end());
     }
-    else
+    else if (! byMouse)
     {
         std::set<guerrero::MaterialId> ids;
         for (const auto& event : selected)
@@ -6220,26 +6307,27 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
     techniques.addSubMenu ("Accordion", accordion);
     techniques.addSubMenu ("Piano", piano);
     menu.addSubMenu ("Techniques", techniques);
-    menu.addSeparator();
-    menu.addItem (buildPattern, "Build pattern from selection", hasPitchedSelection);
-    menu.addItem (pattern, "Apply pattern...", hasPitchedSelection);
-    menu.addItem (balance, "Balance dynamics...", hasPitchedSelection);
-    menu.addItem (contour, "Follow pitch contour...", hasPitchedSelection);
-    menu.addItem (removeRepeats, "Hide repeated dynamics");
+    if (! byMouse)
+    {
+        menu.addSeparator();
+        menu.addItem (buildPattern, "Build pattern from selection", hasPitchedSelection);
+        menu.addItem (pattern, "Apply pattern...", hasPitchedSelection);
+        menu.addItem (balance, "Balance dynamics...", hasPitchedSelection);
+        menu.addItem (contour, "Follow pitch contour...", hasPitchedSelection);
+        menu.addItem (removeRepeats, "Hide repeated dynamics");
+    }
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&editDynamicsButton),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents(), levels, removeRepeats, balance, contour, pattern, buildPattern,
-         writtenOffset, firstArticulation, firstTechnique, firstMaterial, material, materials = std::move (materials)] (int item)
+         revision = document->revision(), selection = scoreView.selectedEvents(),
+         byMouse, material, materials = std::move (materials)] (int item)
         {
             if (item == 0 || safe == nullptr || safe->document != owner || owner->revision() != revision
                 || safe->scoreView.selectedEvents() != selection)
                 return;
             if (item >= firstMaterial)
                 safe->showDynamicsEditor (materials[(size_t) (item - firstMaterial)]);
-            else if (item >= firstTechnique)
-                safe->setSelectedTechnique (static_cast<std::uint8_t> (item - firstTechnique), material);
-            else if (item >= firstArticulation)
-                safe->toggleSelectedArticulation (guerrero::kWrittenArticulations[item - firstArticulation].mark, material);
+            else if (item == mouseMode)
+                safe->showDynamicsEditor (material, true);
             else if (item == buildPattern)
                 safe->buildDynamicsPattern (material);
             else if (item == pattern)
@@ -6248,14 +6336,8 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
                 safe->showDynamicsShape (item == contour, material);
             else if (item == removeRepeats)
                 safe->editSelectedDynamics (std::nullopt, guerrero::WrittenDynamic::Automatic, material);
-            else if (item <= writtenOffset)
-                safe->editSelectedDynamics (levels[(size_t) item - 1], guerrero::WrittenDynamic::Automatic, material);
             else
-            {
-                const auto mark = static_cast<guerrero::WrittenDynamic> (item - writtenOffset);
-                safe->editSelectedDynamics (mark == guerrero::WrittenDynamic::Ffff ? std::optional<double> (1.0)
-                                                                                  : std::nullopt, mark, material);
-            }
+                safe->chooseExpressionMark (item, material, byMouse);
         });
 }
 

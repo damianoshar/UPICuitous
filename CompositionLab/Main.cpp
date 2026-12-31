@@ -12275,6 +12275,71 @@ private:
         const auto midiBefore = guerrero::exportCompositionMidi (score);
         auto* button = findLabButton (*lab, "Set dynamics...");
         bool ok = button != nullptr && ! button->isEnabled();
+        {
+            auto mouseScore = score;
+            mouseScore.events[0].materialId = 12;
+            mouseScore.secondLayer[0].materialId = 12;
+            upic::GuerreroDocument mouseDoc;
+            mouseDoc.setComposition (mouseScore);
+            auto editor = std::make_unique<CompositionLabComponent>();
+            editor->setSize (1280, 900);
+            editor->setDocument (&mouseDoc);
+            auto& canvas = editor->scoreViewForTest();
+            const auto click = [&] (int index, bool second, juce::ModifierKeys modifiers = {})
+            {
+                const auto centre = canvas.eventBounds (index, second).getCentre();
+                canvas.pointerDown (0, centre, modifiers);
+                canvas.pointerUp (0, centre);
+            };
+            const auto before = mouseDoc.undoCount();
+            click (0, false);
+            editor->armExpressionForTest ("ff", 12);
+            click (0, false, juce::ModifierKeys::shiftModifier);
+            click (0, false, juce::ModifierKeys::rightButtonModifier);
+            click (1, false);
+            const auto point = canvas.eventBounds (0).getCentre();
+            canvas.pointerDown (0, point);
+            canvas.pointerMove (0, point.translated (15, 0));
+            canvas.pointerUp (0, point);
+            canvas.resetView();
+            bool held = false;
+            canvas.onLongPressEvent = [&] (bool second, guerrero::EventId id) { held = ! second && id == 1; };
+            canvas.pointerDown (0, point);
+            canvas.fireLongPressForTest();
+            canvas.pointerUp (0, point);
+            canvas.onLongPressEvent = nullptr;
+            bool mouseOk = held && mouseDoc.undoCount() == before;
+            click (0, false);
+            click (0, false);
+            click (0, true);
+            mouseOk = mouseOk && mouseDoc.undoCount() == before + 2
+                && mouseDoc.composition().events[0].dynamics == 0.87
+                && mouseDoc.composition().events[1].dynamics == 0.26
+                && mouseDoc.composition().secondLayer[0].dynamics == 0.87
+                && canvas.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey))
+                && mouseDoc.undo();
+            click (0, true);
+            mouseOk = mouseOk && mouseDoc.composition().secondLayer[0].dynamics == 0.26
+                && mouseDoc.composition().events[0].dynamics == 0.87;
+            editor->armExpressionForTest ("Accent");
+            click (0, false);
+            mouseOk = mouseOk && mouseDoc.composition().events[0].hasWrittenArticulation (guerrero::WrittenArticulation::Accent);
+            click (0, false);
+            mouseOk = mouseOk && ! mouseDoc.composition().events[0].hasWrittenArticulation (guerrero::WrittenArticulation::Accent);
+            editor->armExpressionForTest ("Arco");
+            click (1, false);
+            editor->armExpressionForTest ("sfz");
+            click (1, false);
+            mouseOk = mouseOk && mouseDoc.composition().events[1].writtenTechnique == 1
+                && mouseDoc.composition().events[1].writtenDynamic() == guerrero::WrittenDynamic::Sfz
+                && mouseDoc.composition().events[1].dynamics == 0.26;
+            editor->armExpressionForTest ("pppp");
+            editor->setDocument (&document);
+            click (0, false);
+            mouseOk = mouseOk && document.identity() == identity && document.undoCount() == priorUndo;
+            std::cout << "By mouse dynamics gestures, layer, filter and undo " << (mouseOk ? "PASS" : "FAIL") << std::endl;
+            ok = ok && mouseOk;
+        }
         for (int i = 0; i < (int) score.events.size(); ++i)
             ok = lab->selectEventInScoreForTest (false, i, i != 0) && ok;
         ok = ok && lab->selectEventInScoreForTest (true, 0, true)

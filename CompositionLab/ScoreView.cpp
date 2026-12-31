@@ -3019,6 +3019,7 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
         gestureMoved = false;
         longPressFired = false;
         longPressEventValid = false;
+        plainPress = ! mods.isAnyModifierKeyDown() && ! mods.isRightButtonDown() && ! mods.isMiddleButtonDown();
         pressStart = pos;
         pressTimeStart = viewTimeOffset;
         pressPitchStart = viewPitchOffset;
@@ -3176,6 +3177,16 @@ void ScoreView::pointerUp (int pointerIndex, juce::Point<float> pos)
 
     if (wasSingle)
     {
+        if (! moved && ! fired && wasEvent && plainPress && pos.getDistanceFrom (pressStart) < 6.0f
+            && selection.size() == 1 && selection.front() == EventRef {longPressEventSecond, longPressEventId}
+            && onNoteTap)
+        {
+            longPressEventValid = false;
+            lastTapTime = 0.0;
+            auto tap = onNoteTap;
+            tap();
+            return;
+        }
         if (! moved && ! fired && ! wasEvent)
         {
             const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
@@ -3221,10 +3232,12 @@ void ScoreView::timerCallback()
     longPressFired = true;
     const bool second = longPressEventSecond;
     const auto id = longPressEventId;
+    juce::Component::SafePointer<ScoreView> safeThis (this);
     if (onLongPressEvent)
         onLongPressEvent (second, id);
+    if (safeThis == nullptr || ! isShowing())
+        return;
 
-    juce::Component::SafePointer<ScoreView> safeThis (this);
     juce::PopupMenu menu;
     menu.addItem (1, "Delete event");
     menu.addItem (2, "Show info");

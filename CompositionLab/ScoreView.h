@@ -204,6 +204,7 @@ public:
     double timeOffset() const noexcept { return viewTimeOffset; }
     double pitchOffset() const noexcept { return viewPitchOffset; }
     int activePointerCount() const noexcept { return (int) activePointers.size(); }
+    void fireLongPressForTest() { timerCallback(); }
     bool longPressPending() const noexcept { return isTimerRunning(); }
     juce::Rectangle<float> eventBounds (int index, bool secondLayer = false) const;
     guerrero::RationalBeatTime verticalStaffBeat() const;
@@ -219,6 +220,7 @@ public:
     std::function<void (bool pitches)> onRedrawScore;
     std::function<void()> onToggleMeasures;
     std::function<bool (const juce::KeyPress&)> onToolShortcut;
+    std::function<void()> onNoteTap;
     std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
     void paint (juce::Graphics& g) override;
@@ -413,6 +415,7 @@ private:
     float pinchStartDx = 1.0f, pinchStartDy = 1.0f;
     double pinchStartTimeZoom = 1.0, pinchStartPitchZoom = 1.0;
     double pinchStartTimeOffset = 0.0, pinchStartPitchOffset = 0.0;
+    bool plainPress = false;
     bool longPressEventValid = false;
     bool longPressEventSecond = false;
     guerrero::EventId longPressEventId = 0;
