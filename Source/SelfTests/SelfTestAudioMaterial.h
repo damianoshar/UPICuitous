@@ -941,5 +941,140 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                      " playhead moved on. " + juce::String (kept4) + " of " + juce::String (over)
                    + " sentinel samples survived the refused call.");
     }
+
+    // --- U27: the routed ceiling, and the limit that follows the largest block ever prepared -----------------
+    // U26 reasoned that the routed path shares the mono block limit and never measured it, and left open whether
+    // the app ever prepares above 8,192 (BACKLOG.md, U26's leftover list). Both are measured here on a channel
+    // bank. prepare() takes n = jmax (blockSize, kMaxBlockSize) at UpicEngine.cpp:39 and resizes scratch and
+    // chanBuf UP only (:41, :49), so the ceiling a call is judged against is the largest block the engine has
+    // ever been prepared for - and the app's only prepare site (MainComponentAudio.cpp:472) feeds it the host's
+    // own samplesPerBlockExpected. The routed guard at :266 asks for kChannelBuckets * numSamples against a
+    // buffer of kChannelBuckets * n, so no call that passed :253 can fail it: the refusal comes from the mono
+    // guard one line earlier and every buffer - the two mono pointers included - keeps its own samples.
+    // buildChannelMix numbers buckets from 1 in bank order (Channel.h:113) and an arc is matched by channel ID
+    // (UpicEngine.cpp:418-421), so a bank of four fills outputs 0..3 and outputs 4 and 5 are offered with no
+    // bucket behind them. The app hands ONE array to render() in two roles - outputs[0] as left, outputs[1] as
+    // right and outputs.data() as routedOutputs (MainComponentAudio.cpp:1400-1407) - reproduced here so these
+    // rows describe the layout the plugin actually negotiates rather than a tidier one.
+    {
+        const int lim = UpicEngine::kMaxBlockSize;      // 8192, read off the class
+        const int over = lim + 1;                       // 8193, the first width the guard refuses
+        const int big = 2 * lim;                        // 16384, a block a host may well negotiate
+        const int bigOver = big + 1;                    // 16385
+        const int blk = 512, tail = 512, kBuses = 6;    // prepared block, tail window, offered outputs
+        const float sentinel = 0.25f;                   // a value no render of this fixture can produce
+        upic::Envelope flat; flat.presetFlat();
+        std::vector<upic::Envelope> envs { flat };
+        auto waves = upic::defaultWaveforms();
+        std::vector<upic::SampleSlot> slots { sineSlot (220.0) };
+        auto bank4 = [] {
+            std::vector<upic::Channel> ch;
+            for (int id : { 4, 7, 9, 11 }) {
+                upic::Channel c; c.id = id; c.name = "C" + juce::String (id); c.gain = 1.0f;
+                ch.push_back (c);
+            }
+            return ch;
+        };
+        const auto mix = upic::buildChannelMix (bank4 ());
+        auto page4 = [] {
+            upic::Page pg; pg.durationSec = 2.0;
+            int id = 900;
+            for (int ch : { 4, 7, 9, 11 }) {
+                upic::Arc a; a.id = id; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0; a.intensity = 1.0f;
+                a.channelId = ch; a.points = { { 0.0, 220.0 }, { 2.0, 220.0 } };
+                pg.arcs.push_back (a);
+                ++id;
+            }
+            return pg;
+        };
+        const upic::Page pg = page4 ();
+        auto peak = [] (const std::vector<float>& b) {
+            float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
+        };
+        // "the call ran all the way to its end" measured across the last window rather than on one float.
+        auto tailPeak = [tail] (const std::vector<float>& b) {
+            float p = 0.0f;
+            for (int i = (int) b.size () - tail; i < (int) b.size (); ++i) p = juce::jmax (p, std::abs (b[(size_t) i]));
+            return p;
+        };
+        auto kept = [sentinel] (const std::vector<float>& b) {
+            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+        };
+        auto keptAll = [&kept] (const std::vector<std::vector<float>>& o) {
+            int k = 0; for (const auto& b : o) k += kept (b); return k;
+        };
+        auto maxOf = [&peak] (const std::vector<std::vector<float>>& o) {
+            float p = 0.0f; for (const auto& b : o) p = juce::jmax (p, peak (b)); return p;
+        };
+        // One call, `width` samples wide, into six buffers filled with the sentinel. A single call starts at
+        // zero, so these are channel bases rather than block pointers - the trap recorded at
+        // SelfTestEngineContinuity.h:1175-1179 only bites across a loop of blocks.
+        auto call = [&] (UpicEngine& e, int width, std::vector<std::vector<float>>& outs) {
+            outs.assign ((size_t) kBuses, std::vector<float> ((size_t) width, sentinel));
+            std::vector<float*> ptrs ((size_t) kBuses);
+            for (int k = 0; k < kBuses; ++k) ptrs[(size_t) k] = outs[(size_t) k].data ();
+            e.render (pg, 0.5, waves, envs, slots, ptrs[0], ptrs[1], width, 1.0f, 1.0, false,
+                      nullptr, nullptr, nullptr, &mix, ptrs.data (), kBuses);
+        };
+        auto arm = [&] (UpicEngine& e, int prep) {
+            e.prepare ((double) sr, prep);
+            e.setOverloadGuardEnabled (false);
+            e.setChannelFilter (-1);
+        };
+        std::vector<std::vector<float>> oAcc, oRef, oBig, oBigRef, oShrink, oShrinkRef;
+        UpicEngine e1, e2, e3, e4, e5, e6;
+        arm (e1, blk);   call (e1, lim, oAcc);
+        arm (e2, blk);   call (e2, over, oRef);
+        arm (e3, big);   call (e3, big, oBig);
+        arm (e4, big);   call (e4, bigOver, oBigRef);
+        arm (e5, big);   arm (e5, blk);   call (e5, big, oShrink);
+        arm (e6, big);   arm (e6, blk);   call (e6, bigOver, oShrinkRef);
+
+        check (peak (oAcc[0]) > 0.01f && peak (oAcc[2]) > 0.01f
+               && kept (oAcc[4]) == lim && kept (oAcc[5]) == lim,
+               "U27 a routed call fills the stems the mix has a bucket for and leaves the ones it does not",
+               "U27 a routed call of " + juce::String (lim) + " samples on an engine prepared for "
+                 + juce::String (blk) + ": output 0 (passed as left and as routedOutputs[0]) peaks "
+                 + juce::String (peak (oAcc[0]), 4) + " and output 2 peaks " + juce::String (peak (oAcc[2]), 4)
+                 + ", while the two outputs no bucket was built for keep " + juce::String (kept (oAcc[4]))
+                 + " and " + juce::String (kept (oAcc[5])) + " of " + juce::String (lim)
+                 + " sentinel samples - the other two bucketed stems peak "
+                 + juce::String (peak (oAcc[1]), 4) + " and " + juce::String (peak (oAcc[3]), 4)
+                 + ". Output 0 itself still reads " + juce::String (kept (oAcc[0])) + " sentinels of "
+                 + juce::String (lim) + ": the write at UpicEngine.cpp:728 is an accumulation, so a sample"
+                 " where the mix sums to exactly zero keeps the caller's value - which is why that count is"
+                 " printed here and asserted nowhere.");
+
+        check (keptAll (oRef) == kBuses * over,
+               "U27 the routed path refuses an oversized block at the same width as the mono path, in every buffer at once",
+               "U27 the same bank and page refused at " + juce::String (over) + " samples: "
+                 + juce::String (keptAll (oRef)) + " of " + juce::String (kBuses * over)
+                 + " sentinel samples survive across all six buffers and the widest peak in them is "
+                 + juce::String (maxOf (oRef), 4) + ", the sentinel itself, so neither mono pointer nor any"
+                 " stem was touched. The refusal is the block guard at UpicEngine.cpp:253: the routed guard"
+                 " at :266 wants kChannelBuckets * numSamples against a buffer of kChannelBuckets * n, and a"
+                 " block narrow enough to pass :253 is by construction narrow enough to pass it.");
+
+        check (tailPeak (oBig[0]) > 0.01f && peak (oBig[2]) > 0.01f && keptAll (oBigRef) == kBuses * bigOver,
+               "U27 the block limit is the largest block prepare has ever been given, not the constant in the header",
+               "U27 prepared for " + juce::String (big) + " the engine takes " + juce::String (big)
+                 + " samples - the last " + juce::String (tail) + " of output 0 peak "
+                 + juce::String (tailPeak (oBig[0]), 4) + ", output 2 peaks " + juce::String (peak (oBig[2]), 4)
+                 + " - and refuse one sample more and all " + juce::String (kBuses * bigOver)
+                 + " sentinels stay (" + juce::String (keptAll (oBigRef)) + " counted). jmax (blockSize,"
+                 " kMaxBlockSize) at UpicEngine.cpp:39 is the ceiling; the header's " + juce::String (lim)
+                 + " is only its floor.");
+
+        check (tailPeak (oShrink[0]) > 0.01f && keptAll (oShrinkRef) == kBuses * bigOver,
+               "U27 preparing a smaller block does not lower the ceiling, because both pools only ever resize up",
+               "U27 preparing " + juce::String (blk) + " after " + juce::String (big) + " leaves the ceiling"
+                 " where it was: a call of " + juce::String (big) + " still runs to its end (tail peak "
+                 + juce::String (tailPeak (oShrink[0]), 4) + ", output 2 peak " + juce::String (peak (oShrink[2]), 4)
+                 + ") and " + juce::String (bigOver) + " still keeps all " + juce::String (kBuses * bigOver)
+                 + " sentinels (" + juce::String (keptAll (oShrinkRef)) + " counted), because :41 and :49"
+                 " resize up and never down. The app prepares once, from the host's own block size"
+                 " (MainComponentAudio.cpp:472), so the largest block a session ever negotiates is the limit"
+                 " for the rest of that engine's life.");
+    }
 }
 
