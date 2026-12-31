@@ -5177,17 +5177,26 @@ public:
                     if (edgeDialog && edgeDialog->getTextEditor ("edgeMaterials"))
                     {
                         edgeDialog->getTextEditor ("edgeMaterials")->setText ("21,72");
+                        edgeDialog->getTextEditor ("lowerShift")->setText ("-2");
+                        edgeDialog->getComboBoxComponent ("direction")->setSelectedId (2, juce::dontSendNotification);
                         edgeDialog->getComboBoxComponent ("edges")->setSelectedId (3, juce::dontSendNotification);
                         edgeDialog->getButton ("Apply")->onClick();
                         const auto* lower = restored->previewEvents();
                         workReadingOk = workReadingOk && ! edgeDialog->isCurrentlyModal() && lower && lower->size() == 1
-                            && lower->front().voiceId == 9 && lower->front().materialId == 72;
+                            && lower->front().voiceId == 9 && lower->front().materialId == 72
+                            && restored->getParameterNumberForTest ("matrixLowerShift") == -2
+                            && restored->getParameterBooleanForTest ("matrixRetrograde");
                     }
                     if (edgeDialog && edgeDialog->isCurrentlyModal())
                         edgeDialog->exitModalState (0);
                     if (auto* station = findLabButton (*workReading, "3D Station"))
                         station->onClick();
                     workReadingOk = workReadingOk && stationMaterials == std::vector<MaterialId> {72, 72};
+                    modeChoice->setSelectedId (6, juce::sendNotificationSync);
+                    const auto* sequence = restored->previewEvents();
+                    workReadingOk = workReadingOk && ! skip->isEnabled() && sequence && sequence->size() == 2
+                        && sequence->front().duration == RationalBeatTime (9, 2)
+                        && sequence->back().startTime == RationalBeatTime (9, 2);
                 }
             }
             restored->onObjectOpened = {};

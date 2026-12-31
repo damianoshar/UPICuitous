@@ -609,6 +609,8 @@ struct FractalMatrixRouting
     juce::String voicePolyphony;
     int edges = 1;
     juce::String edgeMaterials;
+    bool retrograde = false;
+    int lowerShift = 0;
 };
 
 class FractalMatrixView final : public juce::Component
@@ -645,7 +647,7 @@ public:
         int inversePoints = 1000;
         FractalMatrixRouting routing;
     };
-    static constexpr std::array<const char*, 5> scoreReadingModes {"points", "top-down", "bottom-up", "rows", "edges"};
+    static constexpr std::array<const char*, 6> scoreReadingModes {"points", "top-down", "bottom-up", "rows", "edges", "y-sequence"};
     static constexpr std::array<const char*, 4> edgeModes {"all", "upper", "lower", "both"};
     static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
 
@@ -925,7 +927,7 @@ public:
         mosaicColour.setTooltip ("Material ID for Add with colour");
         addAndMakeVisible (mosaicColour);
         readingMode.setTitle ("Matrix reading");
-        readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices", "Edges into voices"}, 1);
+        readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices", "Edges into voices", "Y sequence"}, 1);
         filamentLabel.setText ("Filaments", juce::dontSendNotification);
         filamentMode.setTitle ("Filaments");
         filamentMode.addItemList ({"Off", "From full escape classes", "From unit colours"}, 1);
@@ -1504,21 +1506,31 @@ private:
         auto* editor = new juce::AlertWindow ("Matrix transfer settings",
             scoreReading.mode == 5
                 ? "The first two voices receive the upper and lower edges. All cells uses both edges. A shared point goes to the upper voice."
+                : scoreReading.mode == 6
+                ? "Y sequence reads one pitch per cell, left to right and bottom to top, on the generator voice."
                 : "Enter destination voice IDs in transfer order. For column readings, enter one pitch limit or one per destination.",
             juce::MessageBoxIconType::NoIcon, this);
         const auto& routing = scoreReading.routing;
-        editor->addComboBox ("pitch", {"Image height", "Palette ID"}, "Pitch source");
-        editor->getComboBoxComponent ("pitch")->setSelectedId (routing.pitchByPalette ? 2 : 1);
+        editor->addComboBox ("direction", {"Forward", "Retrograde"}, "Score direction");
+        editor->getComboBoxComponent ("direction")->setSelectedId (routing.retrograde ? 2 : 1);
+        if (scoreReading.mode != 6)
+        {
+            editor->addComboBox ("pitch", {"Image height", "Palette ID"}, "Pitch source");
+            editor->getComboBoxComponent ("pitch")->setSelectedId (routing.pitchByPalette ? 2 : 1);
+        }
         editor->addComboBox ("edges", {"All cells", "Upper edge", "Lower edge", "Upper and lower edges"}, "Column edges");
         editor->getComboBoxComponent ("edges")->setSelectedId (routing.edges);
         const auto reading = scoreReading.mode;
-        if (reading > 1)
+        if (reading > 1 && reading != 6)
         {
             editor->addTextEditor ("scan", juce::String (routing.scanVoices), "Scan voices (1–128)");
             editor->addTextEditor ("destinations", routing.destinationVoices, "Destination voice IDs");
         }
         if (reading == 5)
+        {
             editor->addTextEditor ("edgeMaterials", routing.edgeMaterials, "Optional upper,lower material IDs (0-255)");
+            editor->addTextEditor ("lowerShift", juce::String (routing.lowerShift), "Lower edge shift (quarter tones)");
+        }
         if (reading == 2 || reading == 3)
             editor->addTextEditor ("polyphony", routing.voicePolyphony, "Pitches per voice");
         editor->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
@@ -1531,8 +1543,10 @@ private:
                 return;
             auto next = safe->scoreReading;
             next.routing.edges = dialog->getComboBoxComponent ("edges")->getSelectedId();
-            next.routing.pitchByPalette = dialog->getComboBoxComponent ("pitch")->getSelectedId() == 2;
-            if (reading > 1)
+            next.routing.retrograde = dialog->getComboBoxComponent ("direction")->getSelectedId() == 2;
+            if (reading != 6)
+                next.routing.pitchByPalette = dialog->getComboBoxComponent ("pitch")->getSelectedId() == 2;
+            if (reading > 1 && reading != 6)
             {
                 const auto scan = dialog->getTextEditorContents ("scan").trim().toStdString();
                 const auto* end = scan.data() + scan.size();
@@ -1547,7 +1561,17 @@ private:
                 next.routing.destinationVoices = dialog->getTextEditorContents ("destinations").trim();
             }
             if (reading == 5)
+            {
                 next.routing.edgeMaterials = dialog->getTextEditorContents ("edgeMaterials").trim();
+                const auto shift = dialog->getTextEditorContents ("lowerShift").trim().toStdString();
+                const auto* end = shift.data() + shift.size();
+                const auto parsed = std::from_chars (shift.data(), end, next.routing.lowerShift);
+                if (parsed.ec != std::errc {} || parsed.ptr != end || next.routing.lowerShift < -127 || next.routing.lowerShift > 127)
+                {
+                    dialog->setMessage ("Enter a whole lower edge shift from -127 to 127.");
+                    return;
+                }
+            }
             if (reading == 2 || reading == 3)
                 next.routing.voicePolyphony = dialog->getTextEditorContents ("polyphony").trim();
             if (safe->update (safe->view, std::nullopt, std::nullopt, next))
@@ -1617,7 +1641,7 @@ private:
     {
         const auto modeId = readingMode.getSelectedId();
         skipColumns.setEnabled (modeId == 2 || modeId == 3 || modeId == 5);
-        joinPitches.setEnabled (modeId > 1);
+        joinPitches.setEnabled (modeId > 1 && modeId != 6);
         const bool picked = selected.x >= 0;
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;
@@ -7379,7 +7403,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             {parameters.at ("matrixPitchSource").text == "palette", (int) parameters.at ("matrixScanVoices").integer,
              juce::String (parameters.at ("matrixDestinationVoices").text),
              juce::String (parameters.at ("matrixVoicePolyphony").text),
-             choiceId ("matrixEdges", FractalMatrixView::edgeModes), juce::String (parameters.at ("matrixEdgeMaterials").text)}};
+             choiceId ("matrixEdges", FractalMatrixView::edgeModes), juce::String (parameters.at ("matrixEdgeMaterials").text),
+             parameters.at ("matrixRetrograde").boolean, (int) parameters.at ("matrixLowerShift").integer}};
     };
     const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
@@ -7469,6 +7494,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->setParameterNumber ("fractalMicrointervalDepth", settings.microintervalDepth, false);
                 safe->setParameterChoice ("filamentMode", filaments[(size_t) settings.filamentMode - 1], false);
                 safe->setParameterNumber ("filamentColours", settings.filamentColours, false);
+                safe->setParameterBoolean ("matrixRetrograde", settings.routing.retrograde, false);
+                safe->setParameterNumber ("matrixLowerShift", settings.routing.lowerShift, false);
                 safe->setParameterText ("matrixEdgeMaterials", settings.routing.edgeMaterials, false);
                 safe->setParameterChoice ("matrixEdges", FractalMatrixView::edgeModes[(size_t) settings.routing.edges - 1], false);
                 safe->setParameterChoice ("matrixPitchSource", settings.routing.pitchByPalette ? "palette" : "height", false);
