@@ -647,6 +647,7 @@ public:
         Matrix matrix;
         Events events;
         Recipe recipe;
+        juce::String transferError;
     };
     struct Comparison { FractalViewport viewport; Matrix matrix; };
     struct ScoreReading
@@ -682,7 +683,7 @@ public:
                        std::function<void (juce::Component*, juce::Component*)> openSettings)
         : matrix (std::move (initial.matrix)), comparison (std::move (companion)),
           comparisonVisible (comparison.has_value()), events (std::move (initial.events)),
-          recipe (std::move (initial.recipe)),
+          recipe (std::move (initial.recipe)), transferError (std::move (initial.transferError)),
           view (std::move (viewport)), rebuild (std::move (redraw)), stage (std::move (copyReading)),
           remember (std::move (rememberCompanion)), iterationRanges (filters), sampling (samplingSettings),
           rebuildCompanion (std::move (redrawCompanion)),
@@ -1487,9 +1488,24 @@ private:
     static void drawGrid (juce::Graphics& g, const Matrix& matrix, juce::Rectangle<int> grid,
                           std::optional<juce::Colour> displayColour = std::nullopt)
     {
+        if (grid.isEmpty())
+            return;
+        // Rasterise dense grids in one pass. Each pixel uses the same cell
+        // boundaries as hit testing, including downsampled linked views.
+        const bool dense = matrix.cells.size() > 4096;
+        juce::Image image;
+        std::optional<juce::Image::BitmapData> pixels;
+        if (dense)
+        {
+            image = juce::Image (juce::Image::RGB, grid.getWidth(), grid.getHeight(), false);
+            pixels.emplace (image, juce::Image::BitmapData::writeOnly);
+        }
         for (int row = 0; row < matrix.rows; ++row)
             for (int column = 0; column < matrix.columns; ++column)
             {
+                const auto bounds = cellBounds ({column, row}, matrix, grid);
+                if (bounds.isEmpty())
+                    continue;
                 const auto& sample = matrix.cells[(size_t) (row * matrix.columns + column)];
                 auto colour = juce::Colour (0xff171b24);
                 const auto base = cellColour (sample);
@@ -1500,9 +1516,23 @@ private:
                         colour = sample.edgeMaterial >= 0 || sample.originMaterial >= 0 || sample.paletteIndex >= 0
                             ? colour.darker (2.5f) : colour.withBrightness (0.30f);
                 }
-                g.setColour (colour);
-                g.fillRect (cellBounds ({column, row}, matrix, grid));
+                if (pixels)
+                {
+                    for (int y = bounds.getY(); y < bounds.getBottom(); ++y)
+                        for (int x = bounds.getX(); x < bounds.getRight(); ++x)
+                            pixels->setPixelColour (x - grid.getX(), y - grid.getY(), colour);
+                }
+                else
+                {
+                    g.setColour (colour);
+                    g.fillRect (bounds);
+                }
             }
+        if (pixels)
+        {
+            pixels.reset();
+            g.drawImageAt (image, grid.getX(), grid.getY());
+        }
     }
 
     static std::pair<double, double> coordinates (juce::Point<int> point, const Matrix& matrix)
@@ -1569,6 +1599,7 @@ private:
         matrix = std::move (replacement.matrix);
         events = std::move (replacement.events);
         recipe = std::move (replacement.recipe);
+        transferError = std::move (replacement.transferError);
         resized();
         updateControls();
         repaint();
@@ -1808,6 +1839,8 @@ private:
                         << ", " << juce::String (rgb.getBlue() / 255.0, 5) << ")";
             }
         }
+        else if (transferError.isNotEmpty())
+            message << separator << transferError;
         else if (view.mode == "julia" && ! comparisonGrid.isEmpty())
             message << separator << "c = (" << juce::String (view.juliaReal, 5) << ", "
                     << juce::String (view.juliaImag, 5) << ")";
@@ -1823,6 +1856,7 @@ private:
     bool comparisonVisible = false;
     Events events;
     Recipe recipe;
+    juce::String transferError;
     FractalViewport view;
     std::function<Reading (const FractalViewport&, std::optional<FractalIterationEdit>, std::optional<ScoreReading>)> rebuild;
     std::function<void (Events)> stage;
@@ -7370,6 +7404,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             reading.events = panel.previewResult.material.events;
             reading.recipe = panel.previewResult.provenance;
         }
+        else if (! reading.matrix.cells.empty())
+            reading.transferError = panel.status.getText();
         return reading;
     };
     auto reading = refreshReading (*this);

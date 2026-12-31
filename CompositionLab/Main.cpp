@@ -6098,6 +6098,29 @@ public:
             pasteOk = pasteOk && openEmpty != nullptr && ! openEmpty->isEnabled()
                 && saveEmpty != nullptr && ! saveEmpty->isEnabled();
 
+            auto densePanel = std::make_unique<GeneratorLabPanel>();
+            densePanel->selectGenerator ("fractal-scape");
+            bool denseOk = densePanel->setParameterNumber ("gridX", 501, false)
+                && densePanel->setParameterNumber ("gridY", 501, false);
+            auto denseView = densePanel->makeFractalMatrixForTest();
+            if (denseView)
+            {
+                denseView->setSize (720, 680);
+                const auto snapshot = denseView->createComponentSnapshot (denseView->getLocalBounds());
+                auto* save = findLabButton (*denseView, "Save 3D file...");
+                denseOk = denseOk && snapshot.isValid() && save && ! save->isEnabled();
+            }
+            else
+                denseOk = false;
+            denseOk = denseOk && densePanel->setParameterChoice ("matrixEdges", "both", false);
+            denseView = densePanel->makeFractalMatrixForTest();
+            auto* filtered = denseView ? findLabButton (*denseView, "Save 3D file...") : nullptr;
+            if (! denseOk || ! filtered || ! filtered->isEnabled())
+            {
+                std::cout << "FAIL dense work matrix inspection and filtered transfer\n";
+                ok = false;
+            }
+
             auto cloudStorage = std::make_unique<GeneratorLabPanel>();
             auto& cloudPanel = *cloudStorage;
             cloudPanel.selectGenerator ("fractal-scape");
