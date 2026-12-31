@@ -263,6 +263,7 @@ public:
     juce::String densityComparisonForTest() const { return densityComparison(); }
     bool loadScoreClipboardForTest (const juce::File& file) { return loadScoreClipboard (file); }
     bool saveScoreClipboardForTest (const juce::File& file) { return saveScoreClipboard (file); }
+    bool replaceNoteWithCopyForTest (bool keepTargetColour) { return replaceNoteWithCopy (keepTargetColour); }
     bool copyScoreSelectionForTest() { return copyScoreSelection(); }
     bool pasteScoreAtSlotForTest (guerrero::VoiceId voice, std::uint32_t slot,
                                   std::optional<int> pitch = {}, guerrero::RationalBeatTime scale = {1, 1},
@@ -472,6 +473,11 @@ private:
     bool loadScoreClipboard (const juce::File& file);
     bool saveScoreClipboard (const juce::File& file);
     void showPasteModify();
+    bool replaceNoteWithCopy (bool keepTargetColour);
+    bool pasteScoreAtTime (guerrero::VoiceId voice, guerrero::RationalBeatTime start,
+                           std::optional<int> pitch, guerrero::RationalBeatTime scale,
+                           bool retrograde, bool invert, std::optional<guerrero::EventId> replaced,
+                           std::optional<guerrero::MaterialId> colour);
     bool pasteScoreAtSlot (guerrero::VoiceId voice, std::uint32_t slot,
                            std::optional<int> pitch, guerrero::RationalBeatTime scale = {1, 1},
                            bool retrograde = false, bool invert = false);

@@ -827,6 +827,11 @@ CompositionLabComponent::CompositionLabComponent()
         scrollMenu.addItem (22, "Left to limit");
         scrollMenu.addItem (23, "Right to limit");
         menu.addSubMenu ("Scroll selection", scrollMenu, hasSelection);
+        juce::PopupMenu replace;
+        replace.addItem (27, "Keep copied colours");
+        replace.addItem (28, "Use selected note colour");
+        menu.addSubMenu ("Replace note with copy", replace, hasSelection && ! copiedScoreEvents.empty()
+                         && scoreView.selectedEvents().size() == 1 && ! scoreView.selectedEvents().front().secondLayer);
         menu.addItem (4, "Score filters...", hasComposition());
         menu.addItem (15, "Choose voices...", hasComposition());
         menu.addItem (24, "Instrument colours...", hasComposition());
@@ -834,7 +839,7 @@ CompositionLabComponent::CompositionLabComponent()
         juce::PopupMenu colours;
         colours.addItem (26, "Play all", ! mutedMaterials.empty());
         colours.addSeparator();
-        int command = 27;
+        int command = 30;
         for (auto id : ids)
             colours.addItem (command++, "Material " + juce::String (id), true, ! mutedMaterials.count (id));
         menu.addSubMenu ("Playback colours", colours, ! ids.empty());
@@ -848,9 +853,11 @@ CompositionLabComponent::CompositionLabComponent()
                 return;
             if (item == 26)
                 safe->setMutedMaterials ({});
-            else if (item >= 27 && item - 27 < (int) ids.size())
+            else if (item == 27 || item == 28)
+                safe->replaceNoteWithCopy (item == 28);
+            else if (item >= 30 && item - 30 < (int) ids.size())
             {
-                const auto id = *std::next (ids.begin(), item - 27);
+                const auto id = *std::next (ids.begin(), item - 30);
                 auto muted = safe->mutedMaterials;
                 if (! muted.erase (id))
                     muted.insert (id);
@@ -2732,6 +2739,8 @@ void CompositionLabComponent::refreshAfterEdit()
 {
     if (! hasComposition())
         return;
+    if (! mutedMaterials.empty())
+        setMutedMaterials ({});
     clearTupletMeshPreview();
     auto& composition = document->composition();
     if (hasSample && pendingSample.encapsulationSource)
@@ -4919,6 +4928,60 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
         return false;
     }
 
+    if (! pasteScoreAtTime (voice, destination->start, pitch, scale, retrograde, invert, {}, {}))
+        return false;
+    jumpToSlot (voice, slot);
+    status.setText ("Pasted " + juce::String ((int) copiedScoreEvents.size()) + " score events.",
+                    juce::dontSendNotification);
+    return true;
+}
+
+bool CompositionLabComponent::replaceNoteWithCopy (bool keepTargetColour)
+{
+    const auto& selection = scoreView.selectedEvents();
+    if (! hasComposition() || copiedScoreEvents.empty() || selection.size() != 1
+        || selection.front().secondLayer)
+        return false;
+    const auto target = selectedScoreEvents();
+    if (target.size() != 1 || target.front().isRest() || target.front().isGraceNote())
+    {
+        status.setText ("Select one sustained primary-layer note.", juce::dontSendNotification);
+        return false;
+    }
+    const auto& note = target.front();
+    auto first = copiedScoreEvents.front().startTime;
+    auto last = first;
+    bool hasNote = false;
+    for (const auto& event : copiedScoreEvents)
+    {
+        first = std::min (first, event.startTime);
+        last = std::max (last, event.startTime + event.duration);
+        hasNote |= ! event.isRest() && ! event.isGraceNote();
+    }
+    const auto span = last - first;
+    if (! hasNote || ! (guerrero::RationalBeatTime {} < span))
+    {
+        status.setText ("Copy a passage with a sustained note first.", juce::dontSendNotification);
+        return false;
+    }
+    const auto scale = note.duration / span;
+    if (! scale.isValid() || ! (guerrero::RationalBeatTime {} < scale))
+    {
+        status.setText ("The passage cannot fit this duration.", juce::dontSendNotification);
+        return false;
+    }
+    if (! pasteScoreAtTime (note.voiceId, note.startTime, {}, scale, false, false, note.id,
+                            keepTargetColour ? std::optional { note.materialId } : std::nullopt))
+        return false;
+    status.setText ("Replaced the selected note with the copied passage.", juce::dontSendNotification);
+    return true;
+}
+
+bool CompositionLabComponent::pasteScoreAtTime (guerrero::VoiceId voice, guerrero::RationalBeatTime start,
+                                                std::optional<int> pitch, guerrero::RationalBeatTime scale,
+                                                bool retrograde, bool invert, std::optional<guerrero::EventId> replaced,
+                                                std::optional<guerrero::MaterialId> colour)
+{
     std::int64_t pitchOffset = 0;
     if (pitch || invert)
     {
@@ -4934,15 +4997,19 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
     auto lastId = guerrero::EventId {0};
     for (const auto& event : events)
         lastId = std::max (lastId, event.id);
-    if (copiedScoreEvents.size() > guerrero::limits::kMaxEventsPerComposition - events.size()
-        || copiedScoreEvents.size() > std::numeric_limits<guerrero::EventId>::max() - lastId)
+    for (const auto& event : document->composition().secondLayer)
+        lastId = std::max (lastId, event.id);
+    constexpr auto maxId = (guerrero::EventId) std::numeric_limits<std::int64_t>::max();
+    if (copiedScoreEvents.size() > guerrero::limits::kMaxEventsPerComposition - events.size() + (replaced ? 1 : 0)
+        || lastId > maxId || copiedScoreEvents.size() > maxId - lastId)
     {
         status.setText ("The document has no capacity for the copied events.",
                         juce::dontSendNotification);
         return false;
     }
 
-    const auto sourceStart = copiedScoreEvents.front().startTime;
+    const auto sourceStart = std::min_element (copiedScoreEvents.begin(), copiedScoreEvents.end(),
+        [] (const auto& a, const auto& b) { return a.startTime < b.startTime; })->startTime;
     auto sourceEnd = sourceStart;
     if (retrograde)
         for (const auto& event : copiedScoreEvents)
@@ -4964,7 +5031,9 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
         const auto mappedVoice = (std::uint64_t) voice + (event.voiceId - sourceVoice);
         const auto offset = retrograde ? sourceEnd - (event.startTime + event.duration)
                                        : event.startTime - sourceStart;
-        event.startTime = destination->start + offset * scale;
+        if (colour)
+            event.materialId = *colour;
+        event.startTime = start + offset * scale;
         event.duration = event.duration * scale;
         if (mappedVoice > (std::uint64_t) std::numeric_limits<int>::max()
             || ! event.startTime.isValid() || ! event.duration.isValid()
@@ -4992,7 +5061,16 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
     if (! convertWorkingMeshTimes (pasted))
         return false;
     const bool modified = pitch.has_value() || scale != guerrero::RationalBeatTime (1, 1) || retrograde || invert;
-    const juce::String label = modified ? "Paste modified score events" : "Paste score events";
+    const juce::String label = replaced ? "Replace note with copy"
+                              : modified ? "Paste modified score events" : "Paste score events";
+    if (replaced)
+    {
+        const auto target = std::find_if (events.begin(), events.end(),
+                                          [&] (const auto& event) { return event.id == *replaced; });
+        if (target == events.end())
+            return false;
+        events.erase (target);
+    }
     events.insert (events.end(), pasted.begin(), pasted.end());
     std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
     {
@@ -5001,9 +5079,6 @@ bool CompositionLabComponent::pasteScoreAtSlot (guerrero::VoiceId voice, std::ui
     if (! recordDocumentChange (label))
         return false;
     refreshAfterEdit();
-    jumpToSlot (voice, slot);
-    status.setText ("Pasted " + juce::String ((int) pasted.size()) + " score events.",
-                    juce::dontSendNotification);
     return true;
 }
 

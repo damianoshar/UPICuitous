@@ -10326,7 +10326,56 @@ public:
             }
             std::cout << (handoffOk ? "Load for paste: mixed layers, failed load preservation and slot paste"
                                     : "FAIL load score clipboard") << '\n';
-            bool ok = lab->selectEventInScoreForTest (false, 0)
+            bool replaceOk = true;
+            {
+                auto score = source;
+                score.events[2].materialId = 4;
+                auto target = score.events[2];
+                target.id = 14;
+                target.materialId = 0;
+                target.voiceId = 7;
+                target.startTime = {10, 3};
+                target.duration = {5, 2};
+                score.events.push_back (target);
+                upic::GuerreroDocument testDoc;
+                testDoc.setComposition (score);
+                auto editor = std::make_unique<CompositionLabComponent>();
+                editor->setStandalonePlayback (false);
+                editor->setDocument (&testDoc);
+                const auto before = testDoc.identity();
+                const auto history = testDoc.undoCount();
+                replaceOk = editor->selectEventInScoreForTest (false, 0)
+                    && editor->selectEventInScoreForTest (false, 1, true)
+                    && editor->selectEventInScoreForTest (false, 2, true)
+                    && editor->copyScoreSelectionForTest()
+                    && ! editor->replaceNoteWithCopyForTest (false)
+                    && editor->selectEventInScoreForTest (true, 0)
+                    && ! editor->replaceNoteWithCopyForTest (false)
+                    && editor->selectEventInScoreForTest (false, 1)
+                    && ! editor->replaceNoteWithCopyForTest (true)
+                    && testDoc.identity() == before;
+                for (bool recolour : {false, true})
+                {
+                    replaceOk = replaceOk && editor->selectEventInScoreForTest (false, 3)
+                        && editor->replaceNoteWithCopyForTest (recolour);
+                    const auto& result = testDoc.composition().events;
+                    replaceOk = replaceOk && result.size() == 6 && result[3].id > 14
+                        && result[3].voiceId == 7 && result[3].chord.size() == 2
+                        && result[3].startTime == target.startTime && result[3].duration == RationalBeatTime (5, 6)
+                        && result[3].materialId == (recolour ? 0u : 9u)
+                        && result[4].isRest() && result[4].startTime == RationalBeatTime (25, 6)
+                        && result[5].voiceId == 9 && result[5].materialId == (recolour ? 0u : 4u)
+                        && result[5].startTime + result[5].duration == target.startTime + target.duration
+                        && testDoc.composition().secondLayer.size() == 1
+                        && testDoc.undoCount() == history + 1
+                        && guerrero::saveComposition (testDoc.composition()).success;
+                    editor->undoDocument();
+                    replaceOk = replaceOk && testDoc.identity() == before;
+                }
+            }
+            if (! replaceOk)
+                std::cout << "FAIL replace note with copy, exact fit, material choice or undo\n";
+            bool ok = replaceOk && lab->selectEventInScoreForTest (false, 0)
                       && lab->selectEventInScoreForTest (false, 1, true)
                       && lab->selectEventInScoreForTest (false, 2, true)
                       && lab->selectEventInScoreForTest (true, 0, true)
