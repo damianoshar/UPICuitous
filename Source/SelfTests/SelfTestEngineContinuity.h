@@ -1992,5 +1992,119 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    + juce::String (audio, 9) + " s");
     }
 
+    // U35: the five page clocks do not agree on what "no warp" means. rateAt (Page.h:172) tests the warp against
+    // exactly zero; audioDurationSec (:195), scoreAtAudioTime (:204), audioTimeAtScore (:214) and averageRate (:230)
+    // each test |warp| < 1.0e-6. Between those two tests is a band a file can name: a page whose rate ramps from
+    // 1 - w to 1 + w and whose maps are the identity. The only place the app crosses from averageRate to rateAt is
+    // that zero-window branch, and the transport's window is chunk * rate / sr (MainComponentAudio.cpp:1625) with
+    // chunk floored at 1 (:1618) and |rate| floored at the jog's 0.05 (MainComponentMidi.cpp:358) - so it is never
+    // zero, and it is negative exactly when the page runs backwards, which is the case the branch's own comment
+    // names (:221-222) and no row had ever fed.
+    {
+        const double dU5 = 4.0, srU5 = 44100.0;
+        const double probeU5[3] = { 0.8, 2.0, 3.2 };
+        const double smallestU5 = 0.05 * 1.0 / srU5;   // chunk 1 at the jog's floor: the narrowest live window
+        const double blockU5 = 512.0 / srU5;           // one full callback at playRate 1
+
+        // The band, measured: one page at a warp inside it, and one at the strict test's far side.
+        upic::Page dz; dz.durationSec = dU5; dz.warp = 5.0e-7;
+        const double dzR0 = dz.rateAt (0.0), dzR1 = dz.rateAt (dU5);
+        const bool dzMapsIdle = dz.audioDurationSec() == dU5 && dz.audioTimeAtScore (1.5) == 1.5
+                                    && dz.scoreAtAudioTime (1.5) == 1.5 && dz.averageRate (2.0, 1.0e-4) == 1.0;
+        upic::Page edge; edge.durationSec = dU5; edge.warp = 1.0e-6;
+        const double edgeDev = std::abs (edge.audioTimeAtScore (2.0) - 2.0);
+        const double edgeAudio = edge.audioDurationSec();
+        const double edgeRateDev = std::abs (edge.rateAt (0.0) - (1.0 - 1.0e-6));
+        check (std::abs (dzR0 - (1.0 - 5.0e-7)) < 1.0e-12 && std::abs (dzR1 - (1.0 + 5.0e-7)) < 1.0e-12
+                   && dzMapsIdle && edgeDev > 1.0e-8 && edgeDev < 1.0e-4 && edgeRateDev < 1.0e-12,
+               "U35 the four time maps call a warp of 5e-7 no warp and rateAt does not",
+               "a 4 s page at warp 0.0000005 has rateAt " + juce::String (dzR0, 9) + " at score 0 and "
+                   + juce::String (dzR1, 9) + " at score 4, while the same page's audioDurationSec is "
+                   + juce::String (dz.audioDurationSec(), 9) + ", its audioTimeAtScore (1.5) and scoreAtAudioTime "
+                   + "(1.5) return their arguments unchanged, and its averageRate over 1e-4 s of audio is "
+                   + juce::String (dz.averageRate (2.0, 1.0e-4), 9) + ". At the strict test's far side - warp "
+                   + "0.000001, where |warp| < 1.0e-6 is false - audioTimeAtScore (2.0) moves off the identity by "
+                   + juce::String (edgeDev, 12) + " s while rateAt (0) still reads " + juce::String (edge.rateAt (0.0), 9)
+                   + " and audioDurationSec measures " + juce::String (edgeAudio, 12) + ". Four clocks test "
+                   + "|warp| < 1e-6 (Page.h:195, :204, :214, :230) and one tests warp == 0.0 (:172), so every warp in "
+                   + "(0, 1e-6) is a page that states a ramping rate and never uses it");
+
+        // The branch that hands the point rate over, and the window the app can actually bring to the door.
+        upic::Page hot; hot.durationSec = dU5; hot.warp = 0.9;
+        bool branchEq = true;
+        double smallestGap[3] = { 0.0, 0.0, 0.0 };
+        for (int k = 0; k < 3; ++k)
+        {
+            const double s = probeU5[k];
+            branchEq = branchEq && hot.averageRate (s, 0.0) == hot.rateAt (s);
+            smallestGap[k] = hot.averageRate (s, smallestU5) - hot.rateAt (s);
+        }
+        check (branchEq && smallestGap[0] > 0.0 && smallestGap[0] < 1.0e-6 && smallestGap[1] > 0.0
+                   && smallestGap[1] < 1.0e-6 && smallestGap[2] > 0.0 && smallestGap[2] < 1.0e-6,
+               "U35 nothing in the app reads the page's point rate, because the branch that hands it over cannot fire",
+               "averageRate (s, 0.0) returns rateAt (s) at Page.h:229 and equals it bit for bit at score "
+                   + juce::String (probeU5[0], 1) + " / " + juce::String (probeU5[1], 1) + " / "
+                   + juce::String (probeU5[2], 1) + " of a page warped 0.9 (" + juce::String (hot.rateAt (probeU5[0]), 6)
+                   + " / " + juce::String (hot.rateAt (probeU5[1]), 6) + " / " + juce::String (hot.rateAt (probeU5[2]), 6)
+                   + "). The narrowest window the transport can hand it is one sample at the jog's floor: "
+                   + juce::String (smallestU5, 12) + " s, where the same call is off rateAt by "
+                   + juce::String (smallestGap[0], 12) + " / " + juce::String (smallestGap[1], 12) + " / "
+                   + juce::String (smallestGap[2], 12) + " - a limit, not a path. grep over Source/ finds rateAt "
+                   + "called from Page.h:229 and from the selftests only, so the branch is the app's only route to "
+                   + "the point rate and its condition (audioSec == 0.0) is unreachable from a running transport");
+
+        // The backwards block, which is the live case the branch's own comment names.
+        double fwdU5[3] = { 0.0, 0.0, 0.0 }, bwdU5[3] = { 0.0, 0.0, 0.0 };
+        for (int k = 0; k < 3; ++k)
+        {
+            fwdU5[k] = hot.averageRate (probeU5[k], blockU5);
+            bwdU5[k] = hot.averageRate (probeU5[k], -blockU5);
+        }
+        const double backScore = hot.scoreAtAudioTime (hot.audioTimeAtScore (0.0) - blockU5);
+        const double offEndRate = hot.rateAt (-1.0);
+        check (bwdU5[0] > 0.0 && bwdU5[1] > 0.0 && bwdU5[2] > 0.0
+                   && bwdU5[0] < hot.rateAt (probeU5[0]) && hot.rateAt (probeU5[0]) < fwdU5[0]
+                   && bwdU5[1] < hot.rateAt (probeU5[1]) && hot.rateAt (probeU5[1]) < fwdU5[1]
+                   && bwdU5[2] < hot.rateAt (probeU5[2]) && hot.rateAt (probeU5[2]) < fwdU5[2]
+                   && fwdU5[0] - bwdU5[0] > 1.0e-4 && fwdU5[2] - bwdU5[2] < 1.0e-1 && backScore < 0.0
+                   && offEndRate == hot.rateAt (0.0),
+               "U35 a reversed block asks for the average of a window the forward transport never uses",
+               "a block of 512 samples is " + juce::String (blockU5, 10) + " s of audio at rate 1, and "
+                   + "MainComponentAudio.cpp:1625 gives it a negative sign when the page runs backwards. Over +w the "
+                   + "average is " + juce::String (fwdU5[0], 6) + " / " + juce::String (fwdU5[1], 6) + " / "
+                   + juce::String (fwdU5[2], 6) + " and over -w it is " + juce::String (bwdU5[0], 6) + " / "
+                   + juce::String (bwdU5[1], 6) + " / " + juce::String (bwdU5[2], 6) + " at those three score "
+                   + "positions - the backward average is the smaller at every one, straddling rateAt as a rate that "
+                   + "rises with the score position predicts, and the pair is "
+                   + juce::String (fwdU5[1] - bwdU5[1], 6) + " wide at the page's middle. The two clocks also "
+                   + "disagree about being off the page: one block of audio before the start maps back to score "
+                   + juce::String (backScore, 9) + " because scoreAtAudioTime clamps its warp and not its result "
+                   + "(:206), while rateAt (-1.0) returns " + juce::String (offEndRate, 6) + ", the value at score 0, "
+                   + "because :173 clamps its argument first");
+
+        // The same band, arriving from a file rather than from a hand-built page.
+        const auto dead = upic::pageFromVar (juce::JSON::parse (
+            "{\"duration\":4.0,\"warp\":0.0000005,\"arcs\":[]}"));
+        const auto written = upic::pageToVar (dead);
+        const int framesDead = (int) std::ceil (dead.audioDurationSec() * srU5);
+        const int framesScore = (int) std::ceil (dead.durationSec * srU5);
+        check (std::abs (dead.warp - 5.0e-7) < 1.0e-15 && dead.durationSec == dU5 && written.hasProperty ("warp")
+                   && dead.audioDurationSec() == dU5 && framesDead == 176400 && framesDead == framesScore
+                   && std::abs (dead.rateAt (0.0) - 0.9999995) < 1.0e-12
+                   && std::abs (dead.rateAt (dU5) - 1.0000005) < 1.0e-12 && dead.averageRate (2.0, blockU5) == 1.0,
+               "U35 a file can name a warp inside the dead zone, and its export is the score's length while its rate "
+                   "is not 1",
+               "PageCodec.h:232 reads warp through a finite clamp to +-0.9 and :101 writes it back whenever it is not "
+                   "exactly zero, so {\"duration\":4.0,\"warp\":0.0000005} decodes to warp "
+                   + juce::String (dead.warp, 9) + " on a page of " + juce::String (dead.durationSec, 1)
+                   + " s and re-serialises with the property present. That page's audioDurationSec is exactly "
+                   + juce::String (dead.audioDurationSec(), 9) + " s, so an export of it is " + juce::String (framesDead)
+                   + " frames - the same count the unwarped score of the same length gets - while averageRate over the "
+                   + "transport's own block window returns " + juce::String (dead.averageRate (2.0, blockU5), 9)
+                   + " and rateAt says " + juce::String (dead.rateAt (0.0), 9) + " and "
+                   + juce::String (dead.rateAt (dU5), 9) + " at its two ends. A file on disk can put both answers in "
+                   + "the same piece, and no row before this one had asked what the export does with it");
+    }
+
 }
 
