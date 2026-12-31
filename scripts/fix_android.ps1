@@ -502,9 +502,12 @@ if (Test-Path $appCMake) {
     $diskCpp = @()
     $sourceDir = Join-Path $root "Source"
     if (Test-Path $sourceDir) {
-        $diskCpp = @(Get-ChildItem $sourceDir -File -Filter "*.cpp" | ForEach-Object { $_.Name })
+        # Compare paths relative to Source/ so nested files and duplicate leaf names stay distinct.
+        $diskCpp = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -File -Filter "*.cpp" | ForEach-Object {
+            $_.FullName.Substring($sourceDir.Length + 1).Replace([IO.Path]::DirectorySeparatorChar, [char]'/')
+        })
     }
-    $jucerCpp = @($jucerEntries | Where-Object { $_.Compile } | ForEach-Object { $_.Name })
+    $jucerCpp = @($jucerEntries | Where-Object { $_.Compile } | ForEach-Object { $_.Path })
     foreach ($n in $diskCpp) {
         if ($jucerCpp -notcontains $n) {
             $problems += "the .jucer does not list Source/$n - the Android build would not compile it"

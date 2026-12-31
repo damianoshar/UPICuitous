@@ -8217,9 +8217,12 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                      && diff.midiQuarterToneLossItems
                             == (int) midiQuarterTone.lossItems.size()
                      && diff.musicXmlLossItems == (int) xml.lossItems.size()
-                     && diff.midiLossItems == 5
+                     // Two rounded pitches plus four document losses. Quarter-tone
+                     // MIDI preserves both pitches. MusicXML writes a second part.
+                     && diff.midiLossItems == 6
                      && diff.midiQuarterToneLossItems == 4
-                     && diff.musicXmlLossItems == 4
+                     && diff.musicXmlLossItems == 3
+                     && xml.text.find ("<part-name>Voice 2 (Layer 2)</part-name>") != std::string::npos
                      && diff.rows.size() == 3
                      && itemsMatch (midi.lossItems,
                                     (int) compositionlab::ExportLossColumn::Midi)
@@ -8249,8 +8252,12 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                      && cellFor (1, false,
                                  (int) compositionlab::ExportLossColumn::MusicXml)
                             != "ok"
-                     && cellFor (10, true,
-                                 (int) compositionlab::ExportLossColumn::Midi) != "ok"
+                     && cellFor (10, true, (int) compositionlab::ExportLossColumn::Midi)
+                            .contains ("quarter-tone pitch 91")
+                     && cellFor (10, true, (int) compositionlab::ExportLossColumn::MidiQuarterTone) == "ok"
+                     && cellFor (10, true, (int) compositionlab::ExportLossColumn::MusicXml) == "ok"
+                     && cellFor (0, false, (int) compositionlab::ExportLossColumn::Midi)
+                            .contains ("MIDI does not retain layer assignments")
                      && cellFor (0, false,
                                  (int) compositionlab::ExportLossColumn::MusicXml)
                             != "ok",
@@ -8305,7 +8312,9 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                 && panel.lossTableCellForTest (r, 4) == "lossless";
         }
         t.check (headersOk && cellsOk && panel.lossTableViewportShownForTest()
-                     && panelDiff.valid && panelDiff.midiLossItems == 5,
+                     && panelDiff.valid && panelDiff.midiLossItems == diff.midiLossItems
+                     && panelDiff.midiQuarterToneLossItems == diff.midiQuarterToneLossItems
+                     && panelDiff.musicXmlLossItems == diff.musicXmlLossItems,
                  "W5 loss table: ExportPanel shows the five-column diff in its viewport",
                  juce::String (tableRows) + " rows; header "
                      + panel.lossTableHeaderForTest (2));

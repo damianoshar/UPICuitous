@@ -2451,7 +2451,11 @@ int MainComponent::insertGuerreroArcsInCommand (upic::Page& pg,
             a.waveformId = document.selection().wave;
             a.envelopeId = document.selection().envelope;
             a.intensity = in.intensity;
-            a.mode = arcInsertModeOverride >= 0 ? arcInsertModeOverride : drawMatMode;
+            a.mode = drawMatMode;
+#if GUERRERO_INTEGRATION
+            if (arcInsertModeOverride >= 0)
+                a.mode = arcInsertModeOverride;
+#endif
             a.sampleId = drawSampleId;
             a.refFreq = drawRef;
 
