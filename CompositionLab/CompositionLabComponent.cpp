@@ -795,6 +795,7 @@ CompositionLabComponent::CompositionLabComponent()
         }
         menu.addSeparator();
         menu.addItem (12, "Duration overview", hasComposition(), scoreView.showsDurationOverview());
+        menu.addItem (36, "Duration lines with end ticks", hasComposition(), scoreView.showsDurationLines());
         menu.addItem (13, "Measure bar below score", hasComposition(), scoreView.isMeasureBarBelowScore());
         menu.addItem (14, "Pointer time", hasComposition(), scoreView.showsPointerTime());
         menu.addItem (6, "Complete pitch information", hasComposition(), scoreView.hasCompletePitchInformation());
@@ -891,6 +892,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setCompletePitchInformation (! safe->scoreView.hasCompletePitchInformation());
             else if (item == 7)
                 safe->scoreView.setDynamicsBesideNotes (! safe->scoreView.showsDynamicsBesideNotes());
+            else if (item == 36)
+                safe->scoreView.setDurationLines (! safe->scoreView.showsDurationLines());
             else if (item == 35)
                 safe->scoreView.setDynamicHairpins (! safe->scoreView.showsDynamicHairpins());
             else if (item == 8)

@@ -1755,6 +1755,39 @@ juce::Rectangle<float> ScoreView::durationLaneBounds (const guerrero::MusicalEve
     return { x0, laneY + (laneHeight - height) * 0.5f, juce::jmax (2.0f, x1 - x0), height };
 }
 
+void ScoreView::drawDurationLine (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                  juce::Rectangle<float> bounds, juce::Rectangle<float> area, bool overlay) const
+{
+    // Selection bounds have a minimum width. Use the actual release here
+    // so adjacent short notes share a tick even at low zoom.
+    const float start = bounds.getX();
+    const float end = xForTime (event.startTime.toDouble() + event.duration.toDouble());
+    if (end < area.getX() || start >= area.getRight())
+        return;
+    const auto laneHeight = area.getHeight() / (float) std::max (size_t {1}, voices.size());
+    const int y = (int) std::floor (bounds.getCentreY());
+    const int radius = juce::jlimit (0, 3, (int) ((laneHeight - 1.0f) * 0.5f));
+    const auto left = (int) std::floor (start);
+    const auto right = (int) std::floor (end);
+    const int x0 = std::max (left, (int) std::ceil (area.getX()));
+    const int x1 = std::min (right, (int) std::ceil (area.getRight()) - 1);
+    if (x1 < x0)
+        return;
+    if (overlay && radius >= 2)
+    {
+        g.fillRect (x0, y - 1, x1 - x0 + 1, 1);
+        g.fillRect (x0, y + 1, x1 - x0 + 1, 1);
+    }
+    else
+        g.fillRect (x0, y, x1 - x0 + 1, 1);
+    if (left == x0)
+        g.fillRect (left, y - radius, 1, radius * 2 + 1);
+    // A release at the exact right edge belongs to the last visible
+    // pixel. A note continuing past the viewport has no release tick here.
+    if (end <= area.getRight() && x1 != left)
+        g.fillRect (x1, y - radius, 1, radius * 2 + 1);
+}
+
 void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> area) const
 {
     juce::Graphics::ScopedSaveState clip (g);
@@ -1781,7 +1814,9 @@ void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> 
             if (! area.intersects (bounds))
                 continue;
             g.setColour (eventColour (event, juce::Colour (0xffd0d4de), secondLayer));
-            if (secondLayer && bounds.getHeight() > 2.0f)
+            if (durationLines && event.pitch && ! event.isGraceNote())
+                drawDurationLine (g, event, bounds, area, secondLayer);
+            else if (secondLayer && bounds.getHeight() > 2.0f)
                 g.drawRect (bounds, 1.0f);
             else
                 g.fillRect (bounds);
@@ -2236,11 +2271,14 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
             {
                 const auto bar = durationLaneBounds (event, area, placement == DynamicPlacement::Overview);
                 const auto laneEnd = area.getY() + (float) (voiceIndex ((int) event.voiceId) + 1) * laneHeight;
-                g.drawVerticalLine ((int) x, std::max (laneEnd - laneHeight, bar.getY() - 1.0f),
-                                    std::min (laneEnd, bar.getBottom() + 1.0f));
+                if (! durationLines)
+                    g.drawVerticalLine ((int) x, std::max (laneEnd - laneHeight, bar.getY() - 1.0f),
+                                        std::min (laneEnd, bar.getBottom() + 1.0f));
                 if (laneHeight < kMinLabelLane)
                     continue;
                 y = (int) std::floor (laneEnd) - height - 1;
+                if (durationLines)
+                    y = std::min (y, (int) std::floor (bar.getCentreY()) + 4);
                 if (y < clip.getY() || y + height > clip.getBottom())
                     continue;
             }
@@ -2596,11 +2634,16 @@ void ScoreView::paint (juce::Graphics& g)
             const auto colour = primaryNoteColour (event);
 
             g.setColour (colour);
-            g.fillRect (r);
-            if (event.pitch.has_value())
+            if (durationLines && ! showPitch && event.pitch)
+                drawDurationLine (g, event, r, plot, false);
+            else
             {
-                g.setColour (colour.darker (0.6f));
-                g.drawRect (r, 0.5f);
+                g.fillRect (r);
+                if (event.pitch.has_value())
+                {
+                    g.setColour (colour.darker (0.6f));
+                    g.drawRect (r, 0.5f);
+                }
             }
             if (showPitch)
             {
@@ -2685,7 +2728,10 @@ void ScoreView::paint (juce::Graphics& g)
             if (r.isEmpty())
                 continue;
             g.setColour (ink);
-            g.drawRect (r, owned ? 2.5f : 1.5f);
+            if (durationLines && ! showPitch && event.pitch)
+                drawDurationLine (g, event, r, plot, true);
+            else
+                g.drawRect (r, owned ? 2.5f : 1.5f);
             if (showPitch)
                 for (const auto& chordPitch : displayedChordTones (event))
                     g.drawRect (juce::Rectangle<float> (
@@ -2729,7 +2775,10 @@ void ScoreView::paint (juce::Graphics& g)
             if (r.isEmpty())
                 continue;
             g.setColour (previewColour);
-            g.drawRect (r, 1.0f);
+            if (durationLines && ! showPitch && event.pitch)
+                drawDurationLine (g, event, r, plot, true);
+            else
+                g.drawRect (r, 1.0f);
             if (showPitch)
                 for (const auto& chordPitch : displayedChordTones (event))
                     g.drawRect (juce::Rectangle<float> (

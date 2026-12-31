@@ -12455,6 +12455,66 @@ private:
         const auto laneHeight = secondBar.getY() - firstBar.getY();
         const auto laneEnd = firstBar.getCentreY() + (laneHeight + 16.0f) * 0.5f;
         lanesOk = lanesOk && checkLanes ((int) laneEnd, (int) (laneEnd + laneHeight));
+        // The Campos line style keeps the hit boxes and shows both ends
+        // even when a dynamic is erased or two adjacent notes share a colour.
+        lanes.setDurationLines (true);
+        const auto lines = snapshot();
+        const int centre = (int) firstBar.getCentreY();
+        const int mid = (int) firstBar.getCentreX();
+        const int release = (int) firstBar.getRight();
+        const auto ink = lines.getPixelAt (mid, centre);
+        const int overlayRow = (int) secondBar.getCentreY();
+        const int overlayX = (int) secondBar.getCentreX();
+        const auto doubleLine = lines.getPixelAt (overlayX, overlayRow - 1);
+        bool linesOk = lanes.showsDurationLines() && lanes.eventBounds (0) == firstBar
+            && lanes.eventBounds (0, true) == secondBar
+            && ink != lines.getPixelAt (mid, centre + 2)
+            && ink == lines.getPixelAt ((int) firstBar.getX(), centre - 2)
+            && ink == lines.getPixelAt (release, centre + 2)
+            && ink != lines.getPixelAt (release + 2, centre)
+            && doubleLine == lines.getPixelAt (overlayX, overlayRow + 1)
+            && doubleLine != lines.getPixelAt (overlayX, overlayRow);
+        laneScore.events[1].startTime = {1, 2};
+        laneScore.events[1].dynamics = laneScore.events[0].dynamics;
+        const auto adjacent = snapshot();
+        linesOk = linesOk && adjacent.getPixelAt (release, centre - 2) == ink
+            && adjacent.getPixelAt (release + 3, centre) == ink
+            && adjacent.getPixelAt (release + 3, centre - 2) != ink;
+        laneScore.events[1].duration = {7, 2};
+        const auto ending = snapshot();
+        const int edge = (int) lanes.eventBounds (1).getRight() - 1;
+        linesOk = linesOk && edge < ending.getWidth() && ending.getPixelAt (edge, centre + 2) == ink;
+        laneScore.events[1].duration = {4, 1};
+        linesOk = linesOk && snapshot().getPixelAt (edge, centre + 2) != ink;
+        laneScore.events[1] = labelScore.events[1];
+        laneScore.events[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+        const auto noLabel = snapshot();
+        bool labelChanged = false;
+        for (int dy = 4; dy < 17; ++dy)
+            for (int dx = 1; dx < 36; ++dx)
+            {
+                const int x = (int) firstBar.getX() + dx;
+                labelChanged |= lines.getPixelAt (x, centre + dy) != noLabel.getPixelAt (x, centre + dy);
+            }
+        laneScore.events[0].notationFlags = 0;
+        lanes.setShowPitch (true);
+        lanes.setShowDynamics (false);
+        const auto linearOverview = snapshot();
+        const auto pitchBox = lanes.eventBounds (0);
+        const int overviewY = (int) (overview.getY() + overview.getHeight() * 0.25f);
+        const auto overviewInk = linearOverview.getPixelAt (mid, overviewY);
+        lanes.setDurationLines (false);
+        const auto bars = snapshot();
+        linesOk = linesOk && labelChanged && overviewInk == linearOverview.getPixelAt (release, overviewY + 2)
+            && overviewInk != linearOverview.getPixelAt (mid, overviewY + 2)
+            && bars.getPixelAt (mid, overviewY + 2) != linearOverview.getPixelAt (mid, overviewY + 2)
+            && bars.getPixelAt (mid, (int) pitchBox.getCentreY()) == linearOverview.getPixelAt (mid, (int) pitchBox.getCentreY());
+        lanes.setShowDynamics (true);
+        if (! linesOk)
+            std::cout << "FAIL duration lines, stroke " << ink.toString() << ", tick "
+                      << lines.getPixelAt (release, centre + 2).toString() << ", label " << labelChanged
+                      << ", overview " << overviewInk.toString() << ", overlay " << doubleLine.toString() << "\n";
+        lanesOk = lanesOk && linesOk;
         // Eight compact lanes leave room for the attack tick only. Changing
         // the mark's text must not spill ink into any neighbouring lane.
         lanes.setShowPitch (true);

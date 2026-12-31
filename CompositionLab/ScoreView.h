@@ -39,6 +39,8 @@ public:
 
     void setShowPitch (bool on)       { showPitch = on; refreshHoveredEvent(); }
     void setShowDurationOverview (bool on) { showDurationOverview = on; repaint(); }
+    void setDurationLines (bool on) { durationLines = on; repaint(); }
+    bool showsDurationLines() const noexcept { return durationLines; }
     bool showsDurationOverview() const noexcept { return showDurationOverview; }
     juce::Rectangle<float> durationOverviewBoundsForTest() const { return durationOverviewArea(); }
     void setShowDynamics (bool on)    { showDynamics = on; refreshHoveredEvent(); }
@@ -258,6 +260,8 @@ private:
     juce::Rectangle<float> durationOverviewArea() const;
     juce::Rectangle<float> durationLaneBounds (const guerrero::MusicalEvent&, juce::Rectangle<float> area,
                                                 bool compact) const;
+    void drawDurationLine (juce::Graphics&, const guerrero::MusicalEvent&, juce::Rectangle<float> bounds,
+                           juce::Rectangle<float> area, bool overlay) const;
     void drawDurationOverview (juce::Graphics&, juce::Rectangle<float> area) const;
     float xForTime (double beats) const;
     float yForPitch (int quarterTone) const;
@@ -329,6 +333,7 @@ private:
     bool showPitch = true;
     bool measureBarBelowScore = false;
     bool showDurationOverview = false;
+    bool durationLines = false;
     bool showPointerPitch = false;
     bool showPointerTime = false;
     bool showDynamics = true;
