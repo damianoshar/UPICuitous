@@ -3366,6 +3366,7 @@ public:
                 && panel.getParameterNumberForTest ("lsystemAdvanceZ") == 72
                 && panel.writeExpandedGrammarForTest (file) && file.loadFileAsString().length() == 2925
                 && panel.previewEvents() && panel.previewEvents()->size() == 5120;
+            const auto radialHash = panel.previewHashForTest();
             bool radialSummary = false;
             if (auto* work = findLabButton (panel, "Work L-system..."))
                 work->onClick();
@@ -3376,11 +3377,25 @@ public:
                         label && label->getTitle() == "L-system work summary")
                         radialSummary = label->getText().contains ("5125 points / 5 objects")
                             && label->getText().contains ("5120 segments");
+                Station3DView* radialView = nullptr;
+                juce::ComboBox* colours = nullptr;
+                for (auto* child : dialog->getContentComponent()->getChildren())
+                {
+                    if (auto* view = dynamic_cast<Station3DView*> (child)) radialView = view;
+                    if (child->getTitle() == "L-system drawing colours") colours = dynamic_cast<juce::ComboBox*> (child);
+                }
+                radialSummary = radialSummary && radialView && radialView->segmentColour && colours
+                    && colours->getText() == "Branch depth";
+                const size_t sample[] {0, 1, 3, 11, 27, 91, 219, 731};
+                for (int depth = 0; radialSummary && depth < 8; ++depth)
+                    for (size_t offset = 0; offset < 5120; offset += 1024)
+                        radialSummary = radialSummary && radialView->segmentColour (offset + sample[depth])
+                            == compositionlab::materialColour (depth + 1);
+                radialSummary = radialSummary && panel.previewHashForTest() == radialHash;
                 dialog->exitModalState (0);
             }
             if (! radialSummary)
-                std::cout << "FAIL five-object tree work view count\n";
-            const auto radialHash = panel.previewHashForTest();
+                std::cout << "FAIL five-object tree work view count or depth colours\n";
             const juce::TemporaryFile radialFile (".json");
             bool presetsOk = radial && radialSummary && panel.saveGeneratorSettingsForTest (radialFile.getFile())
                 && panel.loadGrammarPresetForTest (1) && panel.getParameterNumberForTest ("lsystemObjects") == 1

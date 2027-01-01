@@ -3273,7 +3273,7 @@ public:
                 return shape.zBandColour (segmentMidZ (index));
             if (drawingColour.getSelectedId() == 2)
                 return compositionlab::dynamicsColour (dynamics[index]);
-            if (drawingColour.getSelectedId() == 3)
+            if (drawingColour.getSelectedId() == 3 || drawingColour.getSelectedId() == 8)
                 return branchColour (branches[index]);
             if (drawingColour.getSelectedId() == 4)
                 return compositionlab::materialColour (graftSlots[index] + 1);
@@ -3297,8 +3297,8 @@ public:
         drawingColour.setTitle ("L-system drawing colours");
         drawingColour.setTooltip ("Signed Z matches segment midpoint height. Z x 127 scales unit heights before matching.");
         drawingColour.addItemList ({"Material colours", "Dynamics colours", "Branch colours", "Origin colours",
-                                    "Voice colours", "Signed Z", "Z x 127"}, 1);
-        drawingColour.setSelectedId (1, juce::dontSendNotification);
+                                    "Voice colours", "Signed Z", "Z x 127", "Branch depth"}, 1);
+        drawingColour.setSelectedId (initial.drawing.objectCount > 1 ? 8 : 1, juce::dontSendNotification);
         drawingColour.onChange = [this]
         {
             using Mode = Station3DView::ColourMode;
@@ -3355,6 +3355,8 @@ public:
             juce::String prefix;
             if (shape.showsZBands())
                 prefix = "Band " + juce::String (shape.zBandLevel (segmentMidZ (hit->index))) + "   ";
+            else if (drawingColour.getSelectedId() == 8)
+                prefix = "Depth " + juce::String ((juce::int64) depthByBranch.at (branches[hit->index])) + "   ";
             else if (drawingColour.getSelectedId() == 4)
                 prefix = origin + "   ·   ";
             else if (drawingColour.getSelectedId() == 5 && ! assignedVoices[hit->index].empty())
@@ -3588,8 +3590,10 @@ private:
         return model.points[2 * index].position.z * 0.5 + model.points[2 * index + 1].position.z * 0.5;
     }
 
-    static juce::Colour branchColour (std::int64_t number)
+    juce::Colour branchColour (std::int64_t number) const
     {
+        if (drawingColour.getSelectedId() == 8)
+            return compositionlab::materialColour (1 + (int) (depthByBranch.at (number) % compositionlab::kCamposMaterialCount));
         return compositionlab::instrumentColour (static_cast<std::uint32_t> (number) + 1u);
     }
 
@@ -3608,8 +3612,10 @@ private:
         auto bounds = juce::Rectangle<int> (36, 0, juce::jmax (0, width - 43), height);
         g.drawText (juce::String (static_cast<juce::int64> (count)) + (count == 1 ? " segment" : " segments"),
                     bounds.removeFromRight (110), juce::Justification::centredRight);
-        g.drawText ("Branch " + juce::String (static_cast<juce::int64> (number)),
-                    bounds, juce::Justification::centredLeft);
+        auto caption = "Branch " + juce::String (static_cast<juce::int64> (number));
+        if (drawingColour.getSelectedId() == 8)
+            caption << "   Depth " << (juce::int64) depthByBranch.at (number);
+        g.drawText (caption, bounds, juce::Justification::centredLeft);
     }
 
     juce::String getNameForRow (int row) override
@@ -3626,7 +3632,8 @@ private:
         if (row < 0 || row >= getNumRows())
             return;
         branch.setValue (static_cast<double> (paletteRows[static_cast<std::size_t> (row)].first), true);
-        drawingColour.setSelectedId (3, juce::sendNotificationSync);
+        if (drawingColour.getSelectedId() != 8)
+            drawingColour.setSelectedId (3, juce::sendNotificationSync);
         preferredView = 1;
         viewChoice.setSelectedId (1, juce::sendNotificationSync);
         viewChoice.grabKeyboardFocus();
@@ -3688,6 +3695,7 @@ private:
     {
         model.points.clear();
         branches.clear();
+        depthByBranch.clear();
         dynamics.clear();
         graftSlots.clear();
         voices.clear();
@@ -3707,6 +3715,7 @@ private:
             point.position = segment.to;
             model.points.push_back (point);
             branches.push_back (segment.branch);
+            depthByBranch.emplace (segment.branch, segment.depth);
             dynamics.push_back (segment.dynamics);
             graftSlots.push_back (segment.graftSlot);
             voices.emplace_back (segment.firstVoice, segment.secondVoice);
@@ -3908,6 +3917,7 @@ private:
     juce::String voiceErrorText;
     Station3DView shape;
     juce::TextEditor expandedText;
+    std::map<std::int64_t, size_t> depthByBranch;
     std::vector<std::pair<std::int64_t, std::size_t>> paletteRows;
     juce::ListBox branchPalette;
     SectionVoiceChart chart;
