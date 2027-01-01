@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <queue>
 #include <set>
 #include <utility>
 
@@ -466,46 +465,66 @@ void ScoreView::setScoreFilters (std::optional<IdRanges> voiceRanges, IdRanges m
         verticalStaffWindow->getContentComponent()->repaint();
 }
 
+static guerrero::RationalBeatTime levelBoundary (const guerrero::MusicalEvent& event, size_t i)
+{
+    return event.startTime + event.duration * event.sustain.boundary (i);
+}
+
 void ScoreView::cacheMonoDynamics()
 {
     monoDynamics.clear();
     if (composition == nullptr || colourMode != compositionlab::ScoreColourMode::DynamicsMono)
         return;
 
-    std::vector<const guerrero::MusicalEvent*> notes;
+    using Beat = guerrero::RationalBeatTime;
+    struct Edge { Beat beat; double level; bool entering; };
+    std::vector<Edge> edges;
     const auto collect = [&] (const auto& events, bool secondLayer)
     {
         for (const auto& event : events)
-            if (event.pitch && ! event.isGraceNote() && eventIsVisible (event, secondLayer)
-                && guerrero::RationalBeatTime (0, 1) < event.duration)
-                notes.push_back (&event);
+        {
+            if (! event.pitch || event.isGraceNote() || ! eventIsVisible (event, secondLayer)
+                || ! (Beat (0, 1) < event.duration))
+                continue;
+            const auto end = event.startTime + event.duration;
+            if (! end.isValid())
+                continue;
+            auto level = event.dynamics;
+            edges.push_back ({event.startTime, level, true});
+            for (size_t i = 0; i < event.sustain.changes(); ++i)
+            {
+                const auto beat = levelBoundary (event, i);
+                if (! beat.isValid())
+                    continue;
+                edges.push_back ({beat, level, false});
+                level = event.sustain.levels[i] / 127.0;
+                edges.push_back ({beat, level, true});
+            }
+            edges.push_back ({end, level, false});
+        }
     };
     collect (composition->events, false);
     if (showSecondLayer)
         collect (composition->secondLayer, true);
-    std::sort (notes.begin(), notes.end(), [] (const auto* a, const auto* b)
-               { return a->startTime < b->startTime; });
+    std::sort (edges.begin(), edges.end(), [] (const Edge& a, const Edge& b) { return a.beat < b.beat; });
 
-    // Include all notes starting together, as well as sustained notes that
-    // still sound at the onset. The end of a note is exclusive.
-    struct ActiveNote { double dynamics; guerrero::RationalBeatTime end; };
-    const auto quieter = [] (const auto& a, const auto& b) { return a.dynamics < b.dynamics; };
-    std::priority_queue<ActiveNote, std::vector<ActiveNote>, decltype (quieter)> active (quieter);
-    for (size_t first = 0; first < notes.size();)
+    // Group simultaneous releases, internal changes and attacks. Equal levels
+    // can belong to distinct voices, so remove only one occurrence at a time.
+    std::multiset<double> active;
+    for (size_t i = 0; i < edges.size();)
     {
-        const auto onset = notes[first]->startTime;
-        size_t end = first;
+        const auto beat = edges[i].beat;
         do
         {
-            const auto& event = *notes[end++];
-            active.push ({event.dynamics, event.startTime + event.duration});
-        } while (end < notes.size() && notes[end]->startTime == onset);
-
-        while (! active.empty() && active.top().end <= onset)
-            active.pop();
-        if (! active.empty())
-            monoDynamics.emplace (onset, active.top().dynamics);
-        first = end;
+            const auto& edge = edges[i++];
+            if (edge.entering)
+                active.insert (edge.level);
+            else if (const auto it = active.find (edge.level); it != active.end())
+                active.erase (it);
+        } while (i < edges.size() && edges[i].beat == beat);
+        const auto peak = active.empty() ? 0.0 : *active.rbegin();
+        if (monoDynamics.empty() || monoDynamics.rbegin()->second != peak)
+            monoDynamics.emplace_hint (monoDynamics.end(), beat, peak);
     }
 }
 
@@ -1475,7 +1494,7 @@ std::map<guerrero::VoiceId, ScoreView::StaffNoteColours> ScoreView::verticalStaf
             if (! active)
                 continue;
             const auto spelling = event.prefersFlats();
-            const auto colour = eventColour (event, juce::Colour (0xffd0d4de), secondLayer);
+            const auto colour = eventColour (event, juce::Colour (0xffd0d4de), secondLayer, beat);
             const auto add = [&] (guerrero::QuarterTonePitch pitch)
             {
                 // Natural notes have identical spelling under either preference.
@@ -2213,6 +2232,48 @@ void ScoreView::drawDurationLine (juce::Graphics& g, const guerrero::MusicalEven
     drawDurationStroke (g, area, start, end, y, radius, overlay);
 }
 
+// Clip the original geometry so a change of colour never adds an onset,
+// a release tick or an extra chord outline.
+template <typename Draw>
+void ScoreView::drawLevelSpans (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                juce::Colour attack, bool secondLayer, bool owned, Draw draw) const
+{
+    const auto changes = event.sustain.changes();
+    if (! changes || ! compositionlab::usesDynamicsColour (colourMode) || owned)
+    {
+        g.setColour (attack);
+        draw (attack);
+        return;
+    }
+    const auto clip = g.getClipBounds();
+    int left = clip.getX();
+    auto ink = attack;
+    const auto span = [&] (int right)
+    {
+        if (right <= left)
+            return;
+        juce::Graphics::ScopedSaveState save (g);
+        if (g.reduceClipRegion (left, clip.getY(), right - left, clip.getHeight()))
+        {
+            g.setColour (ink);
+            draw (ink);
+        }
+        left = right;
+    };
+    for (size_t i = 0; i < changes; ++i)
+    {
+        const auto beat = levelBoundary (event, i);
+        if (! beat.isValid())
+            continue;
+        const auto x = (int) std::floor (xForTime (beat.toDouble()));
+        if (x >= clip.getRight())
+            break;
+        span (x);
+        ink = eventColour (event, attack, secondLayer, beat);
+    }
+    span (clip.getRight());
+}
+
 void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> area) const
 {
     juce::Graphics::ScopedSaveState clip (g);
@@ -2238,15 +2299,17 @@ void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> 
             const auto bounds = durationLaneBounds (event, area, true);
             if (! area.intersects (bounds))
                 continue;
-            g.setColour (eventColour (event, juce::Colour (0xffd0d4de), secondLayer));
-            if (event.isGraceNote() && ! durationGraceRing (event, area).isEmpty())
-                drawGraceRing (g, bounds);
-            else if (durationLines && event.pitch && ! event.isGraceNote())
-                drawDurationLine (g, event, bounds, area, secondLayer);
-            else if (secondLayer && bounds.getHeight() > 2.0f)
-                g.drawRect (bounds, 1.0f);
-            else
-                g.fillRect (bounds);
+            drawLevelSpans (g, event, eventColour (event, juce::Colour (0xffd0d4de), secondLayer), secondLayer, false, [&] (juce::Colour)
+            {
+                if (event.isGraceNote() && ! durationGraceRing (event, area).isEmpty())
+                    drawGraceRing (g, bounds);
+                else if (durationLines && event.pitch && ! event.isGraceNote())
+                    drawDurationLine (g, event, bounds, area, secondLayer);
+                else if (secondLayer && bounds.getHeight() > 2.0f)
+                    g.drawRect (bounds, 1.0f);
+                else
+                    g.fillRect (bounds);
+            });
             if (isSelected (secondLayer, event.id))
             {
                 g.setColour (juce::Colour (0xffffd060));
@@ -2440,17 +2503,30 @@ void ScoreView::drawStaffOverlayEvent (juce::Graphics& g, const guerrero::Musica
 }
 
 juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
-                                     juce::Colour fallback, bool secondLayer) const
+                                     juce::Colour fallback, bool secondLayer,
+                                     std::optional<guerrero::RationalBeatTime> at) const
 {
     if (showSealed && event.isSealed())
         return juce::Colours::white;
     if (! secondLayer && std::binary_search (modulationTint.begin(), modulationTint.end(), event.id))
         return juce::Colour (0xff44ebdf);
     double dynamics = event.dynamics;
-    if (colourMode == compositionlab::ScoreColourMode::DynamicsMono
-        && event.pitch && ! event.isGraceNote() && guerrero::RationalBeatTime (0, 1) < event.duration)
-        if (const auto level = monoDynamics.find (event.startTime); level != monoDynamics.end())
-            dynamics = level->second;
+    if (compositionlab::usesDynamicsColour (colourMode) && event.pitch && ! event.isGraceNote())
+    {
+        if (colourMode == compositionlab::ScoreColourMode::DynamicsMono)
+        {
+            const auto next = monoDynamics.upper_bound (at.value_or (event.startTime));
+            if (next != monoDynamics.begin())
+                dynamics = std::prev (next)->second;
+        }
+        else if (at)
+            for (size_t i = 0; i < event.sustain.changes(); ++i)
+            {
+                const auto beat = levelBoundary (event, i);
+                if (beat.isValid() && beat <= *at)
+                    dynamics = event.sustain.levels[i] / 127.0;
+            }
+    }
     const auto instrument = colourMode == compositionlab::ScoreColourMode::Instrument
         ? instrumentForVoice (event.voiceId) : 0;
     if (instrument != 0 && composition != nullptr)
@@ -2487,6 +2563,12 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
       << "  dyn " << juce::String (event.dynamics, 2);
     if (event.pitch && ! event.isGraceNote())
         s << " [" << (event.dynamics > 0 ? std::max (1, (int) std::lround (127.0 * event.dynamics)) : 0) << "/127]";
+    if (event.sustain.changes())
+    {
+        s << (event.sustain.retrograde ? " retrograde" : " forward");
+        for (size_t i = 0; i < event.sustain.changes(); ++i)
+            s << " > " << (int) event.sustain.levels[i];
+    }
     if (! event.hasDynamicMark())
         s << " (unmarked)";
     else if (event.pitch)
@@ -2706,8 +2788,10 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
                 const auto end = xForTime (start + event.duration.toDouble());
                 if (end >= area.getX() && x < area.getRight())
                 {
-                    g.setColour (eventColour (event, juce::Colour (0xffd0d4de), secondLayer));
-                    drawDurationStroke (g, area, x, end, clip.getY() + 2, 2, secondLayer);
+                    drawLevelSpans (g, event, eventColour (event, juce::Colour (0xffd0d4de), secondLayer), secondLayer, false, [&] (juce::Colour)
+                    {
+                        drawDurationStroke (g, area, x, end, clip.getY() + 2, 2, secondLayer);
+                    });
                 }
             }
             if (! event.hasDynamicMark() || (x < area.getX() && ! event.sustain.changes()) || x >= area.getRight())
@@ -3089,33 +3173,35 @@ void ScoreView::paint (juce::Graphics& g)
 
             const auto colour = primaryNoteColour (event);
 
-            g.setColour (colour);
-            if (pitchLines && showPitch && event.pitch)
-                drawPitchLines (g, event);
-            else if (durationLines && ! showPitch && event.pitch)
-                drawDurationLine (g, event, r, plot, false);
-            else
+            drawLevelSpans (g, event, colour, false, false, [&] (juce::Colour spanColour)
             {
-                g.fillRect (r);
-                if (event.pitch.has_value())
+                if (pitchLines && showPitch && event.pitch)
+                    drawPitchLines (g, event);
+                else if (durationLines && ! showPitch && event.pitch)
+                    drawDurationLine (g, event, r, plot, false);
+                else
                 {
-                    g.setColour (colour.darker (0.6f));
-                    g.drawRect (r, 0.5f);
+                    g.fillRect (r);
+                    if (event.pitch.has_value())
+                    {
+                        g.setColour (spanColour.darker (0.6f));
+                        g.drawRect (r, 0.5f);
+                    }
                 }
-            }
-            if (showPitch && ! pitchLines)
-            {
-                for (const auto& chordPitch : displayedChordTones (event))
+                if (showPitch && ! pitchLines)
                 {
-                    const juce::Rectangle<float> chordRect (
-                        r.getX(), yForPitch (chordPitch.value) - 3.0f,
-                        r.getWidth(), 6.0f);
-                    g.setColour (colour);
-                    g.fillRect (chordRect);
-                    g.setColour (colour.darker (0.6f));
-                    g.drawRect (chordRect, 0.5f);
+                    for (const auto& chordPitch : displayedChordTones (event))
+                    {
+                        const juce::Rectangle<float> chordRect (
+                            r.getX(), yForPitch (chordPitch.value) - 3.0f,
+                            r.getWidth(), 6.0f);
+                        g.setColour (spanColour);
+                        g.fillRect (chordRect);
+                        g.setColour (spanColour.darker (0.6f));
+                        g.drawRect (chordRect, 0.5f);
+                    }
                 }
-            }
+            });
             drawEventMarks (g, event, r);
             drawPitchLabels (g, event, r, juce::Colour (0xffd0d4de));
             if (! hoveredSecondLayer && (int) i == hoveredEvent)
@@ -3185,19 +3271,21 @@ void ScoreView::paint (juce::Graphics& g)
             const auto r = eventRect (event);
             if (r.isEmpty())
                 continue;
-            g.setColour (ink);
-            if (pitchLines && showPitch && event.pitch)
-                drawPitchLines (g, event);
-            else if (durationLines && ! showPitch && event.pitch)
-                drawDurationLine (g, event, r, plot, true);
-            else
-                g.drawRect (r, owned ? 2.5f : 1.5f);
-            if (showPitch && ! pitchLines)
-                for (const auto& chordPitch : displayedChordTones (event))
-                    g.drawRect (juce::Rectangle<float> (
-                                    r.getX(), yForPitch (chordPitch.value) - 3.0f,
-                                    r.getWidth(), 6.0f),
-                                1.0f);
+            drawLevelSpans (g, event, ink, true, owned, [&] (juce::Colour)
+            {
+                if (pitchLines && showPitch && event.pitch)
+                    drawPitchLines (g, event);
+                else if (durationLines && ! showPitch && event.pitch)
+                    drawDurationLine (g, event, r, plot, true);
+                else
+                    g.drawRect (r, owned ? 2.5f : 1.5f);
+                if (showPitch && ! pitchLines)
+                    for (const auto& chordPitch : displayedChordTones (event))
+                        g.drawRect (juce::Rectangle<float> (
+                                        r.getX(), yForPitch (chordPitch.value) - 3.0f,
+                                        r.getWidth(), 6.0f),
+                                    1.0f);
+            });
             if (isSelected (true, event.id))
             {
                 g.setColour (juce::Colour (0xffffd060));

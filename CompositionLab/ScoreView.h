@@ -297,9 +297,13 @@ private:
     void drawEventMarks (juce::Graphics& g, const guerrero::MusicalEvent& event,
                          juce::Rectangle<float> bounds) const;
     juce::Colour eventColour (const guerrero::MusicalEvent& event,
-                             juce::Colour fallback, bool secondLayer = false) const;
+                             juce::Colour fallback, bool secondLayer = false,
+                             std::optional<guerrero::RationalBeatTime> at = std::nullopt) const;
     juce::Colour primaryNoteColour (const guerrero::MusicalEvent& event) const;
     void cacheMonoDynamics();
+    template <typename Draw>
+    void drawLevelSpans (juce::Graphics&, const guerrero::MusicalEvent&, juce::Colour attack,
+                         bool secondLayer, bool owned, Draw draw) const;
     juce::String eventText (const guerrero::MusicalEvent& event) const;
     const std::vector<guerrero::QuarterTonePitch>& displayedChordTones (const guerrero::MusicalEvent& event) const;
     juce::String eventSummary (const guerrero::MusicalEvent& event, bool secondLayer) const;

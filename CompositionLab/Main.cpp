@@ -10652,6 +10652,60 @@ public:
                 }
             }
 
+            {
+                guerrero::Composition held;
+                held.events = {note (1, 1, 0, 23, 0.1)};
+                held.events.front().sustain = {{127, 32, 0}, false};
+                held.events.front().chord = {{72}};
+                held.events.front().notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
+                ScoreView levels;
+                levels.setSize (920, 300);
+                levels.setShowPitch (true);
+                levels.setShowDynamics (false);
+                levels.setComposition (&held);
+                levels.setColourMode (ScoreColourMode::Dynamics);
+                const auto bounds = levels.eventBounds (0);
+                const auto image = levels.createComponentSnapshot (levels.getLocalBounds());
+                const auto at = [&] (int beat)
+                {
+                    return image.getPixelAt ((int) (bounds.getX() + bounds.getWidth() * beat / 23.0f),
+                                             (int) bounds.getCentreY());
+                };
+                const auto peak = dynamicsColour (1.0);
+                const auto tail = dynamicsColour (32.0 / 127);
+                bool spans = at (3) == quiet && at (9) == peak && at (19) == tail;
+                const auto staff = [&] (int beat, int pitch)
+                {
+                    const auto voices = levels.verticalStaffVoicesAt ({beat, 1});
+                    return voices.count (1) && voices.at (1).count ({pitch, false})
+                        ? voices.at (1).at ({pitch, false}) : juce::Colours::transparentBlack;
+                };
+                spans = spans && staff (4, 60) == quiet && staff (5, 72) == peak && staff (15, 60) == tail;
+                held.secondLayer = {note (2, 2, 5, 1, 0.1), note (3, 2, 15, 1, 0.1),
+                                    note (4, 2, 23, 1, 0.1), note (5, 2, 16, 2, 0.9)};
+                levels.setComposition (&held);
+                levels.setShowSecondLayer (true);
+                levels.setColourMode (ScoreColourMode::DynamicsMono);
+                const bool mono = levels.eventColourForTest (held.secondLayer[0]) == peak
+                    && levels.eventColourForTest (held.secondLayer[1]) == tail
+                    && levels.eventColourForTest (held.secondLayer[2]) == quiet
+                    && staff (17, 72) == loud && staff (18, 60) == tail;
+                levels.setShowSecondLayer (false);
+                const bool filtered = staff (17, 72) == tail;
+                held.events.front().sustain = {{127, 32, 0}, true};
+                held.events.front().duration = {21, 2};
+                levels.setComposition (&held);
+                const auto fractional = levels.verticalStaffVoicesAt ({3, 2});
+                const bool reverse = fractional.count (1) && fractional.at (1).count ({60, false})
+                    && fractional.at (1).at ({60, false}) == peak && staff (6, 60) == tail;
+                if (! spans || ! mono || ! filtered || ! reverse)
+                {
+                    std::cout << "FAIL sustained colour spans=" << spans << " mono=" << mono
+                              << " filtered=" << filtered << " retrograde=" << reverse << '\n';
+                    ok = false;
+                }
+            }
+
             score.events = {note (1, 1, 1, 1, 0.1), note (2, 2, 0, 2, 0.9),
                             note (3, 1, 2, 1, 0.1), note (4, 1, 1, 1, 0.1),
                             note (5, 2, 1, 0, 1.0), note (6, 2, 1, 1, 1.0)};
