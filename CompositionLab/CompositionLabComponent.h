@@ -437,7 +437,11 @@ private:
     bool shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
                         std::optional<guerrero::MaterialId> material, bool smooth);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt, bool byMouse = false);
-    void chooseExpressionMark (int item, std::optional<guerrero::MaterialId> material, bool byMouse);
+    void chooseExpressionMark (int item, std::optional<guerrero::MaterialId> material, bool byMouse,
+                               const std::array<juce::String, 3>& limits = {});
+    using MarkTargets = std::vector<guerrero::MusicalEvent*>;
+    bool setTechniqueOn (const MarkTargets&, std::uint8_t);
+    bool toggleArticulationOn (const MarkTargets&, guerrero::WrittenArticulation);
     void showExpressionPalette();
     void fitExpressionPalette();
     bool stopMouseExpression();

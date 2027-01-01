@@ -12433,6 +12433,7 @@ private:
         {
             auto mouseScore = score;
             mouseScore.events[0].materialId = 12;
+            mouseScore.events[5].duration = {1, 4};
             mouseScore.secondLayer[0].materialId = 12;
             upic::GuerreroDocument mouseDoc;
             mouseDoc.setComposition (mouseScore);
@@ -12514,7 +12515,48 @@ private:
                 click (1, false);
                 paletteOk = paletteOk && press ("Pedal down") && mouseDoc.composition().events[1].writtenTechnique == 31
                     && press ("Trill") && mouseDoc.composition().events[1].hasWrittenArticulation (guerrero::WrittenArticulation::Trill);
+                const auto field = [viewport] (const juce::String& name) -> juce::TextEditor*
+                {
+                    for (auto* child : viewport->getViewedComponent()->getChildren())
+                        if (child->getTitle() == name)
+                            return dynamic_cast<juce::TextEditor*> (child);
+                    return nullptr;
+                };
+                auto* shortest = field ("Min beats");
+                auto* longest = field ("Max beats");
+                auto* every = field ("Every N");
+                paletteOk = paletteOk && shortest && longest && every;
+                if (paletteOk)
+                {
+                    for (int i = 0; i < 6; ++i)
+                        paletteOk = editor->selectEventInScoreForTest (false, i, i != 0) && paletteOk;
+                    paletteOk = editor->selectEventInScoreForTest (true, 0, true) && paletteOk;
+                    const auto original = mouseDoc.identity();
+                    const auto history = mouseDoc.undoCount();
+                    shortest->setText ("1/2", false);
+                    longest->setText ("1/4", false);
+                    every->setText ("2", false);
+                    paletteOk = paletteOk && press ("f") && mouseDoc.identity() == original;
+                    longest->setText ("1/2", false);
+                    every->setText ("2x", false);
+                    paletteOk = paletteOk && press ("Pizz.") && mouseDoc.identity() == original;
+                    every->setText ("2", false);
+                    paletteOk = paletteOk && press ("f") && press ("Pizz.") && press ("Tenuto")
+                        && mouseDoc.undoCount() == history + 3;
+                    const auto targeted = [] (const auto& event)
+                    {
+                        return event.dynamics == 0.77 && event.writtenTechnique == 6
+                            && event.hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto);
+                    };
+                    const auto& changed = mouseDoc.composition();
+                    paletteOk = paletteOk && targeted (changed.events[0]) && targeted (changed.events[2])
+                        && targeted (changed.events[3]) && targeted (changed.secondLayer[0])
+                        && changed.events[1].writtenTechnique == 31 && changed.events[4].dynamics == 0.36
+                        && changed.events[5].dynamics == 0.38 && changed.secondLayer[1].writtenTechnique == 0
+                        && mouseDoc.undo() && mouseDoc.undo() && mouseDoc.undo() && mouseDoc.identity() == original;
+                }
                 mouse->setToggleState (true, juce::sendNotificationSync);
+                paletteOk = paletteOk && ! every->isEnabled();
                 materials->setSelectedItemIndex (2, juce::sendNotificationSync);
                 paletteOk = paletteOk && press ("pp");
                 click (1, false);

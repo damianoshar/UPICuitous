@@ -6096,6 +6096,34 @@ bool CompositionLabComponent::buildDynamicsPattern (std::optional<guerrero::Mate
     return true;
 }
 
+namespace
+{
+struct AttackLimits
+{
+    guerrero::RationalBeatTime minimum, maximum;
+    size_t stride = 1;
+
+    juce::String parse (const juce::String& shortest, const juce::String& longest, const juce::String& every)
+    {
+        const auto durationLimit = [] (const juce::String& input)
+        {
+            const auto value = input.trim();
+            return value.isEmpty() ? guerrero::RationalBeatTime {} : guerrero::rational::parse (value.toStdString());
+        };
+        minimum = durationLimit (shortest);
+        maximum = durationLimit (longest);
+        if (! minimum.isValid() || ! maximum.isValid() || minimum.numerator < 0 || maximum.numerator < 0
+            || (maximum.numerator != 0 && maximum < minimum))
+            return "Use nonnegative beat limits in ascending order, such as 1/4 and 1.";
+        std::uint32_t interval = 0;
+        if (every.trim().isNotEmpty() && ! readUnsignedNumber (every, interval))
+            return "Enter a whole number of attacks or zero for all attacks.";
+        stride = std::max (std::uint32_t {1}, interval);
+        return {};
+    }
+};
+}
+
 bool CompositionLabComponent::applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material,
                                                    const juce::String& shortest, const juce::String& longest,
                                                    const juce::String& every)
@@ -6113,21 +6141,11 @@ bool CompositionLabComponent::applyDynamicsPattern (const juce::String& text, st
         if (! steps.emplace_back().parse (token.trim()))
             return fail ("Invalid pattern step " + juce::String ((int) steps.size()) + ". Use one dynamic, articulations or .");
 
-    const auto durationLimit = [] (const juce::String& input)
-    {
-        const auto value = input.trim();
-        return value.isEmpty() ? guerrero::RationalBeatTime {} : guerrero::rational::parse (value.toStdString());
-    };
-    const auto minimum = durationLimit (shortest);
-    const auto maximum = durationLimit (longest);
-    if (! minimum.isValid() || ! maximum.isValid() || minimum.numerator < 0 || maximum.numerator < 0
-        || (maximum.numerator != 0 && maximum < minimum))
-        return fail ("Use nonnegative beat limits in ascending order, such as 1/4 and 1.");
-    std::uint32_t interval = 0;
-    if (every.trim().isNotEmpty() && ! readUnsignedNumber (every, interval))
-        return fail ("Enter a whole number of attacks or zero for all attacks.");
-    const size_t stride = std::max (std::uint32_t {1}, interval);
-    const auto lines = selectedPatternLines (material, minimum, maximum);
+    AttackLimits limits;
+    if (const auto error = limits.parse (shortest, longest, every); error.isNotEmpty())
+        return fail (error);
+    const auto stride = limits.stride;
+    const auto lines = selectedPatternLines (material, limits.minimum, limits.maximum);
     if (lines.empty())
         return false;
     int changed = 0;
@@ -6180,21 +6198,42 @@ class ExpressionPalette final : public juce::DocumentWindow
 public:
     using Material = std::optional<guerrero::MaterialId>;
     ExpressionPalette (const guerrero::Composition& score, std::function<void()> stop,
-                       std::function<void (int, Material, bool)> choose)
+                       std::function<void (int, Material, bool, const std::array<juce::String, 3>&)> choose)
         : DocumentWindow ("Dynamics & Articulations", juce::Colour (0xff20232d), closeButton, false),
           stopEditing (std::move (stop))
     {
         using namespace expressionMenu;
         setAlwaysOnTop (true);
         setResizable (false, false);
-        setResizeLimits (1, 1, 592, 434);
+        setResizeLimits (1, 1, 592, 476);
         getConstrainer()->setMinimumOnscreenAmounts (0x10000, 90, 28, 90);
         setContentNonOwned (&viewport, false);
         viewport.setViewedComponent (&panel, false);
-        panel.setSize (576, 390);
+        panel.setSize (576, 432);
         panel.addAndMakeVisible (mouse);
         mouse.setBounds (10, 6, 112, 28);
-        mouse.onClick = [this] { stopEditing(); };
+        mouse.onClick = [this]
+        {
+            stopEditing();
+            for (auto& field : limits)
+                field.setEnabled (! mouse.getToggleState());
+        };
+        constexpr std::array names {"Min beats", "Max beats", "Every N"};
+        for (size_t i = 0; i < limits.size(); ++i)
+        {
+            auto& field = limits[i];
+            auto& caption = captions[i];
+            panel.addAndMakeVisible (caption);
+            panel.addAndMakeVisible (field);
+            caption.setText (names[i], juce::dontSendNotification);
+            caption.setBounds (8 + 188 * (int) i, 396, 82, 28);
+            field.setBounds (90 + 188 * (int) i, 396, 98, 28);
+            field.setTitle (names[i]);
+            field.setText ("0", false);
+            field.setSelectAllWhenFocused (true);
+            field.setTooltip (i == 2 ? "Count eligible attacks per voice and layer. 2 selects the first, third and fifth."
+                                      : "Inclusive duration in beats, such as 1/4. Zero removes the limit.");
+        }
         panel.addAndMakeVisible (materials);
         materials.setBounds (128, 6, 160, 28);
         materials.setTitle ("Palette material");
@@ -6227,7 +6266,8 @@ public:
                 const auto material = choice < 0 ? Material {} : Material {materialIds[(size_t) choice]};
                 if (mouse.getToggleState())
                     hint.setText ("Click notes for " + name, juce::dontSendNotification);
-                choose (item, material, mouse.getToggleState());
+                choose (item, material, mouse.getToggleState(),
+                        {limits[0].getText(), limits[1].getText(), limits[2].getText()});
             };
         };
         for (int i = 0; i < writtenOffset; ++i)
@@ -6259,6 +6299,8 @@ private:
     std::function<void()> stopEditing;
     juce::Component panel;
     juce::Viewport viewport;
+    std::array<juce::Label, 3> captions;
+    std::array<juce::TextEditor, 3> limits;
     juce::ToggleButton mouse {"By mouse"};
     juce::ComboBox materials;
     juce::Label hint;
@@ -6276,7 +6318,7 @@ void CompositionLabComponent::showExpressionPalette()
         stopMouseExpression();
         expressionPalette = std::make_unique<ExpressionPalette> (document->composition(),
             [this] { stopMouseExpression(); },
-            [this] (int item, auto material, bool byMouse)
+            [this] (int item, auto material, bool byMouse, const auto& fields)
             {
                 if (! hasComposition())
                     return;
@@ -6285,10 +6327,10 @@ void CompositionLabComponent::showExpressionPalette()
                     status.setText ("Select notes or turn on By mouse.", juce::dontSendNotification);
                     return;
                 }
-                chooseExpressionMark (item, material, byMouse);
+                chooseExpressionMark (item, material, byMouse, fields);
             });
         addAndMakeVisible (*expressionPalette);
-        expressionPalette->setTopLeftPosition (std::max (0, getWidth() - 606), std::max (0, getHeight() - 450));
+        expressionPalette->setTopLeftPosition (std::max (0, getWidth() - 606), std::max (0, getHeight() - 492));
         fitExpressionPalette();
     }
     expressionPalette->toFront (true);
@@ -6298,7 +6340,7 @@ void CompositionLabComponent::fitExpressionPalette()
 {
     if (expressionPalette)
     {
-        const auto bounds = expressionPalette->getBounds().withSize (std::min (592, getWidth()), std::min (434, getHeight()));
+        const auto bounds = expressionPalette->getBounds().withSize (std::min (592, getWidth()), std::min (476, getHeight()));
         expressionPalette->setBounds (bounds.constrainedWithin (getLocalBounds()));
     }
 }
@@ -6334,20 +6376,51 @@ bool CompositionLabComponent::stopMouseExpression()
     return true;
 }
 
-void CompositionLabComponent::chooseExpressionMark (int item, std::optional<guerrero::MaterialId> material, bool byMouse)
+void CompositionLabComponent::chooseExpressionMark (int item, std::optional<guerrero::MaterialId> material,
+                                                     bool byMouse, const std::array<juce::String, 3>& fields)
 {
     using namespace expressionMenu;
+    MarkTargets filtered;
+    if (! byMouse)
+    {
+        AttackLimits limits;
+        if (const auto error = limits.parse (fields[0], fields[1], fields[2]); error.isNotEmpty())
+        {
+            status.setText (error, juce::dontSendNotification);
+            return;
+        }
+        if (limits.minimum.numerator || limits.maximum.numerator || limits.stride > 1)
+        {
+            const auto lines = selectedPatternLines (material, limits.minimum, limits.maximum);
+            for (const auto& line : lines)
+                for (size_t i = 0; i < line.size(); ++i)
+                    if (i % limits.stride == 0)
+                        filtered.insert (filtered.end(), line[i].begin(), line[i].end());
+            if (filtered.empty())
+                return;
+        }
+    }
     juce::String label;
     std::function<void()> apply;
     if (item >= firstTechnique && item < firstMaterial)
     {
         const auto technique = static_cast<std::uint8_t> (item - firstTechnique);
+        if (! filtered.empty())
+        {
+            setTechniqueOn (filtered, technique);
+            return;
+        }
         label = technique == 0 ? "Clear technique" : guerrero::kWrittenTechniques[technique];
         apply = [this, technique, material] { setSelectedTechnique (technique, material); };
     }
     else if (item >= firstArticulation && item < firstTechnique)
     {
         const auto option = guerrero::kWrittenArticulations[item - firstArticulation];
+        if (! filtered.empty())
+        {
+            toggleArticulationOn (filtered, option.mark);
+            return;
+        }
         label = option.label;
         apply = [this, option, material] { toggleSelectedArticulation (option.mark, material); };
     }
@@ -6360,6 +6433,21 @@ void CompositionLabComponent::chooseExpressionMark (int item, std::optional<guer
             level = levels[(size_t) item - 1];
         else if (mark == guerrero::WrittenDynamic::Ffff)
             level = 1.0;
+        if (! filtered.empty())
+        {
+            int changed = 0;
+            for (auto* note : filtered)
+                if (assignDynamic (*note, level, mark))
+                    ++changed;
+            if (changed)
+            {
+                if (! recordDocumentChange ("Set filtered dynamics"))
+                    return;
+                refreshAfterEdit();
+            }
+            status.setText ("Set dynamics on " + juce::String (changed) + " events.", juce::dontSendNotification);
+            return;
+        }
         label = guerrero::dynamicMarkName (level.value_or (0.0), mark);
         apply = [this, level, mark, material] { editSelectedDynamics (level, mark, material); };
     }
@@ -6829,9 +6917,13 @@ std::vector<guerrero::MusicalEvent*> CompositionLabComponent::selectedPitchedEve
 bool CompositionLabComponent::setSelectedTechnique (std::uint8_t technique,
                                                    std::optional<guerrero::MaterialId> material)
 {
+    return setTechniqueOn (selectedPitchedEvents (material), technique);
+}
+
+bool CompositionLabComponent::setTechniqueOn (const MarkTargets& selected, std::uint8_t technique)
+{
     if (technique >= std::size (guerrero::kWrittenTechniques))
         return false;
-    const auto selected = selectedPitchedEvents (material);
     if (std::all_of (selected.begin(), selected.end(),
                      [technique] (const auto* event) { return event->writtenTechnique == technique; }))
         return false;
@@ -6849,7 +6941,11 @@ bool CompositionLabComponent::setSelectedTechnique (std::uint8_t technique,
 bool CompositionLabComponent::toggleSelectedArticulation (guerrero::WrittenArticulation mark,
                                                          std::optional<guerrero::MaterialId> material)
 {
-    const auto selected = selectedPitchedEvents (material);
+    return toggleArticulationOn (selectedPitchedEvents (material), mark);
+}
+
+bool CompositionLabComponent::toggleArticulationOn (const MarkTargets& selected, guerrero::WrittenArticulation mark)
+{
     if (selected.empty())
         return false;
     const bool clear = std::all_of (selected.begin(), selected.end(),
