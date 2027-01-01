@@ -5731,7 +5731,19 @@ public:
                                 && label->getText().contains ("Iteration 2")
                                 && label->getText().contains ("(0.40518, 0.25259, 0.45877)");
                 }
-                if (! matched || initial != cursorPanel.previewHashForTest())
+                bool background = false;
+                if (matched)
+                {
+                    const juce::Point<float> centre {262, 294};
+                    const auto now = juce::Time::getCurrentTime();
+                    work->mouseMove ({juce::Desktop::getInstance().getMainMouseSource(), centre, {},
+                        0, 0, 0, 0, 0, work.get(), work.get(), now, centre, now, 0, false});
+                    for (auto* child : work->getChildren())
+                        if (auto* label = dynamic_cast<juce::Label*> (child); label && label->isVisible())
+                            background |= label->getText().contains ("Iteration 10   Background")
+                                && label->getText().contains ("Source RGB #001574");
+                }
+                if (! matched || ! background || initial != cursorPanel.previewHashForTest())
                 {
                     std::cout << "FAIL Fractal Scape live cursor RGB or preview stability\n";
                     ok = false;

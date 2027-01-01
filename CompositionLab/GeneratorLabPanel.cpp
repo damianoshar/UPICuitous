@@ -1472,7 +1472,7 @@ public:
     {
         juce::String message;
         const juce::Colour rgb (sample.sourceRgb);
-        const auto channels = data.modeOneRgb.empty()
+        const auto channels = sample.sourceClass < 0 || data.modeOneRgb.empty()
             ? std::array<double, 3> {rgb.getRed() / 255.0, rgb.getGreen() / 255.0, rgb.getBlue() / 255.0}
             : data.modeOneRgb[(size_t) sample.sourceClass];
         message << "Source RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
@@ -1511,12 +1511,10 @@ public:
         text << "\nIteration " << sample.escapeCount;
         if (sample.sourceClass < 0)
             text << "   Background";
-        else
-        {
-            if (sample.sourceClass != sample.escapeCount)
-                text << "   Class " << sample.sourceClass;
+        else if (sample.sourceClass != sample.escapeCount)
+            text << "   Class " << sample.sourceClass;
+        if (sample.sourceRgb != 0)
             text << "   " << sourceDescription (data, sample);
-        }
         cursorReadout.setText (text, juce::dontSendNotification);
         details.setVisible (false);
         cursorReadout.setVisible (true);
@@ -2044,7 +2042,7 @@ private:
                 message << separator << "Edge material " << sample.edgeMaterial;
             if (sample.originMaterial >= 0)
                 message << separator << "Source material " << sample.originMaterial;
-            if (sample.sourceClass >= 0)
+            if (sample.sourceRgb != 0)
             {
                 message << "\n" << sourceDescription (matrix, sample);
             }
