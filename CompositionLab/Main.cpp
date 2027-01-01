@@ -5619,7 +5619,7 @@ public:
             if (! matrixImportOk)
                 std::cout << "FAIL score import directly into the Work matrix\n";
             ok = ok && matrixImportOk;
-            const auto updateModel = [&sourceMatrix] (double x, double y, int steps, int breaks, bool origin, int axes)
+            const auto updateModel = [&sourceMatrix] (double x, double y, int steps, int breaks, bool origin, int axes, double factor = 1.0)
             {
                 auto* settings = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "Model settings...") : nullptr;
                 if (settings == nullptr || ! settings->isVisible())
@@ -5638,16 +5638,17 @@ public:
                     if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child))
                     {
                         const auto caption = field->getCaption();
-                        if (caption == "Shift model X" || caption == "Shift model Y")
+                        if (caption == "Shift model X" || caption == "Shift model Y" || caption == "Condensation")
                         {
                             for (auto* control : editor.getChildren())
                                 if (auto* slider = dynamic_cast<juce::Slider*> (control);
                                     slider != nullptr && slider->getTitle() == caption)
                                 {
-                                    field->setValue (-1.0, true);
-                                    if (slider->getValue() != -1.0)
+                                    const auto probe = caption == "Condensation" ? 2.0 : -1.0;
+                                    field->setValue (probe, true);
+                                    if (slider->getValue() != probe)
                                         continue;
-                                    const auto value = caption == "Shift model X" ? x : y;
+                                    const auto value = caption == "Condensation" ? factor : caption == "Shift model X" ? x : y;
                                     slider->setValue (value, juce::sendNotificationSync);
                                     if (std::abs (field->getValue() - value) < 1e-8)
                                         ++shifts;
@@ -5665,7 +5666,7 @@ public:
                             return dynamic_cast<juce::ComboBox*> (child);
                     return nullptr;
                 }();
-                if (apply && colour && fields == 4 && shifts == 2 && axisChoice && axisChoice->getNumItems() == 3)
+                if (apply && colour && fields == 5 && shifts == 3 && axisChoice && axisChoice->getNumItems() == 3)
                 {
                     axisChoice->setSelectedId (axes, juce::sendNotificationSync);
                     colour->setToggleState (origin, juce::dontSendNotification);
@@ -5677,7 +5678,10 @@ public:
                 return false;
             };
             const auto originalModelHash = panel.previewHashForTest();
-            bool modelControlsOk = matrixImportOk && updateModel (0.1, 0.2, 0, 1, false, 2)
+            bool modelControlsOk = matrixImportOk && updateModel (0, 0, 0, 0, true, 1, 5)
+                && panel.getParameterNumberForTest ("fractalModelCondensation") == 5
+                && panel.previewEvents() && panel.previewHashForTest() != originalModelHash
+                && updateModel (0.1, 0.2, 0, 1, false, 2)
                 && panel.getParameterChoiceTextForTest ("fractalModelAxes") == "Take X only";
             const auto* changed = panel.previewEvents();
             modelControlsOk = modelControlsOk && changed != nullptr && changed->size() == 2
@@ -5694,8 +5698,13 @@ public:
             juce::TemporaryFile recipe (".json");
             auto restored = std::make_unique<GeneratorLabPanel>();
             restored->selectGenerator ("fractal-scape");
-            ok = ok && panel.saveGeneratorSettingsForTest (recipe.getFile())
+            ok = ok && panel.setParameterNumber ("fractalModelCondensation", 5)
+                && panel.saveGeneratorSettingsForTest (recipe.getFile())
                 && restored->loadGeneratorSettingsForTest (recipe.getFile())
+                && restored->getParameterNumberForTest ("fractalModelCondensation") == 5
+                && restored->previewHashForTest() == panel.previewHashForTest()
+                && restored->setParameterNumber ("fractalModelCondensation", 1)
+                && panel.setParameterNumber ("fractalModelCondensation", 1)
                 && restored->getParameterChoiceTextForTest ("fractalModelAxes") == "Take X only"
                 && restored->previewHashForTest() == panel.previewHashForTest();
             std::vector<MaterialId> copied;

@@ -577,6 +577,7 @@ struct FractalModelSettings
     int durationBreaks = 0;
     bool colourByOrigin = false;
     int axes = 1;
+    double condensation = 1.0;
     static constexpr std::array<const char*, 3> axisModes {"xy", "x", "y"};
 };
 
@@ -587,13 +588,15 @@ public:
     {
         shiftX.setValue (settings.shiftX);
         shiftY.setValue (settings.shiftY);
-        const auto linkShift = [this] (juce::Slider& slider, compositionlab::ui::LabNumberField& field)
+        condensation.setValue (settings.condensation);
+        const auto linkSlider = [this] (juce::Slider& slider, compositionlab::ui::LabNumberField& field,
+                                        double minimum, double maximum, double reset)
         {
             slider.setTitle (field.getCaption());
             slider.setSliderStyle (juce::Slider::LinearHorizontal);
             slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-            slider.setRange (-6.0, 6.0, 0.1);
-            slider.setDoubleClickReturnValue (true, 0.0);
+            slider.setRange (minimum, maximum, 0.1);
+            slider.setDoubleClickReturnValue (true, reset);
             slider.setValue (field.getValue(), juce::dontSendNotification);
             slider.onValueChange = [&slider, &field] { field.setValue (slider.getValue()); };
             field.onValueChanged = [&slider, &field]
@@ -602,8 +605,11 @@ public:
             };
             addAndMakeVisible (slider);
         };
-        linkShift (shiftXSlider, shiftX);
-        linkShift (shiftYSlider, shiftY);
+        linkSlider (shiftXSlider, shiftX, -6, 6, 0);
+        linkSlider (shiftYSlider, shiftY, -6, 6, 0);
+        linkSlider (condensationSlider, condensation, 1, 100, 1);
+        condensationSlider.setSkewFactorFromMidPoint (5);
+        condensationSlider.setTooltip ("Divide the score width and height by this factor before shifting. Double-click to reset.");
         axes.setTitle ("Interaction axes");
         axes.addItemList ({"Take X and Y", "Take X only", "Take Y only"}, 1);
         axes.setSelectedId (settings.axes, juce::dontSendNotification);
@@ -612,7 +618,7 @@ public:
         steps.setValue (settings.steps);
         durationBreaks.setValue (settings.durationBreaks);
         colourByOrigin.setToggleState (settings.colourByOrigin, juce::dontSendNotification);
-        for (auto* field : {&shiftX, &shiftY, &steps, &durationBreaks})
+        for (auto* field : {&shiftX, &shiftY, &condensation, &steps, &durationBreaks})
         {
             field->setCaptionWidth (134);
             addAndMakeVisible (*field);
@@ -622,11 +628,11 @@ public:
         addAndMakeVisible (applyButton);
         applyButton.onClick = [this, apply = std::move (apply)]
         {
-            if (! shiftX.commit() || ! shiftY.commit() || ! steps.commit() || ! durationBreaks.commit())
+            if (! shiftX.commit() || ! shiftY.commit() || ! condensation.commit() || ! steps.commit() || ! durationBreaks.commit())
                 return;
             const FractalModelSettings next {shiftX.getValue(), shiftY.getValue(), (int) steps.getValue(),
                                              (int) durationBreaks.getValue(), colourByOrigin.getToggleState(),
-                                             axes.getSelectedId()};
+                                             axes.getSelectedId(), condensation.getValue()};
             if (! apply (next))
             {
                 status.setText ("Could not update the score model.", juce::dontSendNotification);
@@ -635,16 +641,16 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (480, 210);
+        setSize (480, 238);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
-        for (auto* field : {&shiftX, &shiftY})
+        for (auto* field : {&condensation, &shiftX, &shiftY})
         {
             auto row = area.removeFromTop (28).reduced (2);
-            auto& slider = field == &shiftX ? shiftXSlider : shiftYSlider;
+            auto& slider = field == &condensation ? condensationSlider : field == &shiftX ? shiftXSlider : shiftYSlider;
             slider.setBounds (row.removeFromRight (row.getWidth() / 3));
             field->setBounds (row);
         }
@@ -660,7 +666,8 @@ public:
 private:
     compositionlab::ui::LabNumberField shiftX {"Shift model X", -6, 6, 0.1, 1};
     compositionlab::ui::LabNumberField shiftY {"Shift model Y", -6, 6, 0.1, 1};
-    juce::Slider shiftXSlider, shiftYSlider;
+    compositionlab::ui::LabNumberField condensation {"Condensation", 1, 100, 0.1, 1};
+    juce::Slider shiftXSlider, shiftYSlider, condensationSlider;
     juce::ComboBox axes;
     compositionlab::ui::LabNumberField steps {"Mandelbrot steps", 0, 32, 1};
     compositionlab::ui::LabNumberField durationBreaks {"Breaks per duration", 0, 31, 1};
@@ -8905,7 +8912,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             {parameters.at ("fractalModelShiftX").number, parameters.at ("fractalModelShiftY").number,
              (int) parameters.at ("fractalModelSteps").integer, (int) parameters.at ("fractalDurationBreaks").integer,
              parameters.at ("fractalModelColourByOrigin").boolean,
-             choiceId ("fractalModelAxes", FractalModelSettings::axisModes)}, (int) parameters.at ("inversePoints").integer,
+             choiceId ("fractalModelAxes", FractalModelSettings::axisModes),
+             parameters.at ("fractalModelCondensation").number}, (int) parameters.at ("inversePoints").integer,
             {parameters.at ("matrixPitchSource").text == "palette", (int) parameters.at ("matrixScanVoices").integer,
              juce::String (parameters.at ("matrixDestinationVoices").text),
              juce::String (parameters.at ("matrixVoicePolyphony").text),
@@ -9022,6 +9030,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->setParameterText ("matrixVoicePolyphony", settings.routing.voicePolyphony, false);
                 if (next.mode == "score-model")
                 {
+                    safe->setParameterNumber ("fractalModelCondensation", settings.model.condensation, false);
                     safe->setParameterNumber ("fractalModelShiftX", settings.model.shiftX, false);
                     safe->setParameterNumber ("fractalModelShiftY", settings.model.shiftY, false);
                     safe->setParameterNumber ("fractalModelSteps", settings.model.steps, false);
