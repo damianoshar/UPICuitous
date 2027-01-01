@@ -243,6 +243,13 @@ Station3DView::ProjectionFrame Station3DView::projectionFrame() const
     }
     if (drawSegments && frame.plot.getWidth() > 0.0f && frame.plot.getHeight() > 0.0f)
     {
+        if (centreSegmentOrigin && axisView != AxisView::Arbitrary)
+        {
+            frame.maxH = std::max (std::abs (frame.minH), std::abs (frame.maxH));
+            frame.maxV = std::max (std::abs (frame.minV), std::abs (frame.maxV));
+            frame.minH = -frame.maxH;
+            frame.minV = -frame.maxV;
+        }
         const auto scale = std::max ({(frame.maxH - frame.minH) / frame.plot.getWidth(),
                                      (frame.maxV - frame.minV) / frame.plot.getHeight(), 1.0e-9});
         const auto middleH = (frame.minH + frame.maxH) * 0.5;
@@ -306,7 +313,7 @@ int Station3DView::tracerPathCountForTest() const
 void Station3DView::paint (juce::Graphics& g)
 {
     auto area = getLocalBounds().toFloat().reduced (6.0f);
-    g.setColour (juce::Colour (0xff0b0d11));
+    g.setColour (drawSegments ? juce::Colours::black : juce::Colour (0xff0b0d11));
     g.fillRoundedRectangle (area, 3.0f);
     g.setColour (juce::Colour (0xff2a2c36));
     g.drawRoundedRectangle (area, 3.0f, 1.0f);
@@ -342,7 +349,18 @@ void Station3DView::paint (juce::Graphics& g)
     if (drawSegments)
     {
         juce::Graphics::ScopedSaveState clip (g);
-        g.reduceClipRegion (area.toNearestInt());
+        g.reduceClipRegion (drawing.toNearestInt());
+        if (showAxes && axisView != AxisView::Arbitrary && perspective == 0.0)
+        {
+            // The work view guides follow world zero through pan and zoom.
+            const auto origin = projectedPoint (frame, {});
+            g.setColour (juce::Colour (0xff456039));
+            if (origin.y >= drawing.getY() && origin.y < drawing.getBottom())
+                g.drawHorizontalLine (juce::roundToInt (origin.y), drawing.getX(), drawing.getRight());
+            g.setColour (juce::Colour (0xff706d46));
+            if (origin.x >= drawing.getX() && origin.x < drawing.getRight())
+                g.drawVerticalLine (juce::roundToInt (origin.x), drawing.getY(), drawing.getBottom());
+        }
         for (size_t i = 1; i < model->points.size(); i += 2)
         {
             if (segmentVisible && ! segmentVisible (i / 2))

@@ -3730,6 +3730,7 @@ private:
         viewChoice.setItemEnabled (5, ! paletteRows.empty());
         lastBranch = stage.drawing.lastBranch;
         objectCount = stage.drawing.objectCount;
+        shape.setCentreSegmentOrigin (objectCount > 1);
         drawingErrorText = stage.error;
         voiceErrorText = juce::String (stage.drawing.voiceError);
         branch.setRange (-1, static_cast<double> (lastBranch));

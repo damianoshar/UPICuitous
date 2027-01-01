@@ -3391,11 +3391,31 @@ public:
                     for (size_t offset = 0; offset < 5120; offset += 1024)
                         radialSummary = radialSummary && radialView->segmentColour (offset + sample[depth])
                             == compositionlab::materialColour (depth + 1);
+                if (radialSummary)
+                {
+                    const auto centre = radialView->getLocalBounds().toFloat().getCentre();
+                    const auto guidesAt = [radialView] (juce::Point<float> expected)
+                    {
+                        const auto origin = radialView->projectPointForTest ({});
+                        const auto image = radialView->createComponentSnapshot (radialView->getLocalBounds());
+                        return origin.getDistanceFrom (expected) < 0.01f
+                            && image.getPixelAt (juce::roundToInt (origin.x), 10) == juce::Colour (0xff706d46)
+                            && image.getPixelAt (10, juce::roundToInt (origin.y)) == juce::Colour (0xff456039);
+                    };
+                    for (auto plane : {Station3DView::AxisView::XZ, Station3DView::AxisView::YZ, Station3DView::AxisView::XY})
+                    {
+                        radialView->setAxisView (plane);
+                        radialSummary = radialSummary && guidesAt (centre);
+                    }
+                    radialView->setZoom (0.75);
+                    radialView->setPan ({7, -5});
+                    radialSummary = radialSummary && guidesAt (centre + juce::Point<float> {7, -5});
+                }
                 radialSummary = radialSummary && panel.previewHashForTest() == radialHash;
                 dialog->exitModalState (0);
             }
             if (! radialSummary)
-                std::cout << "FAIL five-object tree work view count or depth colours\n";
+                std::cout << "FAIL five-object tree work view count, depth colours or origin guides\n";
             const juce::TemporaryFile radialFile (".json");
             bool presetsOk = radial && radialSummary && panel.saveGeneratorSettingsForTest (radialFile.getFile())
                 && panel.loadGrammarPresetForTest (1) && panel.getParameterNumberForTest ("lsystemObjects") == 1

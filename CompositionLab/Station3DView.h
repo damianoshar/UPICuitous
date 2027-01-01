@@ -36,6 +36,7 @@ public:
     std::optional<SegmentHit> segmentAt (juce::Point<float> screen,
                                          std::optional<juce::Point<double>>* planePosition = nullptr) const;
     void inspectPointAt (juce::Point<float> screen);
+    void setCentreSegmentOrigin (bool on) { centreSegmentOrigin = on; repaint(); }
     void setShowAxes (bool on) { showAxes = on; repaint(); }
     void setShowGrid (bool on) { showGrid = on; repaint(); }
     using RotationAxis = std::pair<guerrero::geometry::Point3, guerrero::geometry::Point3>;
@@ -123,6 +124,7 @@ private:
 
     const guerrero::station::StationModel* model = nullptr;
     bool drawSegments = false;
+    bool centreSegmentOrigin = false;
     bool showAxes = true;
     bool showGrid = true;
     std::optional<RotationAxis> rotationGuide;
