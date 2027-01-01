@@ -253,6 +253,75 @@ jobs:
   windows:
     uses: ./.github/workflows/windows.yml
 
+  # The protected environment holds the Windows key. Never run the build,
+  # downloaded programs or repository scripts in this job.
+  sign-windows:
+    needs: windows
+    if: github.ref_type == 'tag' && vars.WINDOWS_SIGNING_ENABLED == 'true'
+    runs-on: windows-latest
+    environment: windows-signing
+    permissions:
+      actions: read
+    steps:
+      - name: Download Windows package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: UPICuitous-Windows
+          path: incoming
+      - name: Sign and verify Windows binaries
+        shell: pwsh
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          EXPECTED_SHA256: ${{ vars.WINDOWS_SIGNING_CERT_SHA256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = $env:EXPECTED_SHA256 -replace '[: ]', ''
+          if ($expected -notmatch '^[A-Fa-f0-9]{64}$' -or !$env:PFX_BASE64 -or !$env:PFX_PASSWORD) {
+            throw 'Windows signing certificate, password and SHA-256 pin are required.'
+          }
+          $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (!$tool) { throw 'Windows SDK signing tool missing.' }
+          Expand-Archive -LiteralPath incoming/UPICuitous-Windows.zip -DestinationPath package
+          $files = @('package/UPICuitous.exe', 'package/UPICuitous.vst3/Contents/x86_64-win/UPICuitous.vst3')
+          foreach ($file in $files) {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString() + '.pfx')
+          $imported = @()
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
+            $password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+            $env:PFX_BASE64 = $env:PFX_PASSWORD = $null
+            $imported = @(Import-PfxCertificate -FilePath $pfx -Password $password -CertStoreLocation Cert:\CurrentUser\My)
+            $certs = @($imported | Where-Object { $_.HasPrivateKey -and $_.GetCertHashString('SHA256') -eq $expected })
+            if ($certs.Count -ne 1) { throw 'Windows signing certificate pin mismatch.' }
+            foreach ($file in $files) {
+              & $tool.FullName sign /sha1 $certs[0].Thumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
+              if ($LASTEXITCODE) { throw "Signing failed for $file" }
+              & $tool.FullName verify /pa /tw $file
+              if ($LASTEXITCODE) { throw "Signature verification failed for $file" }
+              $signature = Get-AuthenticodeSignature -LiteralPath $file
+              if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+                  $signature.SignerCertificate.GetCertHashString('SHA256') -ne $expected) {
+                throw "Unexpected signature for $file"
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+            foreach ($cert in $imported) {
+              if ($cert.HasPrivateKey) { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey }
+            }
+          }
+          Compress-Archive -Path package/UPICuitous.exe, package/UPICuitous.vst3 -DestinationPath UPICuitous-Windows.zip
+      - name: Upload signed Windows package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: UPICuitous-Windows-signed
+          path: UPICuitous-Windows.zip
+          if-no-files-found: error
+
   # ---------------------------------------------------------------------
   # 3. publish
   #    The only job that creates or updates a GitHub release. It never sees
@@ -260,8 +329,12 @@ jobs:
   # other jobs produced.
   # ---------------------------------------------------------------------
   publish:
-    needs: [sign-android, windows]
-    if: github.ref_type == 'tag'
+    needs: [sign-android, windows, sign-windows]
+    if: >-
+      always() && !cancelled() && github.ref_type == 'tag' &&
+      needs.sign-android.result == 'success' && needs.windows.result == 'success' &&
+      (needs.sign-windows.result == 'success' ||
+       (vars.WINDOWS_SIGNING_ENABLED != 'true' && needs.sign-windows.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -276,7 +349,7 @@ jobs:
       - name: Download Windows package
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: UPICuitous-Windows
+          name: ${{ needs.sign-windows.result == 'success' && 'UPICuitous-Windows-signed' || 'UPICuitous-Windows' }}
           path: dist/windows
 
       - name: Generate checksums
