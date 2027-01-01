@@ -569,6 +569,7 @@ static int checkLabWorkspace (const juce::String&)
         // selection. Event IDs are scoped to a layer and may coincide.
         auto& first = marked.events.front();
         first.dynamics = 105.0 / 127;
+        first.sustain = {{32, 96, 0}, false};
         first.setWrittenDynamic (guerrero::WrittenDynamic::Ff);
         first.notationFlags |= guerrero::MusicalEvent::kFlagSealed;
         first.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
@@ -576,6 +577,7 @@ static int checkLabWorkspace (const juce::String&)
         second.voiceId = 9;
         second.startTime = {1, 1};
         second.dynamics = 73.0 / 127;
+        second.sustain = {{127, 48, 12}, true};
         second.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
         second.setWrittenDynamic (guerrero::WrittenDynamic::Mf);
         second.writtenTechnique = 32;
@@ -604,7 +606,8 @@ static int checkLabWorkspace (const juce::String&)
         {
             return a.notationFlags == b.notationFlags && a.dynamics == b.dynamics
                 && a.writtenArticulations == b.writtenArticulations
-                && a.writtenTechnique == b.writtenTechnique && a.flavour == b.flavour;
+                && a.writtenTechnique == b.writtenTechnique && a.flavour == b.flavour
+                && a.sustain.code() == b.sustain.code();
         };
         const bool graft = captured && preview && preview->size() == 2
             && matchesMarks (preview->front(), first) && matchesMarks (preview->back(), second)

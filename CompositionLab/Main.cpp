@@ -5169,7 +5169,9 @@ public:
             event.notationFlags |= guerrero::MusicalEvent::kFlagSealed;
             event.articulation = 0x80000002u;
             event.flags = 0xffffffffu;
+            event.sustain = {{32, 96, 0}, false};
             source.events.push_back (event);
+            event.sustain = {};
             event.id = 2;
             event.notationFlags &= ~guerrero::MusicalEvent::kFlagSealed;
             event.startTime = {3, 2};
@@ -5190,6 +5192,7 @@ public:
             event.flavour = 211;
             event.articulation = 0;
             event.flags = 16;
+            event.sustain = {{127, 48, 12}, true};
             source.secondLayer.push_back (event);
             upic::GuerreroDocument document;
             document.setComposition (source);
@@ -5251,6 +5254,8 @@ public:
                  && (*notes)[0].chord.size() == 1 && (*notes)[0].chord.front() != (*notes)[0].pitch
                  && (*notes)[0].prefersFlats()
                  && (*notes)[0].writtenDynamic() == guerrero::WrittenDynamic::Sfz
+                 && (*notes)[0].sustain.code() == source.events[0].sustain.code()
+                 && (*notes)[1].sustain.code() == source.secondLayer[0].sustain.code()
                  && (*notes)[0].flavour == 23 && (*notes)[0].writtenTechnique == 1 && (*notes)[0].isSealed()
                  && (*notes)[0].articulation == source.events[0].articulation
                  && (*notes)[0].flags == source.events[0].flags
@@ -5285,6 +5290,8 @@ public:
                         && pasted[2].writtenArticulations == source.events[0].writtenArticulations
                         && pasted[2].articulation == source.events[0].articulation
                         && pasted[2].flags == source.events[0].flags
+                        && pasted[2].sustain.code() == source.events[0].sustain.code()
+                        && pasted[3].sustain.code() == source.secondLayer[0].sustain.code()
                         && pasted[2].flavour == source.events[0].flavour && pasted[2].writtenTechnique == 1
                         && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
                         && pasted[3].materialId == 17 && pasted[3].dynamics == 73.0 / 127
@@ -5314,7 +5321,9 @@ public:
             const auto* voiced = recipeReader.previewEvents();
             voicesOk = voicesOk && voiced != nullptr && voiced->size() == 2
                 && voiced->front().voiceId == 127 && voiced->front().chord.size() == 1
-                && voiced->back().voiceId == 128;
+                && voiced->back().voiceId == 128
+                && voiced->front().sustain.code() == source.events[0].sustain.code()
+                && voiced->back().sustain.code() == source.secondLayer[0].sustain.code();
             voicesOk = voicesOk && recipeReader.setParameterChoice ("lsystemOutput", "point-cloud");
             const auto* voicedCloud = recipeReader.preview();
             voicesOk = voicesOk && voicedCloud != nullptr
@@ -5376,6 +5385,11 @@ public:
             // Reject malformed score data even in an unused slot before replacing any settings.
             if (auto* values = invalidRecipe["parameters"].getDynamicObject())
             {
+                values->setProperty ("graftB", "score:0,1,0,1,7,0,0,0,0,0,0,0,0,1,32,0,96");
+                ok = ok && graftRecipe.getFile().replaceWithText (juce::JSON::toString (invalidRecipe))
+                    && ! recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
+                    && recipeReader.getParameterListForTest ("graftB") == captured
+                    && recipeReader.previewHashForTest() == frozen;
                 values->setProperty ("graftB", "F");
                 values->setProperty ("graftC", "score:0,1,0,1,7;bad");
                 ok = ok && graftRecipe.getFile().replaceWithText (juce::JSON::toString (invalidRecipe))
@@ -5493,6 +5507,7 @@ public:
                                  [] (const auto& segment) { return segment.graftSlot == 1; });
 
             auto grace = source.events.front();
+            grace.sustain = {};
             grace.startTime = {3, 2};
             grace.duration = {0};
             grace.notationFlags |= guerrero::MusicalEvent::kFlagGraceNote;
@@ -5683,7 +5698,7 @@ public:
                 && panel.getParameterListForTest ("graftC").isEmpty()
                 && panel.getParameterListForTest ("graftD").isEmpty()
                 && document.identity() == beforeSeeds;
-            std::cout << (ok ? "From Campos: graft and seed capture, isolated previews, graft placement, recipes and replay"
+            std::cout << (ok ? "From Campos: graft and seed capture, sustained dynamics, isolated previews, graft placement, recipes and replay"
                              : "FAIL From Campos score-graft capture or replay") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();
