@@ -1356,7 +1356,7 @@ public:
             int presetCount = 0;
             int measuredCount = 0;
             int expandedCount = 0, expandedLines = 0, wideCount = 0, wideLines = 0;
-            bool catalogOk = checkSpectrumDynamics();
+            bool catalogOk = checkSpectrumDynamics() && checkSpectrumTranspose();
             for (const auto& element : guerrero::generator::elementSpectra)
             {
                 const guerrero::generator::GeneratorParams params {
@@ -15143,6 +15143,81 @@ private:
         if (! ok)
             std::cout << "FAIL IFS drawn map coordinates (" << (replace ? "replace" : "append")
                       << "): " << rows.joinIntoString ("; ") << '\n';
+        return ok;
+    }
+
+    static bool checkSpectrumTranspose()
+    {
+        guerrero::Composition score, audition;
+        auto panel = std::make_unique<GeneratorLabPanel>();
+        panel->setComposition (&score);
+        panel->selectGenerator ("spectra-to-pitch");
+        panel->onAuditionRequested = [&] (const guerrero::Composition& clip, auto, bool)
+        {
+            audition = clip;
+            return juce::String();
+        };
+        auto* open = findLabButton (*panel, "Spectrum...");
+        if (! open || ! panel->setParameterBoolean ("wideSpectrum", true)
+            || ! panel->setParameterBoolean ("eliminateRepeated", false)
+            || ! panel->setParameterBoolean ("spectrumDynamics", true)
+            || ! panel->previewEvents() || panel->previewEvents()->size() != 30)
+            return false;
+        const auto initial = *panel->previewEvents();
+        open->onClick();
+        auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        if (! dialog)
+            return false;
+        auto& chart = *dialog->getContentComponent();
+        auto* apply = findLabButton (chart, "Use interval");
+        auto* listen = findLabButton (chart, "Listen to");
+        auto* send = findLabButton (chart, "Horizontal reading");
+        juce::ComboBox* first = nullptr;
+        juce::ComboBox* second = nullptr;
+        compositionlab::ui::LabNumberField* shift = nullptr;
+        for (auto* child : chart.getChildren())
+        {
+            if (child->getTitle() == "First interval line") first = dynamic_cast<juce::ComboBox*> (child);
+            if (child->getTitle() == "Second interval line") second = dynamic_cast<juce::ComboBox*> (child);
+            if (auto* field = dynamic_cast<compositionlab::ui::LabNumberField*> (child);
+                field && field->getCaption() == "Transpose")
+                shift = field;
+        }
+        bool ok = first && second && apply && ! apply->isEnabled() && listen && send && shift;
+        if (ok)
+        {
+            shift->setValue (44, true);
+            ok = ! send->isEnabled() && ! listen->isEnabled();
+            shift->setValue (0, true);
+            first->setSelectedId (1, juce::sendNotificationSync);
+            second->setSelectedId (30, juce::sendNotificationSync);
+            ok = ok && ! apply->isEnabled();
+            second->setSelectedId (7, juce::sendNotificationSync);
+            ok = ok && apply->isEnabled();
+            apply->onClick();
+            ok = ok && shift->getValue() == -9 && listen->isEnabled() && send->isEnabled();
+            listen->onClick();
+            send->onClick();
+        }
+        dialog->exitModalState (0);
+        const auto matches = [&initial] (const auto& events)
+        {
+            if (events.size() != initial.size())
+                return false;
+            for (size_t i = 0; i < events.size(); ++i)
+                if (! events[i].pitch || events[i].pitch->value != initial[i].pitch->value - 9
+                    || events[i].dynamics != initial[i].dynamics || events[i].startTime != initial[i].startTime)
+                    return false;
+            return true;
+        };
+        const auto saved = guerrero::saveComposition (score);
+        auto loaded = guerrero::loadComposition (saved.text);
+        panel->setComposition (&loaded.composition);
+        ok = ok && matches (audition.events) && matches (score.events) && saved.success && loaded.success
+            && matches (loaded.composition.events) && panel->replayPassageForTest (0)
+            && panel->previewEvents() && matches (*panel->previewEvents());
+        if (! ok)
+            std::cout << "FAIL wide spectral interval transposition, audition, score transfer or replay\n";
         return ok;
     }
 

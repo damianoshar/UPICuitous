@@ -2142,6 +2142,7 @@ guerrero::generator::GeneratorResult generateVisibleSpectrum (
     params["lowPitch"] = GeneratorParam::makeInteger (mapping.low);
     params["highPitch"] = GeneratorParam::makeInteger (mapping.high);
     params["spectrumContractor"] = GeneratorParam::makeNumber (mapping.contractor);
+    params["spectrumTranspose"] = GeneratorParam::makeInteger (mapping.transpose);
     return guerrero::generator::SpectraToPitchGenerator().generate (params, 0);
 }
 
@@ -4658,10 +4659,13 @@ public:
         pitchLow.setValue (mapping.low);
         pitchHigh.setValue (mapping.high);
         pitchContractor.setValue (mapping.contractor);
+        pitchShift.setValue (mapping.transpose);
+        pitchShift.setTooltip ("Shift the folded, contracted spectrum in quarter tones. Keep the shifted range inside 0..127.");
         pitchContractor.setTooltip ("1 keeps the octave-folded pitches. 0 puts every pitch at the range midpoint.");
-        for (auto* field : {&pitchLow, &pitchHigh, &pitchContractor})
+        for (auto* field : {&pitchLow, &pitchHigh, &pitchContractor, &pitchShift})
         {
-            field->setCaptionWidth (field == &pitchContractor ? 86 : 53);
+            field->setCaptionWidth (field == &pitchContractor ? 86 : field == &pitchShift ? 66 : 53);
+            field->setUnitWidth (32);
             field->onValueChanged = [this] { updateLines(); };
             addAndMakeVisible (*field);
         }
@@ -4699,6 +4703,13 @@ public:
         }
         intervalResult.setTitle ("Spectral interval");
         addAndMakeVisible (intervalResult);
+        useInterval.setTooltip ("Set Transpose to the signed frequency interval from the first line to the second, rounded to quarter tones");
+        useInterval.onClick = [this]
+        {
+            if (useInterval.isEnabled())
+                pitchShift.setValue (intervalShift, true);
+        };
+        addAndMakeVisible (useInterval);
         table.setTitle ("Spectral line values");
         table.setMultiLine (true, false);
         table.setReadOnly (true);
@@ -4835,8 +4846,8 @@ public:
     {
         auto area = getLocalBounds().reduced (12);
         auto pitchRow = area.removeFromTop (30);
-        const auto pitchFieldWidth = pitchRow.getWidth() / 3;
-        for (auto* field : {&pitchLow, &pitchHigh, &pitchContractor})
+        const auto pitchFieldWidth = pitchRow.getWidth() / 4;
+        for (auto* field : {&pitchLow, &pitchHigh, &pitchContractor, &pitchShift})
             field->setBounds (pitchRow.removeFromLeft (pitchFieldWidth).reduced (2, 2));
         auto controls = area.removeFromTop (28);
         thresholdLabel.setBounds (controls.removeFromLeft (168));
@@ -4859,6 +4870,7 @@ public:
         const auto lineWidth = juce::jmin (130, interval.getWidth() / 4);
         intervalFirst.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
         intervalSecond.setBounds (interval.removeFromLeft (lineWidth).reduced (2, 0));
+        useInterval.setBounds (interval.removeFromRight (126).reduced (2, 0));
         intervalResult.setBounds (interval.reduced (4, 0));
         sendStatus.setBounds (area.removeFromBottom (24));
         auto audition = area.removeFromBottom (28);
@@ -5045,12 +5057,12 @@ private:
     PitchMapping pitchMapping() const
     {
         return {static_cast<int> (pitchLow.getValue()), static_cast<int> (pitchHigh.getValue()),
-                pitchContractor.getValue()};
+                pitchContractor.getValue(), (int) pitchShift.getValue()};
     }
 
     bool commitPitchMapping()
     {
-        for (auto* field : {&pitchLow, &pitchHigh, &pitchContractor})
+        for (auto* field : {&pitchLow, &pitchHigh, &pitchContractor, &pitchShift})
             if (! field->commit())
             {
                 sendStatus.setText (field->getValidationError(), juce::dontSendNotification);
@@ -5217,15 +5229,25 @@ private:
         const auto first = intervalFirst.getSelectedId();
         const auto second = intervalSecond.getSelectedId();
         juce::String message = "Select two lines to measure an interval.";
-        if (first > 0 && second > 0 && first != second)
+        const bool measured = first > 0 && second > 0 && first != second;
+        useInterval.setEnabled (false);
+        if (measured)
         {
             const auto a = lines[(size_t) first - 1].frequencyHz();
             const auto b = lines[(size_t) second - 1].frequencyHz();
+            intervalShift = (int) std::lround (24.0 * std::log2 (b / a));
+            auto candidate = pitchMapping();
+            candidate.transpose = intervalShift;
+            useInterval.setEnabled (candidate.isValid());
             const auto ratio = std::max (a, b) / std::min (a, b);
             message = juce::String (ratio, 5) + ":1 · "
                       + juce::String (1200.0 * std::log2 (ratio), 2) + " cents";
         }
+        if (measured)
+            message << "   " << (intervalShift > 0 ? "+" : "") << intervalShift << " q.t.";
         intervalResult.setText (message, juce::dontSendNotification);
+        intervalResult.setTooltip (measured && ! useInterval.isEnabled()
+            ? message + "   Shifted pitch range outside 0..127" : message);
         repaint();
     }
 
@@ -5262,9 +5284,11 @@ private:
         updateIntervalChoices();
         for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
             button->setEnabled (hasVisibleLines && mapping.isValid() && sendVisible != nullptr);
+        mapSelection.setEnabled (hasVisibleLines && mapping.isValid());
         updateAudition();
         if (! mapping.isValid())
-            sendStatus.setText ("Low pitch must be at or below high pitch.", juce::dontSendNotification);
+            sendStatus.setText (mapping.low > mapping.high ? "Low pitch must be at or below high pitch."
+                : "Keep the transposed pitch range within 0..127.", juce::dontSendNotification);
     }
 
     bool wideRange;
@@ -5289,6 +5313,9 @@ private:
     juce::ComboBox intervalFirst;
     juce::ComboBox intervalSecond;
     juce::Label intervalResult;
+    juce::TextButton useInterval {"Use interval"};
+    int intervalShift = 0;
+    compositionlab::ui::LabNumberField pitchShift {"Transpose", -127, 127, 1, 0, "q.t."};
     juce::Label sendLabel;
     juce::ToggleButton copyForPaste {"Copy for paste"};
     juce::TextButton mapSelection {"Map score selection"};
@@ -8066,7 +8093,8 @@ void GeneratorLabPanel::showSpectrumChart()
     const auto elementName = params.at ("element").text;
     const SpectrumChart::PitchMapping mapping {static_cast<int> (params.at ("lowPitch").integer),
                                               static_cast<int> (params.at ("highPitch").integer),
-                                              params.at ("spectrumContractor").number};
+                                              params.at ("spectrumContractor").number,
+                                              static_cast<int> (params.at ("spectrumTranspose").integer)};
     auto play = [safe, params] (const auto& element, const auto& selected, const auto& pitchMapping,
                                 guerrero::OfflineRenderTimbre timbre, bool unique, bool repeat)
     {
