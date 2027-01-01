@@ -4947,6 +4947,8 @@ double wavelengthPosition (double nm, bool wide)
                 : std::log (nm / 100.0) / std::log (20.0);
 }
 
+class ElementPicker;
+
 class SpectrumChart final : public juce::Component
 {
 public:
@@ -4959,8 +4961,8 @@ public:
 
     SpectrumChart (std::string element, std::vector<Line> source, PitchMapping mapping, PlayReading play,
                    std::function<void()> stop, SendReading send, MapSelection map, bool eliminateRepeated, bool allowCopy,
-                   bool wide, std::function<void (SpectrumChart&)> chooseElement)
-        : wideRange (wide), playVisible (std::move (play)),
+                   bool expanded, bool wide, bool complete)
+        : wideRange (wide), expandedRange (expanded), completeRange (complete), playVisible (std::move (play)),
           stopAudition (std::move (stop)), sendVisible (std::move (send))
     {
         pitchLow.setValue (mapping.low);
@@ -5115,14 +5117,17 @@ public:
             addAndMakeVisible (*control);
         }
         chartColour.onChange = [this] { repaint(); };
-        chartView.onChange = [this] { resized(); repaint(); };
+        chartView.onChange = [this] { matchBrowserAxis(); resized(); repaint(); };
         elementButton.setTooltip ("Choose another preset from the periodic table");
-        elementButton.onClick = [this, chooseElement = std::move (chooseElement)] { chooseElement (*this); };
+        elementButton.onClick = [this] { chooseElement(); };
+        showTable.setTooltip ("Show the periodic table and all preset spectra beside the chart on a wide display.");
+        showTable.onClick = [this] { toggleBrowser(); };
+        addAndMakeVisible (showTable);
         addAndMakeVisible (elementButton);
         setSource (std::move (element), std::move (source));
     }
 
-    ~SpectrumChart() override { stopListening(); }
+    ~SpectrumChart() override;
 
     int comparisonAxis() const { return std::max (3, chartView.getSelectedId()); }
 
@@ -5165,6 +5170,7 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (12);
+        layoutBrowser (area);
         auto pitchRow = area.removeFromTop (30);
         const auto pitchFieldWidth = pitchRow.getWidth() / 4;
         for (auto* field : {&pitchLow, &pitchHigh, &pitchContractor, &pitchShift})
@@ -5199,6 +5205,7 @@ public:
         stopButton.setBounds (audition.removeFromLeft (56).reduced (2, 0));
         timbre.setBounds (audition.removeFromLeft (130).reduced (2, 0));
         repeatAudition.setBounds (audition.removeFromLeft (90).reduced (2, 0));
+        showTable.setBounds (audition.removeFromRight (154).reduced (2, 0));
         auto lineAudition = area.removeFromBottom (28);
         previousLine.setBounds (lineAudition.removeFromLeft (100).reduced (2, 0));
         nextLine.setBounds (lineAudition.removeFromLeft (86).reduced (2, 0));
@@ -5696,7 +5703,15 @@ private:
                 : "Keep the transposed pitch range within 0..127.", juce::dontSendNotification);
     }
 
-    bool wideRange;
+    void chooseElement();
+    void selectPreset (int atomicNumber);
+    void toggleBrowser();
+    void matchBrowserAxis();
+    void layoutBrowser (juce::Rectangle<int>& area);
+    static constexpr int browserWidth = 1330;
+    bool wideRange, expandedRange, completeRange;
+    juce::TextButton showTable {"Table + spectra"};
+    std::unique_ptr<ElementPicker> elements, stacks;
     std::string elementName;
     std::vector<Line> lines;
     juce::TextButton elementButton;
@@ -6019,7 +6034,13 @@ public:
                 button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa4a8ba));
                 button.setEnabled (! presetsOnly);
             }
-            button.preview = [this, i] { previewIndex = i; repaint(); };
+            button.preview = [this, i]
+            {
+                previewIndex = i;
+                repaint();
+                if (onPreview)
+                    onPreview (i);
+            };
             button.onStateChange = [this, i]
             {
                 if (buttons[i].isOver())
@@ -6027,11 +6048,43 @@ public:
             };
             button.onClick = [this, select, i]
             {
+                const bool close = ! embedded;
                 select ((int) i + 1);
-                if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
-                    dialog->exitModalState (0);
+                if (close)
+                    if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                        dialog->exitModalState (0);
             };
             addAndMakeVisible (button);
+        }
+    }
+
+    void embed (bool stacked)
+    {
+        embedded = true;
+        compare.setToggleState (stacked, juce::dontSendNotification);
+        compare.setVisible (false);
+        setComponentID (stacked ? "elementSpectra" : "periodicTable");
+    }
+
+    void highlight (size_t index)
+    {
+        previewIndex = index;
+        repaint();
+    }
+
+    void matchAxis (int axis)
+    {
+        comparison.setSelectedId (axis, juce::sendNotificationSync);
+    }
+
+    std::function<void (size_t)> onPreview;
+
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        if (embedded)
+        {
+            g.setColour (juce::Colour (0xffffd060));
+            g.drawRect (buttons[previewIndex].getBounds(), 1);
         }
     }
 
@@ -6142,6 +6195,7 @@ public:
 
 private:
     juce::Label hint;
+    bool embedded = false;
     juce::ToggleButton compare {"Compare spectra"};
     juce::ComboBox comparison;
     juce::Rectangle<int> previewArea;
@@ -6165,6 +6219,111 @@ void openPeriodicTable (juce::Component& target, std::function<void (int)> selec
     options.useNativeTitleBar = true;
     options.resizable = false;
     options.launchAsync();
+}
+
+SpectrumChart::~SpectrumChart()
+{
+    stopListening();
+}
+
+void SpectrumChart::selectPreset (int atomicNumber)
+{
+    using namespace guerrero::generator;
+    const auto index = (size_t) atomicNumber - 1;
+    const auto& element = elementSpectra[index];
+    std::string error;
+    auto preset = SpectraToPitchGenerator::resolveLines (
+        {{"element", GeneratorParam::makeText (element.name)},
+         {"expandedSpectrum", GeneratorParam::makeBoolean (expandedRange)},
+         {"wideSpectrum", GeneratorParam::makeBoolean (wideRange)},
+         {"completeSpectrum", GeneratorParam::makeBoolean (completeRange)}}, error);
+    if (preset.empty())
+        return;
+    setSource (element.name, std::move (preset));
+    if (elements)
+    {
+        elements->highlight (index);
+        stacks->highlight (index);
+    }
+}
+
+void SpectrumChart::chooseElement()
+{
+    const juce::Component::SafePointer<SpectrumChart> safe (this);
+    openPeriodicTable (*this, [safe] (int number)
+    {
+        if (safe)
+            safe->selectPreset (number);
+    }, true, expandedRange, wideRange, completeRange, comparisonAxis());
+}
+
+void SpectrumChart::matchBrowserAxis()
+{
+    if (stacks)
+        stacks->matchAxis (comparisonAxis());
+}
+
+void SpectrumChart::toggleBrowser()
+{
+    auto* window = findParentComponentOfClass<juce::DialogWindow>();
+    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    if (! window || ! display)
+        return;
+    const auto available = display->userBounds.toNearestInt().reduced (12, 24);
+    const auto frame = window->getWidth() - getWidth();
+    const bool collapse = elements && elements->isVisible();
+    if (! collapse && (available.getWidth() < browserWidth + frame || getHeight() < 620))
+    {
+        chooseElement();
+        return;
+    }
+    const auto width = collapse ? 758 + frame : std::min (1500 + frame, available.getWidth());
+    auto bounds = window->getBounds().withSizeKeepingCentre (width, window->getHeight());
+    bounds.setX (juce::jlimit (available.getX(), std::max (available.getX(), available.getRight() - width), bounds.getX()));
+    window->setBounds (bounds);
+}
+
+void SpectrumChart::layoutBrowser (juce::Rectangle<int>& area)
+{
+    const bool visible = getWidth() >= browserWidth && getHeight() >= 620;
+    showTable.setButtonText (visible ? "Chart only" : "Table + spectra");
+    if (visible && ! elements)
+    {
+        const auto select = [this] (int number) { selectPreset (number); };
+        const auto create = [&] (bool stacked)
+        {
+            auto picker = std::make_unique<ElementPicker> (select, true, expandedRange, wideRange, completeRange, comparisonAxis());
+            picker->embed (stacked);
+            addChildComponent (*picker);
+            return picker;
+        };
+        elements = create (false);
+        stacks = create (true);
+        elements->onPreview = [this] (size_t index) { stacks->highlight (index); };
+        stacks->onPreview = [this] (size_t index) { elements->highlight (index); };
+        const auto& catalog = guerrero::generator::elementSpectra;
+        for (size_t i = 0; i < catalog.size(); ++i)
+            if (juce::String (elementName).equalsIgnoreCase (catalog[i].name)
+                || juce::String (elementName).equalsIgnoreCase (catalog[i].symbol))
+            {
+                elements->highlight (i);
+                stacks->highlight (i);
+                break;
+            }
+    }
+    if (! elements)
+        return;
+    elements->setVisible (visible);
+    stacks->setVisible (visible);
+    if (visible)
+    {
+        auto browser = area.removeFromLeft (std::min (920, area.getWidth() / 2));
+        area.removeFromLeft (6);
+        // Preserve four readable comparison rows and show tile masses when space allows.
+        const int tableHeight = std::min (browser.getHeight() - 230, std::max (460, browser.getHeight() * 3 / 5));
+        elements->setBounds (browser.removeFromTop (tableHeight));
+        stacks->setBounds (browser);
+    }
 }
 
 } // anonymous namespace
@@ -8629,26 +8788,7 @@ void GeneratorLabPanel::showSpectrumChart()
     }
     const bool allowCopy = send != nullptr && onCopyForPaste != nullptr;
     auto chart = std::make_unique<SpectrumChart> (elementName, std::move (lines), mapping, std::move (play), std::move (stop),
-        std::move (send), std::move (map), eliminateRepeated, allowCopy, wide,
-        [expanded, wide, complete] (SpectrumChart& spectrum)
-        {
-            const auto openChart = juce::Component::SafePointer<SpectrumChart> (&spectrum);
-            openPeriodicTable (spectrum, [openChart, expanded, wide, complete] (int atomicNumber)
-            {
-                if (openChart == nullptr)
-                    return;
-                using namespace guerrero::generator;
-                const auto& element = elementSpectra[(size_t) atomicNumber - 1];
-                std::string sourceError;
-                auto preset = SpectraToPitchGenerator::resolveLines (
-                    {{"element", GeneratorParam::makeText (element.name)},
-                     {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)},
-                     {"wideSpectrum", GeneratorParam::makeBoolean (wide)},
-                     {"completeSpectrum", GeneratorParam::makeBoolean (complete)}}, sourceError);
-                if (! preset.empty())
-                    openChart->setSource (element.name, std::move (preset));
-            }, true, expanded, wide, complete, spectrum.comparisonAxis());
-        });
+        std::move (send), std::move (map), eliminateRepeated, allowCopy, expanded, wide, complete);
     // Reserve room for the vertical plot without wrapping the wavelength table.
     chart->setSize (758, allowCopy ? 690 : 664);
     juce::DialogWindow::LaunchOptions options;

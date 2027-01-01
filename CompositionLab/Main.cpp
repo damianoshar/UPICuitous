@@ -1704,6 +1704,48 @@ public:
                 expandedOk = expandedOk && lines->getNumItems() == 4 && ! minimum->isEnabled()
                     && lines->getItemText (0) == "422.5655 nm"
                     && findLabButton (chart, "Element: Francium") != nullptr;
+                const auto beforeBrowser = panel->previewHashForTest();
+                const auto compact = chart.getLocalBounds();
+                auto* widen = findLabButton (chart, "Table + spectra");
+                const auto* screen = juce::Desktop::getInstance().getDisplays().getDisplayForRect (chart.getScreenBounds());
+                const bool room = screen && screen->userBounds.getWidth() >= 1400;
+                if (room && widen)
+                    widen->onClick();
+                else
+                    chart.setSize (1430, 760);
+                auto* periodic = chart.findChildWithID ("periodicTable");
+                auto* stacks = chart.findChildWithID ("elementSpectra");
+                auto* neon = periodic ? findLabButton (*periodic, "Ne") : nullptr;
+                auto* hydrogenStack = stacks ? findLabButton (*stacks, "H") : nullptr;
+                auto* unavailable = stacks ? findLabButton (*stacks, "Og") : nullptr;
+                bool browserOk = widen && lines && periodic && stacks && periodic->isVisible() && stacks->isVisible()
+                    && ! periodic->getBounds().intersects (stacks->getBounds())
+                    && axis && axis->getX() >= periodic->getRight() && neon && hydrogenStack
+                    && unavailable && ! unavailable->isEnabled();
+                if (browserOk)
+                {
+                    neon->onClick();
+                    browserOk = fullChart->isCurrentlyModal() && lines->getNumItems() == 243
+                        && findLabButton (chart, "Element: Neon") != nullptr;
+                    axis->setSelectedId (6, juce::sendNotificationSync);
+                    juce::ComboBox* comparison = nullptr;
+                    for (auto* child : stacks->getChildren())
+                        if (child->getTitle() == "Compare axis")
+                            comparison = dynamic_cast<juce::ComboBox*> (child);
+                    hydrogenStack->onClick();
+                    browserOk = browserOk && comparison && comparison->getSelectedId() == 6
+                        && fullChart->isCurrentlyModal() && lines->getNumItems() == 30
+                        && findLabButton (chart, "Element: Hydrogen") != nullptr
+                        && score.events.empty() && panel->previewHashForTest() == beforeBrowser;
+                    if (auto* collapse = findLabButton (chart, "Chart only"))
+                        collapse->onClick();
+                    browserOk = browserOk && ! periodic->isVisible() && ! stacks->isVisible()
+                        && lines->getNumItems() == 30;
+                }
+                chart.setSize (compact.getWidth(), compact.getHeight());
+                if (! browserOk)
+                    std::cout << "FAIL Elements simultaneous table, spectra and chart\n";
+                expandedOk = expandedOk && browserOk;
                 fullChart->exitModalState (0);
             }
             else
@@ -2053,7 +2095,23 @@ public:
                     if (! switchOk)
                         std::cout << "FAIL switching the Spectrum chart's element preset, current line: "
                                   << (selectedAuditionLine != nullptr ? selectedAuditionLine->getText() : "missing") << '\n';
-                    chartOk = chartOk && switchOk;
+                    chart.setSize (1430, 760);
+                    auto* periodic = chart.findChildWithID ("periodicTable");
+                    auto* h = periodic ? findLabButton (*periodic, "H") : nullptr;
+                    if (h)
+                    {
+                        h->onClick();
+                        const int priorStops = stops;
+                        listen->onClick();
+                        switchOk = switchOk && renderedAudition && heard.events.size() == 1
+                            && selectedAuditionLine->getText() == "656.3 nm" && stop->isEnabled();
+                        auto* cu = findLabButton (*periodic, "Cu");
+                        if (cu)
+                            cu->onClick();
+                        switchOk = switchOk && stops == priorStops + 1 && ! stop->isEnabled()
+                            && selectedAuditionLine->getText() == "324.754 nm";
+                    }
+                    chartOk = chartOk && h && switchOk;
                 }
                 dialog->exitModalState (0);
             }
@@ -2392,7 +2450,13 @@ public:
                     ok = ok && ! send ("Horizontal reading") && events.size() == 5;
                     pitchHigh->setValue (100, true);
                     contractor->setValue (0, true);
-                    ok = ok && send ("Horizontal reading") && events.size() == 6
+                    auto& chart = *dialog->getContentComponent();
+                    chart.setSize (1430, 760);
+                    auto* stacks = chart.findChildWithID ("elementSpectra");
+                    auto* copper = stacks ? findLabButton (*stacks, "Cu") : nullptr;
+                    if (copper)
+                        copper->onClick();
+                    ok = ok && copper && send ("Horizontal reading") && events.size() == 6
                         && events.back().pitch->value == 95 && document.undoCount() == priorUndoCount + 4;
                     const auto& passages = document.composition().generatorPassages;
                     ok = ok && passages.size() == 4;
@@ -2400,7 +2464,9 @@ public:
                     {
                         const auto& params = passages.back().recipe.params;
                         ok = ok && params.at ("lowPitch").integer == 90 && params.at ("highPitch").integer == 100
-                            && params.at ("spectrumContractor").number == 0;
+                            && params.at ("spectrumContractor").number == 0
+                            && params.at ("element").text == "Copper"
+                            && params.at ("wavelengths").text.find ("324.754") != std::string::npos;
                     }
                 }
                 dialog->exitModalState (0);
