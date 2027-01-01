@@ -1138,6 +1138,32 @@ void upic::runPmPresetChecks (upic::SelfTest& t)
         {
             sc->setLayer(3);
             sc->setSelectedArc(1);
+            {
+                const auto initial = mc.buildPmPresetText (true);
+                auto native = juce::JSON::parse (initial);
+                auto voice = native.getProperty ("voice", {});
+                juce::TemporaryFile file (".upicpm");
+                if (auto* object = voice.getDynamicObject())
+                {
+                    object->setProperty ("pmRouting", 2);
+                    object->setProperty ("pmLocal", juce::JSON::parse ("[[],[0,0,0.5,1,1,0],[],[],[]]"));
+                }
+                const bool wrote = file.getFile().replaceWithText (juce::JSON::toString (native));
+                sc->setSelectedArc (2);
+                mc.applyPmPresetFile (file.getFile());
+                const auto back = juce::JSON::parse (mc.buildPmPresetText (true)).getProperty ("voice", {});
+                check (wrote && (int) back.getProperty ("pmRouting", 0) == 2
+                       && back.getProperty ("pmLocal", {}).size() == 5,
+                       "M10 native preset transfers routing and operator-local envelope definitions");
+                if (auto* object = voice.getDynamicObject())
+                    object->setProperty ("pmLocal", juce::JSON::parse ("[[],[0,1,1,99],[],[],[]]"));
+                file.getFile().replaceWithText (juce::JSON::toString (native));
+                const auto previous = mc.buildPmPresetText (true);
+                mc.applyPmPresetFile (file.getFile());
+                check (mc.buildPmPresetText (true) == previous,
+                       "M10 invalid local envelopes cannot partially replace a preset");
+                sc->setSelectedArc (1);
+            }
             const auto text = mc.buildPmPresetText();
             check(text.contains("ratio=3.5") && text.contains("level=0.9")
                   && text.contains("fb=0.25"),

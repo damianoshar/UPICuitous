@@ -13,6 +13,8 @@
 #include <string>
 #include <limits>
 #include <vector>
+#include <optional>
+#include "PhaseModulation.h"
 
 #include "PieceLimits.h"
 #include "UpicConstants.h"
@@ -79,8 +81,32 @@ namespace upic
         int    pmIndexEnv = 0;       // PM: envelope shaping the index (0 = flat)
         double pmFeedback = 0.0;     // PM: feedback coefficient (0..1)
         int    pmOps = 2;          // PM: 2 or 4 operators
-        double pmR2 = 2.0, pmR3 = 3.0;  // PM: modulator ratios (4-op)
-        double pmI2 = 1.0, pmI3 = 1.0;  // PM: stage indices (4-op)
+        double pmR2 = 2.0, pmR3 = 3.0, pmR4 = 5.0;  // PM: extended modulator ratios
+        double pmI2 = 1.0, pmI3 = 1.0, pmI4 = 1.0;  // PM: extended stage indices
+        int pmRouting = 0; // zero keeps the legacy serial voice
+        std::array<int, 4> pmStageEnvelopes {}; // zero inherits the shared index envelope
+        std::optional<phase_modulation::Matrix> pmMatrix;
+        // A nonempty local curve is owned by this operator, independent
+        // of the document's shared envelope bank. Index 0 is the carrier.
+        struct PmPoint
+        {
+            float x, y;
+            bool operator== (const PmPoint& p) const noexcept { return x == p.x && y == p.y; }
+        };
+        std::array<std::vector<PmPoint>, 5> pmLocal;
+
+        float localPmGain (size_t op, float life, SegmentCursor& cursor) const noexcept
+        {
+            const auto& curve = pmLocal[op];
+            if (curve.empty()) return 1.0f;
+            if (life <= curve.front().x) return curve.front().y;
+            if (life >= curve.back().x) return curve.back().y;
+            const auto i = followSegment (curve, life, [] (const PmPoint& p) { return p.x; }, cursor);
+            const auto& left = curve[i - 1];
+            const auto& right = curve[i];
+            if (right.x <= left.x) return right.y;
+            return left.y + (right.y - left.y) * ((life - left.x) / (right.x - left.x));
+        }
 
         //---------------- the additive bank (U9, mode 5) ----------------
         // The machine's other oscillator kind was additive: "on the order of 64
@@ -170,6 +196,9 @@ namespace upic
                 && pmIndexEnv == other.pmIndexEnv && pmFeedback == other.pmFeedback
                 && pmOps == other.pmOps && pmR2 == other.pmR2 && pmR3 == other.pmR3
                 && pmI2 == other.pmI2 && pmI3 == other.pmI3
+                && pmR4 == other.pmR4 && pmI4 == other.pmI4 && pmRouting == other.pmRouting
+                && pmMatrix == other.pmMatrix && pmStageEnvelopes == other.pmStageEnvelopes
+                && pmLocal == other.pmLocal
                 && addCount == other.addCount && addRatioBase == other.addRatioBase
                 && addRolloff == other.addRolloff && addOddOnly == other.addOddOnly
                 && addNormalise == other.addNormalise

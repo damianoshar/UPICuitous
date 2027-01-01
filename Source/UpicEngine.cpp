@@ -498,6 +498,32 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                     arc.pmOps, arc.pmFeedback, arc.pmRatio, arc.pmR2, arc.pmR3,
                     arc.pmIndex, arc.pmI2, arc.pmI3);
                 const upic::Waveform* carW = findWave (waves, waveformId);
+                const auto* routing = upic::phase_modulation::routingForId (arc.pmRouting);
+                const auto* matrix = arc.pmRouting == upic::phase_modulation::kMatrixRoutingId && arc.pmMatrix
+                    ? &*arc.pmMatrix : nullptr;
+                float outputSum = 0.0f;
+                if (matrix != nullptr)
+                    for (const float level : matrix->output)
+                        outputSum += level;
+                const float outputScale = 1.0f / std::max (1.0f, outputSum);
+                const auto carrierSample = [carW] (float phase)
+                {
+                    if (carW == nullptr)
+                        return std::sin (phase);
+                    const double turns = phase / juce::MathConstants<double>::twoPi;
+                    return carW->valueAt (turns - std::floor (turns));
+                };
+                std::array<const upic::Envelope*, 4> stageEnvelopes {};
+                if (routing != nullptr || matrix != nullptr)
+                    for (size_t stage = 0; stage < stageEnvelopes.size(); ++stage)
+                        if (arc.pmStageEnvelopes[stage] > 0)
+                            stageEnvelopes[stage] = findEnv (envs, arc.pmStageEnvelopes[stage]);
+
+                const auto extended = upic::phase_modulation::voiceSettings (
+                    arc.pmOps, { arc.pmRatio, arc.pmR2, arc.pmR3, arc.pmR4 },
+                    { arc.pmIndex, arc.pmI2, arc.pmI3, arc.pmI4 }, arc.pmFeedback);
+                std::array<upic::SegmentCursor, 4> stageCursors {};
+                std::array<upic::SegmentCursor, 5> localCursors {};
 
                 // v1.33.4 (U6-C): the cursors. The loop walks the samples in
                 // order, so the arc's segment and the two envelopes' segments
@@ -527,7 +553,28 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                     const float idxE = (idxEnv != nullptr ? idxEnv->valueAt (arc.lifeAt (t), iec) : 1.0f);
                     const float edge = edgeFade (t, arcStart, arcEnd);
 
-                    const float osc = voice.nextSample (settings, cFreq, invSr, idxE, carW);
+                    float osc;
+                    if (routing != nullptr || matrix != nullptr)
+                    {
+                        std::array<float, 4> gains;
+                        gains.fill (idxE);
+                        for (size_t stage = 0; stage < gains.size(); ++stage)
+                            if (const auto* envelope = stageEnvelopes[stage])
+                                gains[stage] = envelope->valueAt (arc.lifeAt (t), stageCursors[stage]);
+                        for (size_t op = 1; op < arc.pmLocal.size(); ++op)
+                            if (! arc.pmLocal[op].empty())
+                                gains[op - 1] = arc.localPmGain (op, arc.lifeAt (t), localCursors[op]);
+                        const float carrierGain = arc.localPmGain (0, arc.lifeAt (t), localCursors[0]);
+                        osc = matrix != nullptr
+                            ? upic::phase_modulation::nextMatrixSample (pslot->voice, *matrix, cFreq,
+                                                                        invSr, gains, outputScale, [&] (float phase) { return carrierGain * carrierSample (phase); })
+                            : carrierGain * carrierSample (upic::phase_modulation::nextRoutedCarrierPhase (
+                                voice, extended, *routing, cFreq, invSr, gains));
+                    }
+                    else
+                    {
+                        osc = voice.nextSample (settings, cFreq, invSr, idxE, carW);
+                    }
 
                     addToMix (n, osc * env * edge * (float) arc.intensity * arc.intensityAt (t, pc) * g);
                 }
@@ -1590,7 +1637,9 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
     // the sample modes, and a PM page produced no files at all.
     auto samePmVoice = [] (const upic::Arc& a, const upic::Arc& b)
     {
-        return a.pmOps == b.pmOps && a.pmRatio == b.pmRatio && a.pmIndex == b.pmIndex
+        return a.pmRouting == b.pmRouting && a.pmStageEnvelopes == b.pmStageEnvelopes
+            && a.pmR4 == b.pmR4 && a.pmI4 == b.pmI4 && a.pmMatrix == b.pmMatrix
+            && a.pmLocal == b.pmLocal && a.pmOps == b.pmOps && a.pmRatio == b.pmRatio && a.pmIndex == b.pmIndex
             && a.pmIndexEnv == b.pmIndexEnv && a.pmFeedback == b.pmFeedback
             && a.pmR2 == b.pmR2 && a.pmR3 == b.pmR3
             && a.pmI2 == b.pmI2 && a.pmI3 == b.pmI3;

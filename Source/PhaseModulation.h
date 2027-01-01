@@ -105,7 +105,8 @@ namespace upic::phase_modulation
 
     struct VoiceState
     {
-        std::array<double, 4> phase {};
+        std::array<double, 5> phase {};
+        std::array<float, 5> previous {};
         std::array<double, 4> feedbackSample {};
 
         // Advance the serial chain in radians using the drawn voice's
@@ -140,6 +141,124 @@ namespace upic::phase_modulation
             return output;
         }
     };
+
+    struct ExtendedSettings
+    {
+        std::array<double, 5> ratios {};
+        std::array<double, 5> depths {};
+        double feedback = 0.0;
+        int top = 1;
+    };
+
+    // Operator 0 is the carrier. Each modulator feeds a lower-numbered
+    // destination so the graph can be evaluated in descending order.
+    struct Routing
+    {
+        const char* name;
+        std::array<int, 4> destination;
+    };
+
+    inline constexpr std::array<Routing, 6> routings {{
+        { "Parallel", { 0, 0, 0, 0 } },
+        { "Two stacks", { 0, 1, 0, 3 } },
+        { "Three in series and one parallel", { 0, 1, 2, 0 } },
+        { "Two into one and one parallel", { 0, 1, 1, 0 } },
+        { "One into two stages", { 0, 0, 1, 2 } },
+        { "Four in series", { 0, 1, 2, 3 } }
+    }};
+
+    inline const Routing* routingForId (int id) noexcept
+    {
+        return id > 0 && id <= (int) routings.size() ? &routings[(std::size_t) id - 1] : nullptr;
+    }
+
+    constexpr int kMatrixRoutingId = (int) routings.size() + 1;
+    constexpr std::size_t kMatrixOperators = 5;
+
+    struct Matrix
+    {
+        // Rows are sources; columns are destinations. Depth is in radians.
+        std::array<std::array<float, kMatrixOperators>, kMatrixOperators> depth {};
+        std::array<float, kMatrixOperators> output { 1, 0, 0, 0, 0 };
+        std::array<float, kMatrixOperators> ratio { 1, 2, 2, 3, 5 };
+
+        bool operator== (const Matrix& other) const noexcept
+        {
+            return depth == other.depth && output == other.output && ratio == other.ratio;
+        }
+    };
+
+    template <typename Carrier>
+    inline float nextMatrixSample (VoiceState& voice, const Matrix& matrix, double frequency,
+                                   double invSampleRate, const std::array<float, 4>& envelopes,
+                                   float outputScale, Carrier&& carrier)
+    {
+        constexpr double twoPi = 6.283185307179586476925286766559;
+        const auto previous = voice.previous;
+        float output = 0.0f;
+        for (auto destination = kMatrixOperators; destination-- > 0;)
+        {
+            double phase = voice.phase[destination];
+            for (std::size_t source = 0; source < kMatrixOperators; ++source)
+            {
+                // Forward links in evaluation order use this sample. All
+                // other links, including self-feedback, use the previous one.
+                const float modulator = source > destination ? voice.previous[source] : previous[source];
+                phase += matrix.depth[source][destination] * modulator;
+            }
+            const float sample = destination == 0 ? carrier ((float) phase)
+                                                  : std::sin ((float) phase) * envelopes[destination - 1];
+            voice.previous[destination] = sample;
+            output += matrix.output[destination] * sample;
+            const double turns = voice.phase[destination] / twoPi
+                               + std::min (0.49, frequency * matrix.ratio[destination] * invSampleRate);
+            voice.phase[destination] = (turns - std::floor (turns)) * twoPi;
+        }
+        return output * outputScale;
+    }
+
+    inline float nextRoutedCarrierPhase (VoiceState& voice, const ExtendedSettings& settings,
+                                         const Routing& routing, double frequency, double invSampleRate,
+                                         const std::array<float, 4>& envelopes)
+    {
+        constexpr double twoPi = 6.283185307179586476925286766559;
+        std::array<double, 5> modulation {};
+        modulation[4] = twoPi * settings.feedback * voice.previous[4];
+        for (std::size_t stage = 4; stage > 0; --stage)
+        {
+            const float value = std::sin ((float) (voice.phase[stage] + modulation[stage]));
+            voice.previous[stage] = value;
+            modulation[(std::size_t) routing.destination[stage - 1]] +=
+                settings.depths[stage] * envelopes[stage - 1] * value;
+        }
+
+        const float carrier = (float) (voice.phase[0] + modulation[0]);
+        for (std::size_t stage = 0; stage < voice.phase.size(); ++stage)
+        {
+            const double ratio = stage == 0 ? 1.0 : settings.ratios[stage];
+            const double turns = voice.phase[stage] / twoPi
+                               + std::min (0.49, frequency * ratio * invSampleRate);
+            voice.phase[stage] = (turns - std::floor (turns)) * twoPi;
+        }
+        return carrier;
+    }
+
+    inline ExtendedSettings voiceSettings (int mode,
+                                        const std::array<double, 4>& ratios,
+                                        const std::array<double, 4>& depths,
+                                        double feedback)
+    {
+        ExtendedSettings settings;
+        for (std::size_t i = 0; i < ratios.size(); ++i)
+        {
+            settings.ratios[i + 1] = std::clamp (ratios[i], kRatioMin, kRatioMax);
+            settings.depths[i + 1] = std::clamp (depths[i], kIndexMin, kIndexMax);
+        }
+        settings.feedback = std::clamp (feedback, kFeedbackMin, kFeedbackMax);
+        if (mode == 4)
+            settings.top = settings.depths[4] > 0.0 ? 4 : 3;
+        return settings;
+    }
 
     //---------------------------------------------------------------------------
     // The operator counts. The box's item ids are 1 and 2; the counts they

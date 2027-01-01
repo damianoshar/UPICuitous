@@ -31,6 +31,144 @@
 
 namespace upic
 {
+    inline juce::var matrixPmToVar (const phase_modulation::Matrix& matrix)
+    {
+        juce::Array<juce::var> rows, outputs, ratios;
+        for (size_t op = 0; op < phase_modulation::kMatrixOperators; ++op)
+        {
+            juce::Array<juce::var> row;
+            for (float depth : matrix.depth[op])
+                row.add ((double) depth);
+            rows.add (juce::var (row));
+            outputs.add ((double) matrix.output[op]);
+            ratios.add ((double) matrix.ratio[op]);
+        }
+        auto value = juce::var (new juce::DynamicObject());
+        value.getDynamicObject()->setProperty ("depth", rows);
+        value.getDynamicObject()->setProperty ("output", outputs);
+        value.getDynamicObject()->setProperty ("ratio", ratios);
+        return value;
+    }
+
+    inline std::optional<phase_modulation::Matrix> matrixPmFromVar (const juce::var& value)
+    {
+        constexpr int count = (int) phase_modulation::kMatrixOperators;
+        const auto depth = value.getProperty ("depth", {});
+        const auto output = value.getProperty ("output", {});
+        const auto ratio = value.getProperty ("ratio", {});
+        if (depth.size() != count || output.size() != count || ratio.size() != count)
+            return {};
+        phase_modulation::Matrix matrix;
+        const auto read = [] (const juce::var& item, double lo, double hi, float& field)
+        {
+            if (! (item.isInt() || item.isInt64() || item.isDouble()))
+                return false;
+            const double number = (double) item;
+            if (! std::isfinite (number) || number < lo || number > hi)
+                return false;
+            field = (float) number;
+            return true;
+        };
+        for (int op = 0; op < count; ++op)
+        {
+            const size_t index = (size_t) op;
+            const auto row = depth[op];
+            if (row.size() != count || ! read (output[op], 0, 1, matrix.output[index])
+                || ! read (ratio[op], phase_modulation::kRatioMin,
+                           phase_modulation::kRatioMax, matrix.ratio[index]))
+                return {};
+            for (int to = 0; to < count; ++to)
+                if (! read (row[to], 0, phase_modulation::kIndexMax, matrix.depth[index][(size_t) to]))
+                    return {};
+        }
+        return matrix;
+    }
+
+    inline void writeArcPmVoice (juce::DynamicObject& object, const Arc& a)
+    {
+        object.setProperty("pmRatio", a.pmRatio);
+        object.setProperty("pmIndex", a.pmIndex);
+        object.setProperty("pmIndexEnv", a.pmIndexEnv);
+        object.setProperty("pmFeedback", a.pmFeedback);
+        object.setProperty ("pmOps", a.pmOps); object.setProperty ("pmR2", a.pmR2); object.setProperty ("pmR3", a.pmR3);
+        if (a.pmRouting > 0)
+            object.setProperty ("pmRouting", a.pmRouting);
+        if (a.pmMatrix)
+            object.setProperty ("pmMatrix", matrixPmToVar (*a.pmMatrix));
+        if (std::any_of (a.pmStageEnvelopes.begin(), a.pmStageEnvelopes.end(), [] (int id) { return id > 0; }))
+        {
+            juce::Array<juce::var> stageEnvelopes;
+            for (const int id : a.pmStageEnvelopes)
+                stageEnvelopes.add (id);
+            object.setProperty ("pmStageEnvelopes", stageEnvelopes);
+        }
+        object.setProperty ("pmI2", a.pmI2); object.setProperty ("pmI3", a.pmI3);
+        if (a.pmRouting > 0 || a.pmMatrix)
+        {
+            object.setProperty ("pmR4", a.pmR4);
+            object.setProperty ("pmI4", a.pmI4);
+        }
+        if (std::any_of (a.pmLocal.begin(), a.pmLocal.end(), [] (const auto& c) { return ! c.empty(); }))
+        {
+            juce::Array<juce::var> definitions;
+            for (const auto& curve : a.pmLocal)
+            {
+                juce::Array<juce::var> values;
+                for (auto pt : curve) { values.add (pt.x); values.add (pt.y); }
+                definitions.add (juce::var (values));
+            }
+            object.setProperty ("pmLocal", definitions);
+        }
+    }
+
+    inline void readArcPmVoice (const juce::var& v, Arc& a)
+    {
+        a.pmRatio    = limits::clampFinite((double) v.getProperty("pmRatio", 2.0), 0.25, 16.0);
+        a.pmIndex    = limits::clampFinite((double) v.getProperty("pmIndex", 1.5), 0.0, 100.0);
+        a.pmIndexEnv = (int)    v.getProperty("pmIndexEnv", 0);
+        a.pmFeedback  = limits::clampFinite((double) v.getProperty("pmFeedback", 0.0), -1.0, 1.0);
+        a.pmOps = juce::jlimit (2, 4, (int) v.getProperty ("pmOps", 2));
+        const int routing = (int) v.getProperty ("pmRouting", 0);
+        a.pmLocal = {};
+        const auto local = v.getProperty ("pmLocal", {});
+        if (local.isArray() && local.size() == (int) a.pmLocal.size())
+            for (int op = 0; op < local.size(); ++op)
+            {
+                const auto curve = local[op];
+                if (! curve.isArray() || curve.size() < 4 || curve.size() % 2 != 0
+                    || curve.size() > 2 * limits::kMaxPointsPerEnvelope) continue;
+                auto& points = a.pmLocal[(size_t) op];
+                for (int j = 0; j < curve.size(); j += 2)
+                {
+                    const auto valid = [] (const juce::var& n)
+                    {
+                        return (n.isDouble() || n.isInt() || n.isInt64()) && (double) n >= 0.0 && (double) n <= 1.0;
+                    };
+                    if (! valid (curve[j]) || ! valid (curve[j+1])
+                        || (! points.empty() && (float) curve[j] < points.back().x))
+                    {
+                        points.clear();
+                        break;
+                    }
+                    points.push_back ({ (float) curve[j], (float) curve[j+1] });
+                }
+            }
+        a.pmRouting = 0;
+        a.pmStageEnvelopes.fill (0);
+        a.pmMatrix = matrixPmFromVar (v.getProperty ("pmMatrix", {}));
+        if (phase_modulation::routingForId (routing) != nullptr
+            || (routing == phase_modulation::kMatrixRoutingId && a.pmMatrix))
+            a.pmRouting = routing;
+        const auto stageEnvelopes = v.getProperty ("pmStageEnvelopes", {});
+        if (const auto* entries = stageEnvelopes.getArray())
+            for (int i = 0; i < std::min (entries->size(), 4); ++i)
+                a.pmStageEnvelopes[(size_t) i] = juce::jlimit (0, limits::kMaxItemId, (int) (*entries)[i]);
+        a.pmR2  = limits::clampFinite((double) v.getProperty ("pmR2", 2.0), 0.25, 16.0);  a.pmR3 = limits::clampFinite((double) v.getProperty ("pmR3", 3.0), 0.25, 16.0);
+        a.pmR4 = ! a.pmRouting && ! a.pmMatrix ? 5.0 : limits::clampFinite((double) v.getProperty ("pmR4", 5.0), 0.25, 16.0);
+        a.pmI2  = limits::clampFinite((double) v.getProperty ("pmI2", 1.0), 0.0, 100.0);  a.pmI3 = limits::clampFinite((double) v.getProperty ("pmI3", 1.0), 0.0, 100.0);
+        a.pmI4 = ! a.pmRouting && ! a.pmMatrix ? 1.0 : limits::clampFinite((double) v.getProperty ("pmI4", 1.0), 0.0, 100.0);
+    }
+
     inline double legacyPointTime (double seconds)
     {
         return juce::JSON::toString (juce::var (seconds)).getDoubleValue();
@@ -46,12 +184,7 @@ namespace upic
         o->setProperty("envelopeId", a.envelopeId); o->setProperty("intensity", a.intensity);
         o->setProperty("muted", a.muted);
         o->setProperty("mode", a.mode);
-        o->setProperty("pmRatio", a.pmRatio);
-        o->setProperty("pmIndex", a.pmIndex);
-        o->setProperty("pmIndexEnv", a.pmIndexEnv);
-        o->setProperty("pmFeedback", a.pmFeedback);
-        o->setProperty ("pmOps", a.pmOps); o->setProperty ("pmR2", a.pmR2); o->setProperty ("pmR3", a.pmR3);
-        o->setProperty ("pmI2", a.pmI2); o->setProperty ("pmI3", a.pmI3);
+        writeArcPmVoice (*o, a);
         // U9f: the additive bank. Written only when the arc carries one, so a piece
         // with no bank stays byte-for-byte as compact as it was before mode 5.
         if (a.addCount > 0 || a.addOddOnly || ! a.addNormalise)
@@ -143,14 +276,7 @@ namespace upic
                                               additive::kRolloffMin, additive::kRolloffMax);
         a.addOddOnly   = (bool) v.getProperty ("addOddOnly", false);
         a.addNormalise = (bool) v.getProperty ("addNormalise", true);
-        a.pmRatio    = limits::clampFinite((double) v.getProperty("pmRatio", 2.0), 0.25, 16.0);
-        a.pmIndex    = limits::clampFinite((double) v.getProperty("pmIndex", 1.5), 0.0, 100.0);
-        a.pmIndexEnv = (int)    v.getProperty("pmIndexEnv", 0);
-        a.pmFeedback  = limits::clampFinite((double) v.getProperty("pmFeedback", 0.0), -1.0, 1.0);
-        a.pmOps = juce::jlimit (2, 4, (int) v.getProperty ("pmOps", 2));
-        // Legacy pmR4/pmI4 keys described a fourth modulator and are ignored.
-        a.pmR2  = limits::clampFinite((double) v.getProperty ("pmR2", 2.0), 0.25, 16.0);  a.pmR3 = limits::clampFinite((double) v.getProperty ("pmR3", 3.0), 0.25, 16.0);
-        a.pmI2  = limits::clampFinite((double) v.getProperty ("pmI2", 1.0), 0.0, 100.0);  a.pmI3 = limits::clampFinite((double) v.getProperty ("pmI3", 1.0), 0.0, 100.0);
+        readArcPmVoice (v, a);
         a.sampleId = juce::jlimit(1, kMaxSampleSlots, (int) v.getProperty("sampleId", 1));
         a.refFreq = limits::clampFinite((double) v.getProperty("refFreq", 261.63), 20.0, 4000.0);
         // v1.31 (U1): the polyagogy settings (absent in older pieces ->

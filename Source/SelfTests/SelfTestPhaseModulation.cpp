@@ -3,6 +3,7 @@
 #include "SelfTestAccess.h"
 #include "../MainComponent.h"
 #include "../PhaseModulation.h"
+#include "../ArcCodec.h"
 
 #include <algorithm>
 #include <cmath>
@@ -93,6 +94,58 @@ void upic::runPhaseModulationChecks (upic::SelfTest& t)
     {
         t.check (ok, name, detail);
     };
+
+    {
+        namespace pm = upic::phase_modulation;
+        upic::Arc arc;
+        arc.mode = 3;
+        arc.id = 1;
+        arc.points = {{0.0, 220.0}, {1.0, 220.0}};
+        arc.pmRouting = pm::kMatrixRoutingId;
+        arc.pmMatrix.emplace();
+        arc.pmMatrix->depth[1][0] = 2.5f;
+        arc.pmMatrix->depth[1][1] = 0.1f;
+        arc.pmMatrix->depth[4][1] = 0.5f;
+        arc.pmMatrix->output[4] = 0.25f;
+        arc.pmMatrix->ratio[4] = 3.5f;
+        arc.pmLocal[1] = {{0, 0}, {0.5f, 1}, {1, 0}};
+        arc.pmLocal[4] = {{0, 1}, {1, 0}};
+        const auto roundTrip = [] (const upic::Arc& source)
+        {
+            return upic::arcFromVar (juce::JSON::parse (juce::JSON::toString (upic::arcToVar (source))));
+        };
+        const auto loaded = roundTrip (arc);
+        check (loaded.pmMatrix == arc.pmMatrix && loaded.pmLocal == arc.pmLocal
+               && loaded.pmRouting == arc.pmRouting, "M10 matrix and local curves survive a piece round trip");
+        auto render = [] (const upic::Arc& a)
+        {
+            upic::Page page;
+            page.durationSec = 1;
+            page.arcs.push_back (a);
+            UpicEngine engine;
+            engine.prepare (44100.0, 512);
+            engine.setOverloadGuardEnabled (false);
+            std::vector<float> samples (512);
+            engine.render (page, 0.0, upic::defaultWaveforms(), upic::defaultEnvelopes(), {},
+                           samples.data(), nullptr, 512, 1.0f);
+            return samples;
+        };
+        const auto expected = render (arc);
+        check (expected == render (loaded), "M10 matrix playback survives reloading");
+        arc.pmLocal[1].clear();
+        check (expected != render (arc), "M10 local modulator curve shapes matrix sound");
+        for (int id = 1; id <= (int) pm::routings.size(); ++id)
+        {
+            arc.pmRouting = id;
+            arc.pmLocal[0].clear();
+            const auto heard = render (arc);
+            arc.pmLocal[0] = {{0, 0}, {1, 0}};
+            const auto muted = render (arc);
+            check (std::all_of (heard.begin(), heard.end(), [] (float x) { return std::isfinite (x); })
+                   && heard != muted && std::all_of (muted.begin(), muted.end(), [] (float x) { return x == 0; }),
+                   "M10 carrier envelope on routing " + juce::String (id));
+        }
+    }
 
     auto mcHolder = std::make_unique<MainComponent>();
     auto& mc = *mcHolder;

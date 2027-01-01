@@ -36,6 +36,146 @@ void applyMasterVolumeSliderTheme (juce::Slider& s)
     s.setColour (juce::Slider::textBoxTextColourId,    juce::Colour (look.text));
     s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (look.outline));
 }
+
+class PmMatrixEditor final : public juce::Component
+{
+    using Matrix = upic::phase_modulation::Matrix;
+    static constexpr int operators = (int) upic::phase_modulation::kMatrixOperators;
+    static constexpr int columns = operators + 2;
+    static constexpr int columnWidth = 56;
+    static constexpr int rowHeight = 28;
+    static constexpr int labelWidth = 58;
+    static constexpr int margin = 12;
+
+public:
+    PmMatrixEditor (const Matrix& matrix, std::function<void (Matrix)> apply)
+    {
+        for (int column = 0; column < columns; ++column)
+        {
+            auto& label = headers[(size_t) column];
+            label.setText (column < operators ? "To " + juce::String (column)
+                                             : (column == operators ? "Output" : "Ratio"),
+                           juce::dontSendNotification);
+            label.setJustificationType (juce::Justification::centred);
+            addAndMakeVisible (label);
+        }
+        for (int row = 0; row < operators; ++row)
+        {
+            const auto index = (size_t) row;
+            sources[index].setText ("From " + juce::String (row), juce::dontSendNotification);
+            addAndMakeVisible (sources[index]);
+            for (int column = 0; column < columns; ++column)
+            {
+                auto& cell = cells[index][(size_t) column];
+                const bool ratio = column == operators + 1;
+                const bool output = column == operators;
+                const auto label = headers[(size_t) column].getText();
+                cell.setTitle (sources[index].getText() + ", " + label);
+                cell.setSliderStyle (juce::Slider::LinearBar);
+                cell.setRange (ratio ? upic::phase_modulation::kRatioMin : 0.0,
+                               ratio ? upic::phase_modulation::kRatioMax
+                                     : output ? 1.0 : upic::phase_modulation::kIndexMax);
+                cell.setNumDecimalPlacesToDisplay (3);
+                cell.setValue (ratio ? matrix.ratio[index] : output ? matrix.output[index]
+                                                                  : matrix.depth[index][(size_t) column]);
+                applyMasterVolumeSliderTheme (cell);
+                addAndMakeVisible (cell);
+            }
+        }
+        addAndMakeVisible (applyButton);
+        addAndMakeVisible (cancelButton);
+        applyButton.onClick = [this, apply = std::move (apply)]
+        {
+            Matrix result;
+            for (size_t row = 0; row < cells.size(); ++row)
+            {
+                for (size_t column = 0; column < result.depth[row].size(); ++column)
+                    result.depth[row][column] = (float) cells[row][column].getValue();
+                result.output[row] = (float) cells[row][operators].getValue();
+                result.ratio[row] = (float) cells[row][operators + 1].getValue();
+            }
+            apply (result);
+            close();
+        };
+        cancelButton.onClick = [this] { close(); };
+        setSize (2 * margin + labelWidth + columns * columnWidth,
+                 2 * margin + (operators + 2) * rowHeight);
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (margin);
+        auto header = area.removeFromTop (rowHeight);
+        header.removeFromLeft (labelWidth);
+        for (auto& label : headers)
+            label.setBounds (header.removeFromLeft (columnWidth));
+        for (size_t row = 0; row < cells.size(); ++row)
+        {
+            auto line = area.removeFromTop (rowHeight);
+            sources[row].setBounds (line.removeFromLeft (labelWidth));
+            for (auto& cell : cells[row])
+                cell.setBounds (line.removeFromLeft (columnWidth).reduced (2));
+        }
+        applyButton.setBounds (area.removeFromRight (84).reduced (2));
+        cancelButton.setBounds (area.removeFromRight (84).reduced (2));
+    }
+
+private:
+    void close()
+    {
+        if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+            dialog->exitModalState (0);
+    }
+
+    std::array<juce::Label, columns> headers;
+    std::array<juce::Label, operators> sources;
+    std::array<std::array<juce::Slider, columns>, operators> cells;
+    juce::TextButton applyButton { "Apply" }, cancelButton { "Cancel" };
+};
+
+class OperatorEnvelopeEditor final : public juce::Component
+{
+public:
+    using Curve = std::vector<upic::Arc::PmPoint>;
+    OperatorEnvelopeEditor (Curve points, std::function<void (Curve)> commit)
+    {
+        if (! points.empty())
+        {
+            bank.front().points.clear();
+            for (auto pt : points) bank.front().points.push_back ({pt.x, pt.y});
+        }
+        editor.bind (&bank, &selected);
+        addAndMakeVisible (editor);
+        addAndMakeVisible (apply);
+        addAndMakeVisible (cancel);
+        apply.onClick = [this, commit]
+        {
+            Curve curve;
+            for (const auto& pt : bank.front().points) curve.push_back ({pt.x, pt.y});
+            commit (std::move (curve));
+            close();
+        };
+        cancel.onClick = [this] { close(); };
+        setSize (460, 258);
+    }
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (10);
+        auto buttons = area.removeFromBottom (32);
+        apply.setBounds (buttons.removeFromRight (84).reduced (2));
+        cancel.setBounds (buttons.removeFromRight (84).reduced (2));
+        editor.setBounds (area);
+    }
+private:
+    void close()
+    {
+        if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>()) dialog->exitModalState (0);
+    }
+    std::vector<upic::Envelope> bank {upic::Envelope {}};
+    int selected = 0;
+    EnvelopeEditor editor;
+    juce::TextButton apply {"Apply"}, cancel {"Cancel"};
+};
 }
 
 //==============================================================================
@@ -1197,6 +1337,142 @@ void MainComponent::showFileMenu (juce::Component* target)
                               ? "Follow the host transport: on"
                               : "Follow the host transport: off");
         m.addItem (19, "Trace pitch from sample...");
+        if (! labActive)
+        {
+            const auto selectedId = score.getSelectedArc();
+            const auto& arcs = curPage().arcs;
+            const auto selected = std::find_if (arcs.begin(), arcs.end(), [selectedId] (const upic::Arc& arc)
+            {
+                return arc.id == selectedId && arc.mode == 3;
+            });
+            if (selected != arcs.end())
+            {
+                const auto editPm = [safe = juce::Component::SafePointer<MainComponent> (this),
+                                     pageId = curPage().id, selectedId] (auto edit)
+                {
+                    if (safe == nullptr || safe->curPage().id != pageId)
+                        return;
+                    auto& currentArcs = safe->curPage().arcs;
+                    const auto arc = std::find_if (currentArcs.begin(), currentArcs.end(), [selectedId] (const upic::Arc& a)
+                    {
+                        return a.id == selectedId && a.mode == 3;
+                    });
+                    if (arc == currentArcs.end())
+                        return;
+                    safe->beginEdit ("Change PM routing");
+                    {
+                        const juce::ScopedLock lock (safe->dataLock);
+                        edit (*arc);
+                    }
+                    safe->markModelChanged();
+                    safe->endEdit();
+                    safe->publishModelSnapshot();
+                };
+                namespace pm = upic::phase_modulation;
+                juce::PopupMenu routing;
+                routing.addItem ("Legacy serial", selected->pmRouting != 0, selected->pmRouting == 0,
+                                 [editPm] { editPm ([] (upic::Arc& arc) { arc.pmRouting = 0; }); });
+                for (size_t i = 0; i < pm::routings.size(); ++i)
+                {
+                    const int id = (int) i + 1;
+                    routing.addItem (pm::routings[i].name, selected->pmRouting != id, selected->pmRouting == id,
+                                     [editPm, id] { editPm ([id] (upic::Arc& arc) { arc.pmRouting = id; }); });
+                }
+                auto matrix = selected->pmMatrix.value_or (pm::Matrix {});
+                if (! selected->pmMatrix)
+                {
+                    const auto settings = pm::voiceSettings (selected->pmOps,
+                        { selected->pmRatio, selected->pmR2, selected->pmR3, selected->pmR4 },
+                        { selected->pmIndex, selected->pmI2, selected->pmI3, selected->pmI4 }, selected->pmFeedback);
+                    const auto* preset = pm::routingForId (selected->pmRouting);
+                    const auto stages = preset != nullptr ? 4u : (unsigned int) settings.top;
+                    for (size_t stage = 1; stage <= stages; ++stage)
+                    {
+                        const auto to = preset != nullptr ? (size_t) preset->destination[stage - 1] : stage - 1;
+                        matrix.depth[stage][to] = (float) settings.depths[stage];
+                        matrix.ratio[stage] = (float) settings.ratios[stage];
+                    }
+                    matrix.depth[stages][stages] = (float) (juce::MathConstants<double>::twoPi * settings.feedback);
+                }
+                routing.addItem ("Edit matrix...", true, selected->pmRouting == pm::kMatrixRoutingId,
+                    [editPm, matrix, safe = juce::Component::SafePointer<MainComponent> (this)]
+                    {
+                        if (safe == nullptr)
+                            return;
+                        juce::DialogWindow::LaunchOptions window;
+                        window.dialogTitle = "PM routing matrix";
+                        window.dialogBackgroundColour = upic::uiBackground();
+                        window.componentToCentreAround = safe.getComponent();
+                        window.useNativeTitleBar = true;
+                        window.escapeKeyTriggersCloseButton = true;
+                        window.resizable = false;
+                        window.content.setOwned (new PmMatrixEditor (matrix, [editPm] (pm::Matrix updated)
+                        {
+                            editPm ([updated] (upic::Arc& arc)
+                            {
+                                arc.pmMatrix = updated;
+                                arc.pmRouting = pm::kMatrixRoutingId;
+                            });
+                        }));
+                        window.launchAsync();
+                    });
+                const auto* active = pm::routingForId (selected->pmRouting);
+                if (active != nullptr || selected->pmRouting == pm::kMatrixRoutingId)
+                {
+                    routing.addSeparator();
+                    for (size_t stage = 0; stage < selected->pmStageEnvelopes.size(); ++stage)
+                    {
+                        juce::PopupMenu choices;
+                        const auto addEnvelope = [&] (int id, const juce::String& name)
+                        {
+                            const bool checked = selected->pmStageEnvelopes[stage] == id;
+                            choices.addItem (name, ! checked, checked, [editPm, stage, id]
+                            {
+                                editPm ([stage, id] (upic::Arc& arc) { arc.pmStageEnvelopes[stage] = id; });
+                            });
+                        };
+                        addEnvelope (0, "Shared index envelope");
+                        for (const auto& envelope : envelopes)
+                            if (envelope.id > 0)
+                                addEnvelope (envelope.id, envelope.name);
+                        const auto destination = active != nullptr
+                            ? " to " + juce::String (active->destination[stage]) : juce::String();
+                        routing.addSubMenu ("Operator " + juce::String ((int) stage + 1)
+                                            + destination + " envelope", choices);
+                    }
+                }
+                if (active || selected->pmRouting == pm::kMatrixRoutingId)
+                {
+                    juce::PopupMenu local;
+                    for (size_t op = 0; op < selected->pmLocal.size(); ++op)
+                    {
+                        const auto label = op == 0 ? juce::String ("Carrier") : "Operator " + juce::String ((int) op);
+                        const auto curve = selected->pmLocal[op];
+                        local.addItem (label + " envelope...", true, ! curve.empty(),
+                            [editPm, op, label, curve, safe = juce::Component::SafePointer<MainComponent> (this)]
+                            {
+                                if (safe == nullptr) return;
+                                juce::DialogWindow::LaunchOptions window;
+                                window.dialogTitle = label + " local envelope";
+                                window.dialogBackgroundColour = upic::uiBackground();
+                                window.componentToCentreAround = safe.getComponent();
+                                window.content.setOwned (new OperatorEnvelopeEditor (curve, [editPm, op] (auto updated)
+                                {
+                                    editPm ([&] (upic::Arc& arc) { arc.pmLocal[op] = std::move (updated); });
+                                }));
+                                window.launchAsync();
+                            });
+                        if (! curve.empty())
+                            local.addItem ("Clear " + label.toLowerCase() + " envelope", [editPm, op]
+                            {
+                                editPm ([op] (upic::Arc& arc) { arc.pmLocal[op].clear(); });
+                            });
+                    }
+                    routing.addSubMenu ("Operator-local envelopes", local);
+                }
+                m.addSubMenu ("Selected arc PM routing", routing);
+            }
+        }
         // v1.33.4 (M28): the long jobs (the render, the stems, the decode,
         // the save) run on a worker thread, so they can be stopped.
         if (jobRunning())

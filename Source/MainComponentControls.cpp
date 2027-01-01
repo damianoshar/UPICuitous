@@ -2987,7 +2987,7 @@ void MainComponent::buildPmControls()
         // R7.3: the picker keeps the chooser alive; the safe pointer covers
         // the case that the window is gone before the selection arrives.
         juce::Component::SafePointer<MainComponent> sp (this);
-        upic::file_picker::openFile ("Import PM preset", juce::File(), "*.preset",
+        upic::file_picker::openFile ("Import PM preset", juce::File(), "*.upicpm;*.preset",
                                      [sp] (const juce::URL& url) {
             if (sp == nullptr) return;
             // v1.33.4 (M17): the chooser can return a document-provider URL
@@ -2996,7 +2996,7 @@ void MainComponent::buildPmControls()
             upic::PickedFile picked;
             juce::String error;
             if (! upic::readPickedFile (url, picked,
-                                        (juce::int64) upic::limits::kMaxPieceBytes, error))
+                                        1024 * 1024, error))
             {
                 sp->flash (error);
                 return;
@@ -3006,29 +3006,38 @@ void MainComponent::buildPmControls()
     };
     pmExportBtn.onClick = [this]{
         if (score.getSelectedArcs().empty()) { flash ("Select a PM arc first"); return; }
-        const juce::String text = buildPmPresetText();
-        if (text.isEmpty()) { flash ("Selected arc is not PM"); return; }
-        // R7.3: the picker keeps the chooser alive; the safe pointer covers
-        // the case that the window is gone before the selection arrives.
+        const auto nativeText = buildPmPresetText (true);
+        const auto legacyText = buildPmPresetText();
+        if (nativeText.isEmpty() && legacyText.isEmpty()) { flash ("Selected arc is not PM"); return; }
         juce::Component::SafePointer<MainComponent> sp (this);
-        upic::file_picker::saveFile ("Export PM preset", juce::File(), "*.preset",
-                                     [sp, text] (const juce::URL& picked) {
-            if (sp == nullptr) return;
-            // v1.33.4 (M17): the destination can be a document-provider URL
-            // (Android). A local destination keeps the old behaviour (the
-            // extension is forced, the write goes through a temporary
-            // sibling); a provider document is written through its stream.
-            const auto url = upic::pickedURLWithExtension (picked, "preset");
-            if (! url.isWellFormed()) return;
-            juce::String error;
-            if (! upic::writePickedBytes (url, text.toRawUTF8(),
-                                          (size_t) text.getNumBytesAsUTF8(), error))
-            {
-                sp->flash (error);
+        const auto chooseFile = [sp] (juce::String text, juce::String extension)
+        {
+            if (sp == nullptr)
                 return;
-            }
-            sp->flash ("Exported " + upic::pickedFileName (url));
-        });
+            upic::file_picker::saveFile ("Export PM preset", juce::File(), "*." + extension,
+                [sp, text, extension] (const juce::URL& picked)
+                {
+                    if (sp == nullptr)
+                        return;
+                    const auto url = upic::pickedURLWithExtension (picked, extension);
+                    if (! url.isWellFormed())
+                        return;
+                    juce::String error;
+                    if (! upic::writePickedBytes (url, text.toRawUTF8(),
+                                                  (size_t) text.getNumBytesAsUTF8(), error))
+                    {
+                        sp->flash (error);
+                        return;
+                    }
+                    sp->flash ("Exported " + upic::pickedFileName (url));
+                });
+        };
+        juce::PopupMenu formats;
+        formats.addItem ("UPIC PM preset...", nativeText.isNotEmpty(), false,
+                         [chooseFile, nativeText] { chooseFile (nativeText, "upicpm"); });
+        formats.addItem ("Legacy 2-operator preset...", legacyText.isNotEmpty(), false,
+                         [chooseFile, legacyText] { chooseFile (legacyText, "preset"); });
+        formats.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&pmExportBtn));
     };
 
     // U7e: one pick, one step, one snapshot. The four widget writes move to

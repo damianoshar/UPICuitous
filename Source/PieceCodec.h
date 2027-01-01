@@ -378,6 +378,9 @@ namespace upic
                 if (a.amplitudeTableId >= 0 && ! upic::hasId (newAmpTables, a.amplitudeTableId))
                 { a.amplitudeTableId = -1; ++fixedRefs; }
                 // 0 is the "no envelope of its own" marker for the PM index
+                for (auto& reference : a.pmStageEnvelopes)
+                    if (reference > 0 && ! upic::hasId (newEnvelopes, reference))
+                    { reference = 0; ++fixedRefs; }
                 if (a.pmIndexEnv != 0 && ! upic::hasId (newEnvelopes, a.pmIndexEnv))
                 { a.pmIndexEnv = 0; ++fixedRefs; }
             }

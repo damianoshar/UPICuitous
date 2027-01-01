@@ -921,7 +921,7 @@ void MainComponent::loadSampleIntoSlot(int slotIndex)
 // destroyed when the button handler returned - JUCE drops the pending
 // callback with the chooser, so neither the import nor the export ever ran.
 // The file work lives here, so it can also be driven by the selftest.
-juce::String MainComponent::buildPmPresetText()
+juce::String MainComponent::buildPmPresetText (bool native)
 {
     const int id = score.getSelectedArc();
     double ratio = 0.0, index = 0.0, fb = 0.0;
@@ -932,6 +932,32 @@ juce::String MainComponent::buildPmPresetText()
         for (auto& a : curPage().arcs)
             if (a.id == id && a.mode == 3)
             {
+                if (native)
+                {
+                    auto root = juce::var (new juce::DynamicObject());
+                    auto voice = juce::var (new juce::DynamicObject());
+                    upic::writeArcPmVoice (*voice.getDynamicObject(), a);
+                    juce::Array<juce::var> curves;
+                    std::array<int, 5> references { a.pmIndexEnv, a.pmStageEnvelopes[0],
+                        a.pmStageEnvelopes[1], a.pmStageEnvelopes[2], a.pmStageEnvelopes[3] };
+                    std::sort (references.begin(), references.end());
+                    const auto end = std::unique (references.begin(), references.end());
+                    for (auto reference = references.begin(); reference != end; ++reference)
+                    {
+                        if (*reference <= 0)
+                            continue;
+                        const auto foundCurve = std::find_if (envelopes.begin(), envelopes.end(),
+                            [id = *reference] (const upic::Envelope& curve) { return curve.id == id; });
+                        if (foundCurve == envelopes.end())
+                            return {};
+                        curves.add (upic::envelopeToVar (*foundCurve));
+                    }
+                    root.getDynamicObject()->setProperty ("format", "upic.pm-preset");
+                    root.getDynamicObject()->setProperty ("version", 1);
+                    root.getDynamicObject()->setProperty ("voice", voice);
+                    root.getDynamicObject()->setProperty ("envelopes", curves);
+                    return juce::JSON::toString (root, true);
+                }
                 ratio  = a.pmRatio;
                 index  = a.pmIndex;
                 fb     = a.pmFeedback;
@@ -954,9 +980,133 @@ juce::String MainComponent::buildPmPresetText()
 void MainComponent::applyPmPresetFile (const juce::File& f)
 {
     if (f == juce::File()) return;
-    std::ifstream in (f.getFullPathName().toStdString());
-    if (! in) { flash ("Could not read preset"); return; }
-    std::string s ((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    constexpr int maxPresetBytes = 1024 * 1024;
+    auto input = f.createInputStream();
+    juce::MemoryBlock bytes;
+    if (input == nullptr || input->readIntoMemoryBlock (bytes, maxPresetBytes + 1) == 0
+        || bytes.getSize() > (size_t) maxPresetBytes)
+    {
+        flash ("Could not read PM preset within the 1 MiB limit");
+        return;
+    }
+    const auto text = juce::String::createStringFromData (bytes.getData(), (int) bytes.getSize());
+    if (f.hasFileExtension ("upicpm") || text.trimStart().startsWithChar ('{'))
+    {
+        const auto root = juce::JSON::parse (text);
+        const auto voice = root.getProperty ("voice", {});
+        const auto curves = root.getProperty ("envelopes", {});
+        const auto* entries = curves.getArray();
+        const auto version = root.getProperty ("version", {});
+        const auto invalid = [this] { flash ("Invalid UPIC PM preset"); };
+        if (root.getProperty ("format", {}).toString() != "upic.pm-preset"
+            || ! version.isInt() || (int) version != 1 || ! voice.isObject()
+            || entries == nullptr || entries->size() > 5)
+        {
+            invalid();
+            return;
+        }
+
+        upic::Arc preset;
+        upic::readArcPmVoice (voice, preset);
+        if (voice.hasProperty ("pmLocal"))
+        {
+            const auto local = voice.getProperty ("pmLocal", {});
+            if (! local.isArray() || local.size() != 5) { invalid(); return; }
+            for (int i = 0; i < 5; ++i)
+                if (! local[i].isArray() || local[i].size() != (int) preset.pmLocal[(size_t) i].size() * 2)
+                { invalid(); return; }
+        }
+        if (preset.pmRouting != (int) voice.getProperty ("pmRouting", 0)
+            || (voice.hasProperty ("pmMatrix") && ! preset.pmMatrix))
+        {
+            invalid();
+            return;
+        }
+        const auto ids = score.getSelectedArcs();
+        const auto isTarget = [&ids] (const upic::Arc& arc)
+        {
+            return arc.mode == 3 && (ids.empty() || std::find (ids.begin(), ids.end(), arc.id) != ids.end());
+        };
+        if (std::none_of (curPage().arcs.begin(), curPage().arcs.end(), isTarget))
+        {
+            flash ("Select a PM arc first");
+            return;
+        }
+
+        // Stage bank edits and ID remapping before making any change. An
+        // identical curve already in the piece can be reused across imports.
+        auto bank = envelopes;
+        std::map<int, int> remap { { 0, 0 } };
+        for (const auto& entry : *entries)
+        {
+            const auto sourceId = entry.getProperty ("id", {});
+            const auto points = entry.getProperty ("points", {});
+            const int id = (int) sourceId;
+            if (! sourceId.isInt() || id <= 0 || id > upic::limits::kMaxItemId
+                || ! points.isArray() || points.size() == 0
+                || points.size() > upic::limits::kMaxPointsPerEnvelope || remap.count (id) > 0)
+            {
+                invalid();
+                return;
+            }
+            auto imported = upic::envelopeFromVar (entry, id);
+            const auto existing = std::find_if (bank.begin(), bank.end(), [&] (const upic::Envelope& candidate)
+            {
+                return candidate.id > 0 && candidate.name == imported.name && candidate.colour == imported.colour
+                    && std::equal (candidate.points.begin(), candidate.points.end(),
+                                   imported.points.begin(), imported.points.end(),
+                                   [] (auto a, auto b) { return a.x == b.x && a.y == b.y; });
+            });
+            if (existing != bank.end())
+                remap.emplace (id, existing->id);
+            else
+            {
+                const int nextId = upic::nextBankId (bank, 1);
+                if (bank.size() >= upic::limits::kMaxEnvelopes || nextId < 0)
+                {
+                    flash ("The envelope bank has no room for this PM preset");
+                    return;
+                }
+                remap.emplace (id, nextId);
+                imported.id = nextId;
+                bank.push_back (std::move (imported));
+            }
+        }
+        const auto remapReference = [&remap] (int& reference)
+        {
+            const auto found = remap.find (reference);
+            if (found == remap.end())
+                return false;
+            reference = found->second;
+            return true;
+        };
+        if (! remapReference (preset.pmIndexEnv)
+            || ! std::all_of (preset.pmStageEnvelopes.begin(), preset.pmStageEnvelopes.end(), remapReference))
+        {
+            invalid();
+            return;
+        }
+
+        auto remappedVoice = juce::var (new juce::DynamicObject());
+        upic::writeArcPmVoice (*remappedVoice.getDynamicObject(), preset);
+        beginEdit ("Import PM preset");
+        {
+            const juce::ScopedLock lock (dataLock);
+            envelopes.swap (bank);
+            for (auto& arc : curPage().arcs)
+                if (isTarget (arc))
+                    upic::readArcPmVoice (remappedVoice, arc);
+        }
+        markModelChanged();
+        endEdit();
+        refreshLibraryUi();
+        if (score.getSelectedArc() >= 0)
+            syncControlsToArc (score.getSelectedArc());
+        publishModelSnapshot();
+        flash ("Imported UPIC PM preset");
+        return;
+    }
+    const auto s = text.toStdString();
     auto getField = [&] (const std::string& key) -> std::string {
         auto pos = s.find (key + "=");
         if (pos == std::string::npos) return "";
@@ -992,7 +1142,8 @@ void MainComponent::applyPmPresetFile (const juce::File& f)
     const double r   = parseFloat (op1ratio.empty() ? getField ("ratio") : op1ratio, 2.0);
     const double lvl = parseFloat (op1level.empty() ? "0.8" : op1level, 0.8);
     const double fb  = parseFloat (op1fb, 0.0);
-    const int envId  = (int) parseFloat (getField ("pmIndexEnv"), 0.0);
+    const int envId  = (int) std::clamp (parseFloat (getField ("pmIndexEnv"), 0.0),
+                                         0.0, (double) upic::limits::kMaxItemId);
     const juce::ScopedLock sl (dataLock);
     const auto ids = score.getSelectedArcs();
     for (auto& a : curPage().arcs)
@@ -1003,6 +1154,10 @@ void MainComponent::applyPmPresetFile (const juce::File& f)
         a.pmIndex = upic::limits::clampFinite (lvl * 5.0, 0.0, 100.0);
         a.pmFeedback = upic::limits::clampFinite (fb, -1.0, 1.0);
         a.pmIndexEnv = envId;
+        a.pmRouting = 0;
+        a.pmMatrix.reset();
+        a.pmLocal = {};
+        a.pmStageEnvelopes = {};
     }
     pmRatioSlider.setValue (upic::limits::clampFinite (r, 0.25, 16.0), juce::dontSendNotification);
     pmIndexSlider.setValue (upic::limits::clampFinite (lvl * 5.0, 0.0, 100.0), juce::dontSendNotification);

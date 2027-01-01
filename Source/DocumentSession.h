@@ -392,7 +392,11 @@ namespace upic
             {
                 bytes += (juce::int64) p.arcs.size() * 64;
                 for (const auto& a : p.arcs)
+                {
                     bytes += (juce::int64) a.points.size() * (juce::int64) sizeof (upic::ArcPoint);
+                    for (const auto& curve : a.pmLocal)
+                        bytes += (juce::int64) (curve.size() * sizeof (upic::Arc::PmPoint));
+                }
                 bytes += (juce::int64) p.zones.size() * 64;
             }
             for (const auto& w : m.waveforms)

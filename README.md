@@ -277,6 +277,13 @@ Feedback and 2/4 operators, with bell / brass / pluck presets. The PM
 toolbar values are also the values of the next PM arc drawn, and editing
 them with a selection updates the selected PM arcs.
 
+Select a PM arc and open **File > Selected arc PM routing** to choose a
+fixed routing or edit the five-operator matrix. Choose **Operator-local
+envelopes** to draw a carrier or modulator curve for this arc. Clear a
+local curve to use the inherited shape again. Native `.upicpm` presets
+preserve routing, local curves and referenced envelopes. Use legacy INI
+for two-operator exchange.
+
 **Live tab** - drawn arcs multiply the microphone pitch in realtime.
 Pitch modes: **Granular** (default), **Tape**, **Phase vocoder**, with a
 range of 1/16x - 16x (four octaves each way). The grid is the multiply

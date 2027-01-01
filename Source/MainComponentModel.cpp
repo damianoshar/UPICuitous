@@ -517,6 +517,8 @@ int MainComponent::envelopeUseCount (int id) const
             // be counted as a use of a real envelope whose id happens to
             // be zero (the first free envelope id).
             if (a.pmIndexEnv > 0 && a.pmIndexEnv == id) ++n;
+            if (id > 0)
+                n += (int) std::count (a.pmStageEnvelopes.begin(), a.pmStageEnvelopes.end(), id);
         }
     return n;
 }
@@ -1104,6 +1106,8 @@ bool MainComponent::libraryDeleteEnvelope (int replacementId)
                 {
                     if (a.envelopeId == id) a.envelopeId = replacementId;
                     if (a.pmIndexEnv == id) a.pmIndexEnv = replacementId;
+                    if (id > 0)
+                        std::replace (a.pmStageEnvelopes.begin(), a.pmStageEnvelopes.end(), id, replacementId);
                 }
 
         envelopes.erase (std::remove_if (envelopes.begin(), envelopes.end(),
@@ -1137,7 +1141,10 @@ bool MainComponent::forkEnvelopeForSelection (bool& forked)
             for (const auto& a : pages[p].arcs)
             {
                 const bool refsAmp = (a.envelopeId == document.selection().envelope);
-                const bool refsPm  = (a.pmIndexEnv == document.selection().envelope);
+                const int envId = document.selection().envelope;
+                const bool refsPm = a.pmIndexEnv == envId || (envId > 0
+                    && std::find (a.pmStageEnvelopes.begin(), a.pmStageEnvelopes.end(), envId)
+                       != a.pmStageEnvelopes.end());
                 if (! refsAmp && ! refsPm) continue;
                 const bool selected = (p == (size_t) currentPage
                                        && std::find (ids.begin(), ids.end(), a.id) != ids.end());

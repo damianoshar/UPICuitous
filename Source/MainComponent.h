@@ -2767,7 +2767,7 @@ public:
     // buildPmPresetText() returns the export text of the selected PM arc
     // (empty when no PM arc is selected); applyPmPresetFile() reads a preset
     // file and applies it to the selected PM arcs.
-    juce::String buildPmPresetText();
+    juce::String buildPmPresetText (bool native = false);
     void applyPmPresetFile (const juce::File& f);
 
     // R4.1: the commit - the candidate the codec read is put in force.
