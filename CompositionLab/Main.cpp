@@ -877,13 +877,19 @@ public:
                                     && (position != 5 || note.startTime + note.duration == RationalBeatTime (6));
                             }
                         }
+                        threadsOk = threadsOk && panel.setParameterChoice ("brownianBoundaryAForm", "retrograde")
+                            && panel.setParameterChoice ("brownianSeedForm", "retrograde-inversion")
+                            && panel.setParameterChoice ("brownianBoundaryBForm", "inversion")
+                            && panel.setParameterText ("brownianGuideHurst", "0.2,*,0.8");
+                        const auto guideHash = panel.previewHashForTest();
+                        threadsOk = threadsOk && guideHash != exchangeHash;
                         panel.sendToDocumentForTest();
                         const auto saved = guerrero::saveComposition (brownianDocument.composition());
                         auto loaded = guerrero::loadComposition (saved.text);
                         auto recalled = std::make_unique<GeneratorLabPanel>();
                         recalled->setComposition (&loaded.composition);
                         threadsOk = threadsOk && saved.success && loaded.success && loaded.composition.events.size() == 19
-                            && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == exchangeHash;
+                            && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == guideHash;
                         lab->undoDocument();
                         threadsOk = threadsOk && brownianDocument.identity() == priorScore;
                     }
