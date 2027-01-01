@@ -313,8 +313,8 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                                                 "ch", "sieve", "tools", "tempo",
                                                 "accel", "levels", "material",
                                                 "magnets", "scrub", "drag",
-                                                "pitch", "page", "clock",
-                                                "status" };
+                                                "pitch", "grains", "page",
+                                                "clock", "status" };
                         bool inOrder = true;
                         juce::String detail;
                         for (int i = 0; i + 1 < (int) juce::numElementsInArray (order); ++i)
@@ -647,6 +647,11 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     { "Sample", "Sample", "sampleBox",    "waveBox" },
                     { "Live",   "Live",   "livePitchBox", "sampleBox" },
                     { "PM",     "PM",     "pmOpsBox",     "sampleBox" },
+                    // U9h-c: the fifth material enters this table too. The bank
+                    // shows its own partials dial and hides the sample group -
+                    // the card is read from the edge, so this row cannot drift
+                    // from what the tab is built to show.
+                    { "Bank",   "Bank",   "addCountSlider", "sampleBox" },
                 };
                 for (auto tabCheck : tabs)
                 {
@@ -684,7 +689,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     }
                 };
                 auto* in  = find ("inGainSlider");
-                auto* mon = find ("Mon");
+                auto* mon = find ("monBtn");
                 auto* cap = find ("capBtn");   // the text changes to "Stop" while it records
                 auto* sb  = find ("sieveBtn");
                 auto* sp  = find ("sievePresetBox");
@@ -704,7 +709,9 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                              + "/" + juce::String (sm->getY()) + "/" + juce::String (sr->getY())
                            : juce::String ("missing"));
 
-                const char* others[] = { "Osc", "Live", "PM" };
+                // Every tab but the sample's hides the capture group, and the
+                // bank is no exception: an additive arc records nothing.
+                const char* others[] = { "Osc", "Live", "PM", "Bank" };
                 for (auto* n : others)
                 {
                     clickTab (n);
@@ -715,36 +722,43 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 clickTab ("Osc");
             }
 
-            // PM tab snapshot: the densest material row, kept for visual
-            // inspection of labels, text boxes and wrapping.
+            // The densest material rows, kept for visual inspection of labels,
+            // text boxes and wrapping. U9h-c adds the bank's card to the PM's:
+            // both are the rows that run out of a line.
             {
-                if (auto* tab = dynamic_cast<juce::Button*> (find ("PM")))
+                const char* dense[] = { "PM", "Bank" };
+                for (auto* n : dense)
                 {
-                    tab->setToggleState (true, juce::dontSendNotification);
-                    tab->onClick();
-                }
-                mc.setSize (1280, 800);
-                juce::Image pi (juce::Image::RGB, 1280, 800, true);
-                {
-                    juce::Graphics pg (pi);
-                    mc.paintEntireComponent (pg, true);
-                }
-                auto pf = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                              .getChildFile ("upic_snapshot_pm.png");
-                pf.deleteFile();
-                bool pw = false;
-                if (auto os = pf.createOutputStream())
-                {
-                    juce::PNGImageFormat fmt;
-                    pw = fmt.writeImageToStream (pi, *os);
-                    os->flush();
-                }
-                check (pw && pf.getSize() > 15000, "PM tab snapshot render",
-                       juce::String (pf.getSize()) + " bytes -> " + pf.getFullPathName());
-                if (auto* tab = dynamic_cast<juce::Button*> (find ("Osc")))
-                {
-                    tab->setToggleState (true, juce::dontSendNotification);
-                    tab->onClick();
+                    if (auto* tab = dynamic_cast<juce::Button*> (find (n)))
+                    {
+                        tab->setToggleState (true, juce::dontSendNotification);
+                        tab->onClick();
+                    }
+                    mc.setSize (1280, 800);
+                    juce::Image pi (juce::Image::RGB, 1280, 800, true);
+                    {
+                        juce::Graphics pg (pi);
+                        mc.paintEntireComponent (pg, true);
+                    }
+                    auto pf = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                  .getChildFile ("upic_snapshot_"
+                                                 + juce::String (n).toLowerCase() + ".png");
+                    pf.deleteFile();
+                    bool pw = false;
+                    if (auto os = pf.createOutputStream())
+                    {
+                        juce::PNGImageFormat fmt;
+                        pw = fmt.writeImageToStream (pi, *os);
+                        os->flush();
+                    }
+                    check (pw && pf.getSize() > 15000,
+                           juce::String (n) + " tab snapshot render",
+                           juce::String (pf.getSize()) + " bytes -> " + pf.getFullPathName());
+                    if (auto* tab = dynamic_cast<juce::Button*> (find ("Osc")))
+                    {
+                        tab->setToggleState (true, juce::dontSendNotification);
+                        tab->onClick();
+                    }
                 }
             }
 
@@ -755,19 +769,19 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 check(rb != nullptr, "the Reverse button is present");
                 if (rb != nullptr)
                 {
-                    check(rb->getButtonText() == "Rev",
+                    check(rb->getButtonText() == "Reverse",
                           "the Reverse button starts off",
                           rb->getButtonText());
                     // a real click toggles the button and then calls onClick
                     rb->setToggleState(true, juce::dontSendNotification);
                     rb->onClick();
-                    check(rb->getButtonText() == "Rev ON",
+                    check(rb->getButtonText() == "Reverse ON",
                           "the Reverse button turns on",
                           rb->getButtonText());
                     check(rb->getToggleState(), "the Reverse button is toggled on");
                     rb->setToggleState(false, juce::dontSendNotification);
                     rb->onClick();
-                    check(rb->getButtonText() == "Rev" && ! rb->getToggleState(),
+                    check(rb->getButtonText() == "Reverse" && ! rb->getToggleState(),
                           "the Reverse button turns off again",
                           rb->getButtonText());
                 }
@@ -833,23 +847,37 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 mc.setSize(1280, 800); // design size for the checks below
             }
 
-            // --- v1.8 the one tab strip: Osc | Sample | Live - each tab
-            //     is a material and its own canvas layer (the old Score /
-            //     Live pitch buttons and the Material dropdown are gone) ---
+            // --- v1.8 the one tab strip: one button per material, each tab a
+            //     canvas layer (the old Score / Live pitch buttons and the
+            //     Material dropdown are gone). U9h-c: the strip is five wide, so
+            //     the row names five and the exclusivity counts five. ---
             {
                 auto* mOsc = dynamic_cast<juce::Button*>(find("Osc"));
                 auto* mSam = dynamic_cast<juce::Button*>(find("Sample"));
                 auto* mLiv = dynamic_cast<juce::Button*>(find("Live"));
-                check(mOsc != nullptr && mSam != nullptr && mLiv != nullptr,
-                      "material tabs present (Osc / Sample / Live)");
-                if (mOsc != nullptr && mSam != nullptr && mLiv != nullptr)
+                auto* mPm = dynamic_cast<juce::Button*>(find("PM"));
+                auto* mBank = dynamic_cast<juce::Button*>(find("Bank"));
+                check(mOsc != nullptr && mSam != nullptr && mLiv != nullptr
+                      && mPm != nullptr && mBank != nullptr,
+                      "material tabs present (Osc / Sample / Live / PM / Bank)");
+                if (mOsc != nullptr && mSam != nullptr && mLiv != nullptr
+                    && mPm != nullptr && mBank != nullptr)
                 {
+                    // Exactly one tab lit, and it is the one asked for. Counting
+                    // three of five would let a fourth stay lit unseen, which is
+                    // what a strip of buttons whose toggle state is set by hand
+                    // needs worst.
+                    auto single = [&] (juce::Button* wanted)
+                    {
+                        int on = 0;
+                        for (auto* t : { mOsc, mSam, mLiv, mPm, mBank })
+                            if (t->getToggleState()) ++on;
+                        return on == 1 && wanted->getToggleState();
+                    };
                     check(mOsc->getToggleState(), "Osc tab is the default layer");
                     mSam->setToggleState(true, juce::dontSendNotification);
                     mSam->onClick(); // pick the Sample tab
-                    check(mSam->getToggleState() && ! mOsc->getToggleState()
-                          && ! mLiv->getToggleState(),
-                          "Sample tab is the single active tab");
+                    check(single(mSam), "Sample tab is the single active tab");
 
                     // offscreen snapshot of the Sample tab (speed grid)
                     {
@@ -874,8 +902,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
 
                     mOsc->setToggleState(true, juce::dontSendNotification);
                     mOsc->onClick(); // back to Osc
-                    check(mOsc->getToggleState() && ! mSam->getToggleState(),
-                          "Osc tab restores");
+                    check(single(mOsc), "Osc tab restores");
                 }
             }
 

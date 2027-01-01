@@ -25,6 +25,9 @@ namespace upic
         double t = 0.0;     // performance time, seconds
         int page = 0;       // the page being performed
         double pos = 0.0;   // the page-local score position, seconds
+
+        bool operator== (const PerformancePoint& other) const
+        { return t == other.t && page == other.page && pos == other.pos; }
     };
 
     struct PerformanceSequence
@@ -35,6 +38,12 @@ namespace upic
         bool loop = true;
 
         double lengthSec() const { return points.empty() ? 0.0 : points.back().t; }
+
+        bool operator== (const PerformanceSequence& other) const
+        {
+            return id == other.id && name == other.name && loop == other.loop
+                && points == other.points;
+        }
 
         // R2.12: the file format of a performance sequence is a different
         // thing from what a sequence is. It lives at the edge

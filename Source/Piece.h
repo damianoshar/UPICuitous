@@ -74,5 +74,38 @@ namespace upic
         // (the ordinary view).
         std::vector<int> workspacePages;
         double workspaceSplit = 0.5;
+
+        // The whole-model comparison the command dispatcher closes with: the
+        // undo step is booked only when the piece as it stands differs from
+        // the piece the command captured, so a field missed here would book
+        // no step for an edit that wrote it. The exhaustiveness this needs is
+        // the undo snapshot's own - a field capturePieceModel() misses is a
+        // field undo already loses - and the model-equality check mutates
+        // every field of every bank to hold the rule in place.
+        bool operator== (const PieceModel& other) const
+        {
+            return waveforms == other.waveforms && envelopes == other.envelopes
+                && amplitudeTables == other.amplitudeTables
+                && sequences == other.sequences && channels == other.channels
+                && nextChannelId == other.nextChannelId
+                && sampleSlots == other.sampleSlots && pages == other.pages
+                && guerreroVoiceMaterials == other.guerreroVoiceMaterials
+                && currentPage == other.currentPage && seqPages == other.seqPages
+                && recordPressure == other.recordPressure
+                && scrubAudition == other.scrubAudition
+                && muteWhileDragging == other.muteWhileDragging
+                && dragSmoothMs == other.dragSmoothMs
+                && scrubGrainMs == other.scrubGrainMs
+                && sampleGrainMs == other.sampleGrainMs
+                && liveGrainMs == other.liveGrainMs && sieveOn == other.sieveOn
+                && sieveM == other.sieveM && sieveR == other.sieveR
+                && stickiness == other.stickiness && timeGrid == other.timeGrid
+                && masterGain == other.masterGain
+                && samplePitchMode == other.samplePitchMode
+                && livePitchMode == other.livePitchMode && tuning == other.tuning
+                && workspacePages == other.workspacePages
+                && workspaceSplit == other.workspaceSplit;
+        }
+        bool operator!= (const PieceModel& other) const { return ! (*this == other); }
     };
 }

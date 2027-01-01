@@ -29,7 +29,7 @@ namespace
     const char* const kCardOrder[] = {
         "transport", "seq", "pages", "drawing", "voice", "amp", "mod", "ch",
         "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
-        "scrub", "drag", "pitch", "page", "clock", "status"
+        "scrub", "drag", "pitch", "grains", "page", "clock", "status"
     };
 
     // The first and last card of each band. The first card must sit at the
@@ -39,7 +39,7 @@ namespace
     const BandEdges kBandEdges[] = {
         { "transport", "voice" },
         { "amp",   "tools" },
-        { "tempo", "pitch" },
+        { "tempo", "grains" },
         { "page",  "status" }
     };
 

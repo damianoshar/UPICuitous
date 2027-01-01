@@ -670,6 +670,71 @@ public:
                                              const ExportReport& report);
     void showExportInspector();
 
+    // U12: the hard copy. The machine had a storage-tube imager on the 1976
+    // order and printed page listings for the bank sheets (Médigue :130;
+    // McCormack :132-135). JUCE 8 has no printing API at all, so the clone
+    // prints by rendering: the page as drawn with its listing under it, on
+    // one sheet the user sends to any printer.
+    static juce::Image scoreSheetImage (const upic::Page& page,
+                                        const juce::Image& pageDrawing);
+    // U12b: more than one sheet. The imager copied the screen at its own size,
+    // so a page wider than the sheet's band was two sheets of paper, not one
+    // shrunken page - and a listing longer than the space under the last band
+    // went on. One sheet of paper is painted, handed over, cleared and painted
+    // again, so a run of twenty costs the same memory as one. The sheet is the
+    // painter's: read or encode it inside the call, and return false to stop,
+    // which is how scoreSheetImage takes the sheet it leads with.
+    static void forEachScoreSheet (const upic::Page& page, const juce::Image& pageDrawing,
+                                   const std::function<bool (const juce::Image&, int, int)>& onSheet);
+    // How many sheets a page needs, without painting any of them. A sheet is
+    // eight megabytes of pixels, so the count that answers "across how many
+    // sheets" is kept in the same arithmetic the sheets are painted from.
+    static int scoreSheetCount (const upic::Page& page, const juce::Image& pageDrawing);
+    // More than one sheet cannot go through a save dialog, which names one
+    // file: a run of sheets goes to a folder, the way the stems do - painted,
+    // encoded and written one sheet at a time on the job thread.
+    void saveSheetRun (const upic::Page& page, const juce::Image& pageDrawing,
+                       const juce::String& stem, const juce::String& writtenLine);
+    // U12c: a run is a run, whoever painted it. The folder, the job and the
+    // copy into a picked document tree belong here; the sheets come from a
+    // driver that hands each one over while the paper is still in hand.
+    using SheetDriver = std::function<void (
+                            const std::function<bool (const juce::Image&, int, int)>&)>;
+    void saveSheetRun (int count, const juce::String& stem, const juce::String& writtenLine,
+                       const SheetDriver& run);
+    // U12: the banks too. The machine printed its waveform and envelope tables
+    // as well as the page drawn on them, and a workshop reads a bank better on
+    // paper than by clicking through eight slots.
+    static juce::Image bankSheetImage (const std::vector<upic::Waveform>& waves,
+                                       const std::vector<upic::Envelope>& envs);
+    // U12c: banks beyond what one sheet holds continue on the next instead of
+    // being counted in a sentence that says they were left out. Same streamed,
+    // reused paper as the page's run: the first sheet leads, the rest follow.
+    static void forEachBankSheet (const std::vector<upic::Waveform>& waves,
+                                  const std::vector<upic::Envelope>& envs,
+                                  const std::function<bool (const juce::Image&, int, int)>& onSheet);
+    static int bankSheetCount (const std::vector<upic::Waveform>& waves,
+                               const std::vector<upic::Envelope>& envs);
+    // U12d: a booklet is paper, and paper travels as a PDF. JUCE 8 has no PDF
+    // writer to go through, so the container is built here from the same streamed
+    // sheets: a page tree, and one run-length encoded RGB image per sheet - which
+    // keeps a sheet a drawing rather than a photograph. Returns the pages it
+    // wrote, or -1 with the reason in `error`.
+    static int bookToPdf (const SheetDriver& run, const juce::String& title,
+                          juce::MemoryBlock& pdf, juce::String& error);
+    // The one file a booklet is, picked first and painted on the job thread.
+    void saveSheetPdf (const juce::String& title, const juce::String& suggestedName,
+                       const juce::String& writtenLine, const SheetDriver& run);
+    // Both sheets leave the app the same way: encoded here on the message
+    // thread, written on the job thread, with the caller's own line in the
+    // flash that finishes it.
+    void saveSheetImage (const juce::Image& sheet, const juce::String& pickerTitle,
+                         const juce::String& writtenLine);
+    void showScoreListing();
+    void printScoreWithDialog();
+    void printBankSheet();
+    void saveBookAsPdf();   // U12d: the page and the banks, one PDF
+
     // The sample decode, off the message thread: the file is decoded into
     // the import, and the message thread installs it in the slot.
     struct SampleImport
@@ -899,6 +964,7 @@ private:
     void buildMidiControls();
     void buildMaterialTabs();
     void buildPmControls();
+    void buildAdditiveControls();   // U9g: the Bank tab's card
     void buildSampleControls();
     void buildLiveInputControls();
     void buildScoreArea();
@@ -1008,7 +1074,7 @@ private:
     std::vector<upic::SampleSlot> sampleSlots; // fixed 8 slots, ids 1..8
     std::vector<upic::Page> pages;
     int currentPage = 0;
-    int drawMatMode = 0;                 // 0 = oscillator, 1 = sample pitch-shift
+    int drawMatMode = 0;                 // the material the canvas is on (0 osc / 1 sample / 2 live / 3 PM / 5 bank)
     double drawRef = upic::kDefaultRefFreq;
     float drawIntensity = 0.8f;
 
@@ -1482,7 +1548,7 @@ private:
     // No live-gate voice: takes become ordinary sample material (varispeed,
     // stems, save all work unchanged). Audio thread touches only atomics +
     // the preallocated buffers; slot install happens on the message thread.
-    juce::ToggleButton monBtn{ "Mon" };
+    juce::ToggleButton monBtn{ "Monitor" };
     juce::TextButton capBtn{ "Capture" };
     // v1.31 (U4): the UPIC's wave page could be digitised from a
     // recording. This turns the selected slot into a wavetable.
@@ -1494,7 +1560,7 @@ private:
     // rotary slider). The OSC port fields stay horizontal sliders - they
     // live in the settings overlay, not in the toolbar.
     upic::Knob inGainSlider;
-    juce::Label inGainLab{ {}, "In" };
+    juce::Label inGainLab{ {}, "Input" };
     bool inputEnabled = false;
     std::atomic<float> inputGain{ 0.8f };
     std::atomic<bool> monitoring{ false };
@@ -1556,11 +1622,11 @@ private:
 #endif
     juce::TextButton audioBtn{ "Audio" };
     juce::TextButton settingsBtn{ "Settings" };
-    juce::ToggleButton loopBtn{ "Loop" }, seqBtn{ "Seq" }, revPlayBtn{ "Rev" }, pressBtn{ "Pressure" }, scrubBtn{ "Scrub" };
+    juce::ToggleButton loopBtn{ "Loop" }, seqBtn{ "Sequence" }, revPlayBtn{ "Reverse" }, pressBtn{ "Pressure" }, scrubBtn{ "Scrub" };
     // WP8: the performance view (the screen a performer works from).
-    juce::TextButton perfBtn{ "Perf" };
+    juce::TextButton perfBtn{ "Performance" };
     // scrub audition controls
-    juce::Label scrubLenLab{ {}, "Scrub len" }, scrubCrossLab{ {}, "Crossfade" }, scrubTailLab{ {}, "Release tail" };
+    juce::Label scrubLenLab{ {}, "Scrub length" }, scrubCrossLab{ {}, "Crossfade" }, scrubTailLab{ {}, "Release tail" };
     juce::Label scrubGrainLab{ {}, "Hold grain" };
     upic::Knob scrubLenSlider, scrubCrossSlider, scrubTailSlider, scrubGrainSlider;
     juce::Label grainLab{ {}, "Grain" };
@@ -1572,10 +1638,18 @@ private:
     upic::Knob dragSmoothSlider;
 
     juce::ComboBox pageBox, toolBox, waveBox, envBox, waveEditBox, envEditBox, pmIndexEnvBox, pmPresetBox, pmOpsBox;
+    juce::ComboBox dynBox;   // U10: the dynamic the next stroke is drawn under
     juce::TextButton pmImportBtn{ "Import" }, pmExportBtn{ "Export" };
-    juce::TextButton pageAddBtn{ "+" }, pageDupBtn{ "Dup" }, pageDelBtn{ "-" };
+    juce::TextButton pageAddBtn{ "+" }, pageDupBtn{ "Duplicate" }, pageDelBtn{ "-" };
     upic::Knob durSlider, masterSlider, intenSlider, pmRatioSlider, pmIndexSlider, pmFeedbackSlider, tempoSlider;
-    juce::Label durLab{ {}, "Dur" }, masterLab{ {}, "Master" }, intenLab{ {}, "Inten" };
+    // U9g: the additive bank's own controls. The three dials are the arc's
+    // addCount / addRatioBase / addRolloff and the two buttons its switches;
+    // they belong to the Bank tab's card and to no other material.
+    upic::Knob addCountSlider, addBaseSlider, addRolloffSlider;
+    juce::Label addCountLab{ {}, "Partials" }, addBaseLab{ {}, "Base" }, addRolloffLab{ {}, "Rolloff" };
+    juce::TextButton addOddBtn{ "Odd only" }, addNormBtn{ "Normalise" };
+    juce::Label durLab{ {}, "Duration" }, masterLab{ {}, "Master" }, intenLab{ {}, "Intensity" };
+    juce::Label dynLab{ {}, "Dynamic" };   // U10: the dynamic the next stroke takes
     juce::Label timeLab, statusLab;
     // v1.34.5: the status card is measured to its text, so a materially
     // different status string re-flows the cards once (async, coalesced).
@@ -1588,6 +1662,12 @@ private:
     juce::ToggleButton snapToGeoBtn{ "Snap to geometry" };
     juce::ToggleButton intensityDisplayBtn { "Show intensity" };
     juce::ToggleButton liveAuditionBtn { "Live audition" };
+    // U8: the band above the workspace's canvases, declined by choice - it is
+    // the one readout that takes room off the canvas.
+    juce::ToggleButton pieceBandBtn { "Show piece band" };
+    // U8: the band's voice, which is a different ask from its room. The caption is short
+    // because this card's cells are packed by measured width, not by count.
+    juce::ToggleButton pieceVoiceBtn { "Speak page joins" };
     juce::Component::SafePointer<ScoreEditor> drawingToneCanvas;
     // v1.8 one strip: each material is a tab AND its own canvas layer
     // (Osc = mode 0, Sample = mode 1, Live = mode 2, Hz grid)
@@ -1717,7 +1797,7 @@ private:
     juce::TextButton settingsOkBtn{ "OK" }, oscApplyBtn{ "Apply" };
     juce::Label midiSectionLab{ {}, "MIDI" }, oscSectionLab{ {}, "OSC" };
     juce::Label oscStatusLab{ {}, "OSC starting..." };
-    juce::Label oscPortLab{ {}, "UDP port" }, oscGroupLab{ {}, "Group" }, oscMcPortLab{ {}, "M-port" };
+    juce::Label oscPortLab{ {}, "UDP port" }, oscGroupLab{ {}, "Group" }, oscMcPortLab{ {}, "Multicast port" };
     juce::Slider oscPortSlider, oscMcPortSlider;
     juce::TextEditor oscGroupEdit;
     juce::ToggleButton oscMcBtn{ "Multicast" };
@@ -1742,7 +1822,7 @@ private:
     // selected arcs.
     juce::ToggleButton stepBtn{ "Stepped" };
     upic::Knob stepDivSlider;
-    juce::Label stepDivLab{ {}, "Div/oct" };
+    juce::Label stepDivLab{ {}, "Divisions/oct" };
 
     // v1.33: the frequency spaces (the UPIC's four frequency tables). The
     // PAGE owns the four spaces; an arc names the one it is played in, the
@@ -1756,7 +1836,9 @@ private:
 
     // WP2: the amplitude conversion tables (the bank the arc combo names).
     juce::ComboBox ampTableBox;
-    juce::Label ampTableLab{ {}, "Amp" };
+    // The card is the Amplitude card, so the caption names what the box
+    // chooses rather than repeating it.
+    juce::Label ampTableLab{ {}, "Table" };
     juce::TextButton ampTableBtn{ "Tables..." };
     AmpTableEditor ampTableEd;
 
@@ -1764,18 +1846,18 @@ private:
     juce::TextButton groupBtn{ "Groups..." };
 
     // WP5: the independent modulating arc.
-    juce::Label arcModLab{ {}, "Mod" }, arcModTgtLab{ {}, "Tgt" }, arcModDepthLab{ {}, "Depth" };
+    juce::Label arcModLab{ {}, "Modulator" }, arcModTgtLab{ {}, "Target" }, arcModDepthLab{ {}, "Depth" };
     juce::ComboBox arcModBox, arcModTgtBox;
     juce::Slider arcModSlider;
     bool modLevelsEditing = false;
 
     // WP4: the performance sequences.
-    juce::Label seqLab{ {}, "Seq" };
+    juce::Label seqLab{ {}, "Sequence" };
 
     // --- WP6.4: the mixer UI (the channel model is WP6.1) ---
     // NOTE: WP7 adds its library/extraction controls in its own marked
     // block below; keep edits inside these markers.
-    juce::Label channelLab{ {}, "Ch" };
+    juce::Label channelLab{ {}, "Channel" };
     juce::ComboBox channelBox;
     // R5.9: the button's text is the channel card's own (the edge says it).
     juce::TextButton channelBtn;
@@ -1828,7 +1910,15 @@ private:
 
     // v1.33: the page's acceleration - a tempo sweep across the page.
     upic::Knob warpSlider;
-    juce::Label warpLab{ {}, "Accel" };
+    juce::Label warpLab{ {}, "Tempo sweep" };
+    // U9: the page's two grains - the UPIC's pg and ag, spelled out on the
+    // card because the machine's abbreviations are not the clone's vocabulary.
+    // The knob's value is a count of steps, and 0 (its lowest stop) means
+    // continuous.
+    upic::Knob pitchGrainKnob;
+    juce::Label pitchGrainLab{ {}, "Pitch Grain" };
+    upic::Knob ampGrainKnob;
+    juce::Label ampGrainLab{ {}, "Amp Grain" };
 
     // v1.27: Clear is destructive, so it asks first. An in-app overlay keeps
     // this working on Android, where floating dialogs cannot be dismissed.
@@ -1853,9 +1943,9 @@ private:
 
     // v1.20 (wave 18): the live reverse - the microphone's last N seconds
     // played backwards. N (the buffer duration) is the user's choice.
-    juce::Label liveRevLab{ {}, "Rev len" };
+    juce::Label liveRevLab{ {}, "Reverse length" };
     juce::ComboBox liveRevLenBox;
-    juce::TextButton liveRevBtn{ "Rev" };
+    juce::TextButton liveRevBtn{ "Reverse" };
 
     // v1.30: the LIVE tab's granular grain size (the same 5-500 ms range as
     // the SAMPLE tab's Granular control). It only affects the granular live
@@ -1868,9 +1958,9 @@ private:
     juce::TextButton loadSampleBtn{ "Load sample" };
     // v1.19 (wave 17): the selected slot plays backwards. Session-only (the
     // piece format is untouched), like the pitch modes and the grid.
-    juce::TextButton revBtn{ "Rev" };
+    juce::TextButton revBtn{ "Reverse" };
     upic::Knob refSlider;
-    juce::Label slotLab{ {}, "Slot" }, refLab{ {}, "Ref" }, matHintLab;
+    juce::Label slotLab{ {}, "Slot" }, refLab{ {}, "Reference" }, matHintLab;
     // P5: the hints panel's second place. The sidebar (the column beside
     // the cards) needs a large window; the drawer is the same two texts as
     // an overlay card over the canvas, so the Hints toggle always has
@@ -1887,12 +1977,16 @@ private:
     // fades and the trim (the trim is dragged in the material view).
     upic::Knob levelSlider;
     juce::Label levelLab{ {}, "Level" };
-    juce::TextButton normMatBtn{ "Norm" }, fadeMatBtn{ "Fade" }, resetMatBtn{ "Reset" };
+    juce::TextButton normMatBtn{ "Normalise" }, fadeMatBtn{ "Fade" }, resetMatBtn{ "Reset" };
 
     // v1.8 the one tab strip (replaces the Material dropdown AND the old
     // Score / Live pitch tabs): each material is its own tab + canvas layer
-    // - Osc (wavetable), Sample (slots + capture), Live (mic)
+    // - Osc (wavetable), Sample (slots + capture), Live (mic), PM (carrier +
+    //   modulator), Bank (partials riding the arc)
     juce::TextButton matOscTog{ "Osc" }, matSampleTog{ "Sample" }, matLiveTog{ "Live" }, matPmTog{ "PM" };
+    // U9h: the fifth tab. Its caption comes from the edge in buildMaterialTabs,
+    // so the initializer here is only the name the button carries before that.
+    juce::TextButton matBankTog{ "Bank" };
 
     // R5.6/R5.7: the panel descriptions' bindings. The edges (the material
     // inspector, the sieve panel and the frequency inspector) say which
@@ -1980,7 +2074,7 @@ private:
     //     procedural arc generators) + shortcut/wheel hint line ---
     juce::ComboBox sievePresetBox, gridBox, genBox;
     upic::Knob stickSlider;
-    juce::Label pmRatioLab{ {}, "Ratio" }, pmIndexLab{ {}, "Index" }, pmIndexEnvLab{ {}, "IdxEnv" }, pmFeedbackLab{ {}, "Fdbk" }, pmPresetLab{ {}, "Preset" }, pmOpsLab{ {}, "Ops" }, tempoLab{ {}, "BPM" }, stickLab{ {}, "Stick (global)" }, gridLab{ {}, "T-grid (global)" }, sieveMLab{ {}, "m" }, sieveRLab{ {}, "R" };
+    juce::Label pmRatioLab{ {}, "Ratio" }, pmIndexLab{ {}, "Index" }, pmIndexEnvLab{ {}, "Index env" }, pmFeedbackLab{ {}, "Feedback" }, pmPresetLab{ {}, "Preset" }, pmOpsLab{ {}, "Operators" }, tempoLab{ {}, "BPM" }, stickLab{ {}, "Stick (global)" }, gridLab{ {}, "Time grid (global)" }, sieveMLab{ {}, "Modulus" }, sieveRLab{ {}, "Remainders" };
     juce::Label kbdHintLab;
 
     // --- UI: editors ---
@@ -2011,7 +2105,7 @@ private:
     // belong to - the wavetable can be saved as an envelope, and the
     // envelope as a wavetable. The old asset stays what it was.
     juce::TextButton waveAsEnvBtn{ "As env" }, envAsWaveBtn{ "As wave" };
-    juce::TextButton assignBtn{ "Assign to sel." }, delArcBtn{ "Del sel." }, muteArcBtn{ "Mute sel." };
+    juce::TextButton assignBtn{ "Assign to selected" }, delArcBtn{ "Delete selected" }, muteArcBtn{ "Mute selected" };
     // v1.34.4: the arc commands the canvas context menu had (Duplicate,
     // Select all) are buttons in the Voice section as well.
     juce::TextButton dupArcBtn{ "Duplicate" }, selectAllBtn{ "Select all" };
@@ -2065,6 +2159,12 @@ private:
     bool transportActive() const { return transportMachine.active(); }
     bool transportStopping() const { return transportMachine.stopping(); }
     void pushVoice();                 // UI -> ScoreEditor current voice
+    // U9g: the Bank card's own values, written onto an arc that is being born on
+    // the bank layer. Every door that makes an arc takes the bank on show, the
+    // same rule the PM block at each of those doors follows - an arc left at
+    // Arc.h's addCount 0 is silent.
+    void applyBankVoice (upic::Arc& a) const;
+    void updateStrokeLabel();         // U10: the label the next stroke is drawn under
     bool prepareWaveEdit();           // v1.27: fork the wavetable for a selection
     // F3 (2026-11-17): fork the selected arcs' envelope when it is shared.
     // `forked` says whether a copy was made; false is returned only when the
@@ -2123,7 +2223,7 @@ private:
 
     void updateMidiLabels();      // v1.23: the learn buttons and the bindings
     void refreshMidiDevices();    // v1.23: rebuild the device list
-    void setMaterial(int m);          // v1.8: tab + canvas layer (0 osc, 1 sample, 2 live)
+    void setMaterial(int m);          // v1.8: tab + canvas layer (0 osc, 1 sample, 2 live, 3 PM, 5 bank)
     void syncMaterialTabs();          // tab toggles follow drawMatMode
     void loadSampleIntoSlot(int slotIndex);
     void pushSieve();                 // sieve UI -> state + ScoreEditor
@@ -2197,6 +2297,7 @@ private:
     int  groupIndexOfId (int id) const;
     void pushAmbitus();               // v1.33: the page's ambitus
     void pushWarp();                 // v1.33: the page's acceleration
+    void pushPageGrain();             // U9: the page's pitch and amplitude grains
     void runGenerator(int kind);      // procedural arc generation (nUPIC-style)
 
     // --- Guerrero integration -------------------------------------------
@@ -2712,6 +2813,8 @@ private:
     // snapshot publication.
     void setSnapToGeometryUi (bool on);
     void applyDrawingFeedback();
+    void applyBandVisibility();
+    void applyBandVoice();
     void wireDrawingFeedback (ScoreEditor&);
     void updateDrawingTone (ScoreEditor&, double hz, float intensity);
     void showReferenceLayers();

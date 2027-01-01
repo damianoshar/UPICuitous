@@ -9,6 +9,7 @@
 
 #include "Generators.h"
 #include "GuerreroImport.h"
+#include "MaterialInspector.h"
 #include "WorkbenchControls.h"
 #include "../CompositionLab/LabControls.h"
 
@@ -56,13 +57,28 @@ public:
             layoutContent();
             emitChanged();
         };
+        // U11: these rows carry no caption, so the picker's words have to live
+        // on the combo itself for a reader to say anything but "combo box".
+        generatorField.getComboBox().setTooltip (
+            "Generator\nwhich family of curve the arcs are grown from");
         content.addAndMakeVisible (generatorField);
 
         targetField.setCaptionWidth (96);
-        targetField.setOptions ({
-            "Current tab", "Oscillator", "Sample", "Live"
-        }, 1);
+        // U9h-d: the list is the canvas's own set, read through the edge that
+        // names the tabs, and the words are the strip's words - a target called
+        // "Oscillator" beside a tab called "Osc" is two names for one material,
+        // and a fourth option here once silently meant there were four materials.
+        {
+            juce::StringArray targets;
+            targets.add ("Current tab");
+            for (const int m : upic::material_inspector::canvasModes())
+                targets.add (juce::String (
+                    upic::material_inspector::describe (m).name));
+            targetField.setOptions (targets, 1);
+        }
         targetField.onChange = [this] { if (! suppressEvents) emitChanged(); };
+        targetField.getComboBox().setTooltip (
+            "Target\nwhere the generated arcs are placed");
         content.addAndMakeVisible (targetField);
 
         addNumberField ("seed", "Seed", 0.0, 9007199254740991.0, 1.0, 0);
@@ -90,6 +106,9 @@ public:
         seedsField.setCaption ("Seeds (lower, upper, curve)");
         seedsField.setAllowDuplicates (true);
         seedsField.setInputRestrictions (16, "0123456789");
+        // U11: the field hands its tooltip to every control inside it, which is
+        // how the reader gets past "combo box" for the box's entry row.
+        seedsField.setTooltip ("Seeds\none number per row; each seed grows its own version");
         seedsField.setValidator ([] (const juce::String& text)
         {
             if (text.isEmpty() || ! text.containsOnly ("0123456789"))
@@ -113,6 +132,8 @@ public:
             "Reject out of range", "Compress into range"
         }, 2);
         freqPolicyField.onChange = [this] { if (! suppressEvents) emitChanged(); };
+        freqPolicyField.getComboBox().setTooltip (
+            "Frequency policy\nwhat to do with a point outside the band");
         content.addAndMakeVisible (freqPolicyField);
 
         ptsPolicyField.setCaptionWidth (96);
@@ -120,6 +141,8 @@ public:
             "Reject over limit", "Downsample to limit"
         }, 2);
         ptsPolicyField.onChange = [this] { if (! suppressEvents) emitChanged(); };
+        ptsPolicyField.getComboBox().setTooltip (
+            "Point policy\nwhat to do when an arc wants more points than the limit");
         content.addAndMakeVisible (ptsPolicyField);
 
         viewport.setViewedComponent (&content, false);
@@ -170,11 +193,17 @@ public:
         return juce::jlimit (0, 4, generatorField.getSelectedId() - 1);
     }
 
-    // -1 = the current drawing tab; 0 = Oscillator, 1 = Sample, 2 = Live.
+    // -1 = the current drawing tab; otherwise the mode the selected option names.
+    // The ids are positions in the edge's table, not modes: subtracting 2 used to
+    // work while there were three materials, and past that it would hand back 4 -
+    // which is GENDYN on a host voice and no arc at all - for the fifth option.
     int targetMode() const
     {
         const int id = targetField.getSelectedId();
-        return id <= 1 ? -1 : id - 2;
+        if (id <= 1) return -1;
+        const auto& modes = upic::material_inspector::canvasModes();
+        const int i = id - 2;
+        return i < (int) modes.size() ? modes[(size_t) i] : -1;
     }
 
     void setKind (int kind, bool notify = false)
@@ -221,7 +250,7 @@ public:
         suppressEvents = true;
         generatorField.setSelectedId (keepKind + 1, false);
         targetField.setSelectedId (1, false);
-        setFieldValue ("seed", 1.0);
+        setFieldValue ("seed", (double) upic::generatorDefaultSeed);
         setFieldValue ("t0", 0.0);
         const double fallback = juce::jlimit (0.2, 3600.0,
                                               pageDurationSeconds * 0.92);
@@ -392,9 +421,27 @@ public:
 
     void setTargetForTest (int mode, bool notify = true)
     {
-        const int id = mode <= -1 ? 1 : juce::jlimit (2, 4, mode + 2);
+        // U9h-d: the mode is looked up in the edge's table instead of shifted into
+        // an id, so a mode the canvas cannot hold lands on "Current tab" rather
+        // than on whichever option happened to be last - which is what the old
+        // clamp did, quietly asking for the bank and placing the arc on Live.
+        const auto& modes = upic::material_inspector::canvasModes();
+        int id = 1;
+        for (int i = 0; i < (int) modes.size(); ++i)
+            if (modes[(size_t) i] == mode) { id = 2 + i; break; }
         targetField.setSelectedId (id, false);
         if (notify) emitChanged();
+    }
+
+    // The captions the composer sees, so a row can compare them with the strip's
+    // words instead of trusting that both were written from the same list.
+    juce::StringArray targetOptionsForTest()
+    {
+        juce::StringArray texts;
+        auto& combo = targetField.getComboBox();
+        for (int i = 0; i < combo.getNumItems(); ++i)
+            texts.add (combo.getItemText (i));
+        return texts;
     }
 
     bool setNumberForTest (const juce::String& key, double value,

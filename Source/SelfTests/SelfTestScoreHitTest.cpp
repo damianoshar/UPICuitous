@@ -339,4 +339,81 @@ void upic::runScoreHitTestChecks (SelfTest& t)
                "R5.3 a click with the Zone tool selects the zone under the cursor",
                juce::String (rig.ed.getSelectedZone()));
     }
+
+    // --- U9b: the staircase the canvas paints is the one under the pointer ----
+    {
+        Rig rig;
+        rig.page.pitchGrain = 1;                       // the coarsest step the knob offers
+        upic::Arc a;
+        a.id = 1;
+        a.mode = 0;
+        a.waveformId = 7;
+        a.points = { { 1.0, 370.0 }, { 3.0, 370.0 } };  // half an octave above the grain's C4
+        rig.page.arcs.push_back (a);
+
+        // A grain of one division per octave leaves the pitch axis two places a
+        // line can be - C4 or the C above it - and a line drawn a tritone above
+        // the reference sits exactly between them, so whichever way the step
+        // rounds it lands half an octave away. The note records which way it
+        // went; none of the rows below depend on it. The canvas paints the arc
+        // there - the line and its point dots both wear the grain - and shows the
+        // drawn curve only as an overlay (the Cut tool's highlight, the selection
+        // box), so the distance between the two is how far a pointer can be from
+        // the line it sees.
+        const double painted = upic::applyTemperament (370.0, 1, upic::kDefaultRefFreq);
+        const auto onPainted = rig.at (2.0, painted);
+        const auto onStored = rig.at (2.0, 370.0);
+        const int gap = (int) std::abs (onPainted.y - onStored.y);
+        t.note ("hit test: a grain of 1 moves this line " + juce::String (gap) + " px, "
+                + juce::String (370.0, 1) + " Hz painted at " + juce::String (painted, 1) + " Hz");
+
+        check (gap > 12, "U9b a grain of one moves the painted line past the grab band",
+               juce::String (gap) + " px against 12 px");
+
+        check (contains (SelfTestAccess::arcsNear (rig.ed, onPainted), 1),
+               "U9b a grained page's arc is picked where its grain paints it",
+               juce::String (gap) + " px / "
+                   + juce::String (SelfTestAccess::arcsNear (rig.ed, onPainted).size()) + " hits");
+
+        // The same measurement cuts the other way. The step moves the line
+        // further than the band reaches, so once a grain has moved it a pointer
+        // on the curve the composer drew finds nothing: what is visible is what
+        // is editable and what is not visible is not. This row pins the cost
+        // rather than the grab, and it is the row the first draft of this block
+        // had the other way round - it asked for both positions to answer, which
+        // the pixel gap above says cannot be.
+        check (! contains (SelfTestAccess::arcsNear (rig.ed, onStored), 1),
+               "U9b under a coarse grain the drawn line is not what the pointer grabs",
+               juce::String (SelfTestAccess::arcsNear (rig.ed, onStored).size()) + " hits at "
+                   + juce::String (gap) + " px");
+
+        // The point dots wear the grain too - ScoreRenderer's stepFreq is the
+        // same step as the line's - so the dot-grab and the endpoint-grab have
+        // to follow it or they answer for a dot the user can see somewhere
+        // else. The probe is the arc's first point, at each of its two pitches.
+        const auto dotPainted = rig.at (1.0, painted);
+        const auto dotStored = rig.at (1.0, 370.0);
+
+        check (SelfTestAccess::pickPointRef (rig.ed, dotPainted) == "1:0",
+               "U9b a grained page's dot is grabbed where its grain paints it",
+               "'" + SelfTestAccess::pickPointRef (rig.ed, dotPainted) + "' at "
+                   + juce::String (gap) + " px");
+
+        check (SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted) == 1,
+               "U9b a grained page's endpoint is grabbed where its grain paints it",
+               juce::String (SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted)));
+
+        // The band is the same in both cases, so a page with no grain must not
+        // answer for the stepped position it never painted: without this row the
+        // ones above could be satisfied by a hit tester that grabs everything.
+        rig.page.pitchGrain = 0;
+        check (! contains (SelfTestAccess::arcsNear (rig.ed, onPainted), 1)
+                  && contains (SelfTestAccess::arcsNear (rig.ed, onStored), 1)
+                  && SelfTestAccess::pickPointRef (rig.ed, dotPainted).isEmpty()
+                  && SelfTestAccess::pickPointRef (rig.ed, dotStored) == "1:0"
+                  && SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted) == -1,
+               "U9b with no grain the arc is only where it was drawn",
+               juce::String (SelfTestAccess::arcsNear (rig.ed, onPainted).size()) + " at the stepped y, "
+                   + juce::String (SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted)) + " for the endpoint");
+    }
 }

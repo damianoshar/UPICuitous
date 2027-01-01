@@ -47,6 +47,36 @@ namespace upic
         return mb;
     }
 
+    // U7i: whether a slot with no audio is worth a place in the file. The bank is
+    // written at PieceCodec.h:563-564, and until this unit it was written through
+    // `if (s.loaded())` alone, so a slot the user tuned but never filled was not
+    // written at all and came back
+    // default-built - its Ref, its level and its direction included, which is the
+    // H7 rule ("the things that change the sound travel with the piece",
+    // Sample.h:29-34) broken for the fields that do not need audio to matter. The
+    // eight slots are fixed (MainComponent.h:1060) and most of them are usually
+    // empty, so writing all of them would add entries to every piece ever saved
+    // again. The rule is therefore: an empty slot travels only when it carries
+    // something a fresh slot does not have. The fields below are exactly the keys
+    // sampleSlotToVar writes; the audio is not one of them, because a slot that
+    // holds audio travels whatever it says. A Ref of 0 counts as carrying
+    // something: 0 is the file's own way of saying "not set", and the reader then
+    // takes it from the first arc that plays the slot (PieceCodec.h:272-288).
+    inline bool sampleSlotHasSettings (const SampleSlot& s)
+    {
+        const SampleSlot fresh;
+        return s.name != fresh.name
+            || s.sampleRate != fresh.sampleRate
+            || s.reversed != fresh.reversed
+            || s.refFreq != fresh.refFreq
+            || s.level != fresh.level
+            || s.gain != fresh.gain
+            || s.loopStart != fresh.loopStart
+            || s.loopEnd != fresh.loopEnd
+            || s.fadeInSec != fresh.fadeInSec
+            || s.fadeOutSec != fresh.fadeOutSec;
+    }
+
     // The slot as a piece file carries it. With includeAudio = false the
     // slot carries no audio - the recovery snapshot keeps the audio in a
     // sidecar file, so the piece JSON stays small and the audio is not

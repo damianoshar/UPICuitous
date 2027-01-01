@@ -84,9 +84,14 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     auto mcHolder = std::make_unique<MainComponent> (true);
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
-    check (mc.loadFromVar (juce::JSON::parse (piece)),
+    // U7m: the load and the count are sequenced, not raced - check()'s three arguments
+    // have unspecified evaluation order, and a detail built inline read the model before
+    // the load had run (it printed 1 page(s) over a two-page piece).
+    const bool loaded = mc.loadFromVar (juce::JSON::parse (piece));
+    const int pageCount = SelfTestAccess::pageCount (mc);
+    check (loaded,
            "R1.2 the bottom layout's piece loads",
-           juce::String (SelfTestAccess::pageCount (mc)) + " page(s)");
+           juce::String (pageCount) + " page(s)");
 
     // --- every viewport: the panels tile the window -------------------------
     for (const auto& vp : kBottomViewports)
@@ -489,6 +494,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         // keeps its 64 dp cell while the lower priority cells go.
         upic::layout::TabStripWidths widths;
         widths.osc = 64; widths.sample = 76; widths.live = 56; widths.pm = 64;
+        widths.bank = 58;
         widths.hints = 64; widths.env = 56; widths.wave = 64;
         widths.workspace = 88; widths.arcList = 64;
         widths.close = 64; widths.closeIcon = 32;
@@ -511,18 +517,33 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         // P3: a row that is too narrow for every cell hides them in the
         // priority order - the arc list and the workspace first, then the
-        // view toggles, then the phase modulation tab. The material tabs
-        // and the focus button stay.
+        // view toggles, then the material tabs added last. The first three
+        // material tabs and the focus button stay.
         const auto tightTabs = upic::layout::layoutTabStrip ({ 0, 0, 300, 26 }, 1.0f,
                                                               widths);
         check (! tightTabs.arcListVisible && ! tightTabs.workspaceVisible
                && ! tightTabs.waveVisible && ! tightTabs.envVisible
                && ! tightTabs.hintsVisible && ! tightTabs.pmVisible
+               && ! tightTabs.bankVisible
                && tightTabs.oscVisible && tightTabs.sampleVisible
                && tightTabs.liveVisible && tightTabs.scoreFocusVisible
                && ! tightTabs.scoreFocusIconOnly,
                "P3 the tab strip hides the low priority cells first",
                juce::String (tightTabs.scoreFocus.w) + " dp exit");
+
+        // U9h: the bank is the material tab the strip gives up first, so a row
+        // that still shows PM shows no bank - the strip can never read as
+        // "Osc, Sample, Live, Bank", which would call the bank the fourth
+        // material and undo the gap the mode number 4 already keeps.
+        const auto midTabs = upic::layout::layoutTabStrip ({ 0, 0, 350, 26 }, 1.0f,
+                                                            widths);
+        check (midTabs.pmVisible && ! midTabs.bankVisible
+               && ! midTabs.hintsVisible
+               && midTabs.oscVisible && midTabs.liveVisible
+               && midTabs.scoreFocusVisible && ! midTabs.scoreFocusIconOnly,
+               "U9h the tab strip gives up the bank tab before the PM tab",
+               juce::String (midTabs.bankVisible ? "bank shown" : "bank hidden") + ", "
+                 + (midTabs.pmVisible ? "PM shown" : "PM hidden"));
 
         const auto wideEd = upic::layout::layoutEditorColumn (
                                 { 0, 0, 200, 100 }, 1.0f, { 30, 30 }, true);
@@ -539,6 +560,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
     {
         upic::layout::TabStripWidths widths;
         widths.osc = 64; widths.sample = 76; widths.live = 56; widths.pm = 64;
+        widths.bank = 58;
         widths.hints = 64; widths.env = 56; widths.wave = 64;
         widths.workspace = 88; widths.arcList = 64;
         widths.close = 64; widths.closeIcon = 32;
@@ -546,20 +568,33 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         const auto allFit = upic::layout::layoutTabStrip ({ 0, 0, 800, 26 }, 1.0f,
                                                             widths, true);
         check (allFit.oscVisible && allFit.sampleVisible && allFit.liveVisible
-               && allFit.pmVisible && allFit.arcListVisible
+               && allFit.pmVisible && allFit.bankVisible && allFit.arcListVisible
                && allFit.workspaceVisible && allFit.waveVisible
                && allFit.envVisible && allFit.hintsVisible
                && ! allFit.overflowVisible,
                "snap: the tab strip has no 3-dot when every cell fits");
 
-        // 500 dp: the material tabs and the focus button stay, the two
+        // U9h: the bank's cell is the one right of PM's, so the strip reads
+        // Osc, Sample, Live, PM, Bank - the order of the modes with the gap
+        // at 4 left as the gap it is.
+        {
+            const auto rightOf = [] (const upic::layout::Rect& r) { return r.x + r.w; };
+            check (allFit.bank.x >= rightOf (allFit.pm)
+                   && allFit.pm.x >= rightOf (allFit.live)
+                   && allFit.bank.w == 56,
+                   "U9h the tab strip places the bank cell after the PM cell",
+                   juce::String (allFit.bank.x) + " / " + juce::String (allFit.pm.x));
+        }
+
+        // 560 dp: the material tabs and the focus button stay, the two
         // high-priority view toggles stay at their measured widths, the
         // other three move behind the 3-dot, which reserves its own cell.
-        const auto narrow = upic::layout::layoutTabStrip ({ 0, 0, 500, 26 }, 1.0f,
+        const auto narrow = upic::layout::layoutTabStrip ({ 0, 0, 560, 26 }, 1.0f,
                                                           widths, true);
         check (narrow.overflowVisible && ! narrow.arcListVisible
                && ! narrow.workspaceVisible && ! narrow.waveVisible
                && narrow.envVisible && narrow.hintsVisible && narrow.pmVisible
+               && narrow.bankVisible
                && narrow.oscVisible && narrow.sampleVisible && narrow.liveVisible
                && narrow.hints.w == 62 && narrow.env.w == 54
                && narrow.overflow.w == 32,
@@ -567,7 +602,7 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         const auto& ov = narrow.overflow;
         const auto rightOf = [] (const upic::layout::Rect& r) { return r.x + r.w; };
-        check (ov.x >= rightOf (narrow.pm) && rightOf (ov) <= narrow.env.x
+        check (ov.x >= rightOf (narrow.bank) && rightOf (ov) <= narrow.env.x
                && narrow.scoreFocusVisible && ! narrow.scoreFocusIconOnly,
                "snap: the tab strip's 3-dot sits between the tabs and the visible toggles");
 
@@ -576,6 +611,29 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
         check (tiny.scoreFocusVisible && tiny.scoreFocusIconOnly
                && ! tiny.overflowVisible && ! tiny.oscVisible,
                "snap: a tab strip too narrow for the 3-dot keeps the icon-only focus");
+    }
+
+    // --- U9h: the shell places the fifth tab -------------------------------
+    //
+    // The engine's rect only says where a cell would go; the shell has to ask
+    // for it. A tab the layout forgets to place sits at the origin and reads
+    // as a button in the wrong half of the window, so the row checks the
+    // button's own bounds against the PM tab's.
+    {
+        mc.setSize (1280, 800);
+
+        auto* bank = findComponentByName (mc, "Bank");
+        auto* pm   = findComponentByName (mc, "PM");
+        const auto score = SelfTestAccess::scoreBounds (mc);
+        const auto bb = bank != nullptr ? bank->getBounds() : juce::Rectangle<int>();
+        const auto pb = pm   != nullptr ? pm->getBounds()   : juce::Rectangle<int>();
+
+        check (bank != nullptr && pm != nullptr && bb.getWidth() > 0
+               && bb.getX() >= pb.getRight() && bb.getY() == pb.getY()
+               && bb.getBottom() <= score.getY() && bank->isVisible(),
+               "U9h the shell places the bank tab after the PM tab",
+               (bank == nullptr ? juce::String ("no bank tab") : bb.toString())
+                 + " / " + (pm == nullptr ? juce::String ("no PM tab") : pb.toString()));
     }
 
     // --- the arc list --------------------------------------------------------
@@ -617,6 +675,12 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
 
         auto* c0 = SelfTestAccess::workspaceCanvas (mc, 0);
         auto* c1 = SelfTestAccess::workspaceCanvas (mc, 1);
+        // U8: the piece's band sits above them, so the area is tiled by band +
+        // canvases. The tiling itself is unchanged - same width, same split, no
+        // gap, no overlap - and the band's rect is pinned rather than assumed.
+        // It travels into the same space the app places the canvases in, because
+        // the band is the workspace's own child and they are not.
+        const auto band = SelfTestAccess::workspaceOverviewBounds (mc).translated (ws.getX(), ws.getY());
         bool canvasesOk = c0 != nullptr && c1 != nullptr
                        && c0->isVisible() && c1->isVisible();
         if (canvasesOk)
@@ -624,16 +688,79 @@ void upic::runBottomLayoutCharacterizationChecks (upic::SelfTest& t)
             const auto a = c0->getBounds();
             const auto b = c1->getBounds();
             canvasesOk = ! a.isEmpty() && ! b.isEmpty()
-                       && a.getX() == ws.getX() && a.getY() == ws.getY()
-                       && a.getHeight() == ws.getHeight()
+                       && a.getX() == ws.getX()
+                       && a.getY() == ws.getY() + band.getHeight()
+                       && a.getHeight() == ws.getHeight() - band.getHeight()
                        && a.getRight() == b.getX()
                        && b.getRight() == ws.getRight()
-                       && b.getHeight() == ws.getHeight();
+                       && b.getHeight() == a.getHeight()
+                       && band.getX() == ws.getX() && band.getY() == ws.getY()
+                       && band.getWidth() == ws.getWidth()
+                       && band.getBottom() == a.getY()
+                       && band.getHeight() == TableauStrip::kIdealHeight;
         }
         check (canvasesOk, "R1.2 the workspace canvases tile its area",
                c0 != nullptr && c1 != nullptr
                  ? c0->getBounds().toString() + " / " + c1->getBounds().toString()
+                       + " / band " + band.toString()
                  : juce::String ("missing canvas"));
+
+        // U8: the band is the one readout that takes room off the canvas, so it
+        // can be declined - through the session rather than the button, because
+        // the property is what a reopened app reads and the room is what it
+        // either takes or gives back.
+        if (c0 != nullptr)
+        {
+            const auto shown = c0->getBounds();
+            auto settings = mc.sessionSettingsToVar();
+            const bool shownByDefault = (bool) settings.getProperty ("pieceBand", false);
+            settings.getDynamicObject()->setProperty ("pieceBand", false);
+            mc.sessionSettingsFromVar (settings);
+            mc.resized();
+            const auto declined = c0->getBounds();
+            const bool savedOff = ! (bool) mc.sessionSettingsToVar().getProperty ("pieceBand", true);
+            check (shownByDefault && savedOff
+                       && declined.getX() == shown.getX() && declined.getY() == shown.getY() - band.getHeight()
+                       && declined.getHeight() == shown.getHeight() + band.getHeight(),
+                   "U8 declining the band is a session property and its room goes to the canvas",
+                   "shown " + shown.toString() + " -> declined " + declined.toString()
+                       + " of band " + juce::String (band.getHeight ()) + " units");
+
+            settings = mc.sessionSettingsToVar();
+            settings.getDynamicObject()->setProperty ("pieceBand", true);
+            mc.sessionSettingsFromVar (settings);
+            mc.resized();
+            check (c0->getBounds() == shown,
+                   "U8 taking the decline back leaves the canvas where it was",
+                   c0->getBounds().toString());
+
+            // U8: the voice is a different ask from the room, and the difference is the whole point.
+            // Silencing the band must not take its thirty-four units back with it and must not hide
+            // it either - and because it is a session property like the decline, the two survive a
+            // reopen independently of each other.
+            const auto voicedBand = SelfTestAccess::workspaceOverviewBounds (mc);
+            settings = mc.sessionSettingsToVar();
+            const bool spokenByDefault = (bool) settings.getProperty ("pieceVoice", false);
+            settings.getDynamicObject()->setProperty ("pieceVoice", false);
+            mc.sessionSettingsFromVar (settings);
+            mc.resized();
+            const bool savedQuiet = ! (bool) mc.sessionSettingsToVar().getProperty ("pieceVoice", true);
+            check (spokenByDefault && savedQuiet && ! SelfTestAccess::workspaceBandSpoken (mc)
+                       && c0->getBounds() == shown
+                       && SelfTestAccess::workspaceOverviewBounds (mc) == voicedBand,
+                   "U8 silencing the band is a session property and takes no room with it",
+                   "canvas " + c0->getBounds().toString() + ", band "
+                       + SelfTestAccess::workspaceOverviewBounds (mc).toString() + ", voice "
+                       + (SelfTestAccess::workspaceBandSpoken (mc) ? "on" : "off"));
+
+            settings = mc.sessionSettingsToVar();
+            settings.getDynamicObject()->setProperty ("pieceVoice", true);
+            mc.sessionSettingsFromVar (settings);
+            check (SelfTestAccess::workspaceBandSpoken (mc) && c0->getBounds() == shown,
+                   "U8 the band's voice returns on its own and the canvas never moved",
+                   "voice " + juce::String (SelfTestAccess::workspaceBandSpoken (mc) ? "on" : "off")
+                       + ", canvas " + c0->getBounds().toString());
+        }
 
         SelfTestAccess::setWorkspaceSplit (mc, 0.3);
         mc.resized();

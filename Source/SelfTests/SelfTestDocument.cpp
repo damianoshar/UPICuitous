@@ -4,6 +4,8 @@
 #include "SelfTestAccess.h"
 #include "../UpicModel.h"
 
+#include <cmath>
+
 //==============================================================================
 // R0 (refactoring wave R0, part 2): the document characterization.
 //
@@ -124,6 +126,29 @@ namespace
         if (auto* arr = v.getProperty (property, juce::var()).getArray())
             return arr->size();
         return -1;
+    }
+
+    // U7i: the file's entry for a slot id, or a void var when the bank has none.
+    // The entry is found by the id it carries, not by its place, because the
+    // places are exactly what this unit changed.
+    juce::var slotEntry (const juce::var& piece, int id)
+    {
+        if (auto* arr = piece.getProperty ("samples", juce::var()).getArray())
+            for (const auto& sv : *arr)
+                if ((int) sv.getProperty ("id", -1) == id)
+                    return sv;
+        return {};
+    }
+
+    // How much audio the file says a slot holds, and whether it embedded any.
+    int entryFrames (const juce::var& entry)
+    {
+        return entry.isVoid() ? -1 : (int) entry.getProperty ("frames", -1);
+    }
+
+    bool entryHasAudio (const juce::var& entry)
+    {
+        return ! entry.isVoid() && entry.getProperty ("data", juce::var()).toString().isNotEmpty();
     }
 }
 
@@ -323,5 +348,142 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
                "P0.1f the page identities survive the round trip",
                juce::String (idSecond.pageIdForTest (0)) + ", "
                  + juce::String (idSecond.pageIdForTest (1)));
+    }
+
+    // --- U7i: an empty slot's settings ---------------------------------------
+    // The slot's Ref, its level and its direction change the sound, and the codec
+    // writes them (SampleCodec.h:98 and :144) - but the bank was written through
+    // `if (s.loaded())` (PieceCodec.h:563-564), so a slot with no audio had no entry to
+    // write them in.
+    // Every round trip - save and reopen, undo, redo, the recovery snapshot - gave
+    // such a slot back default-built, with kDefaultRefFreq 261.63 where the user had
+    // put another number, and with no message. U7h's own undo row measured it
+    // (gate50: `751.63 -> 261.63`); the arcs came back and the material did not.
+    //
+    // The rig is a slot that is never filled. The Sample tab's Ref writes the slot
+    // whether or not it holds audio (MainComponentControls.cpp:2782-2792 is guarded
+    // by the mode and the selection, not by loaded()), which is the whole point: a
+    // piece can name the unity point of material it has not got yet.
+    {
+        auto host = std::make_unique<MainComponent> (true);
+        auto& mc = *host;
+        mc.setSize (1280, 800);
+
+        const juce::String json =
+            "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+            "{\"id\":1,\"mode\":1,\"sampleId\":1,\"intensity\":1,\"refFreq\":220,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
+        check (mc.loadFromVar (juce::JSON::parse (json)),
+               "U7i the piece whose material was never loaded opens");
+
+        SelfTestAccess::sampleMaterialMode (mc);
+        SelfTestAccess::setScoreLayer (mc, 1);   // why both: SelfTestSnapshotPublisher.cpp:1388-1398
+        SelfTestAccess::selectSampleSlot (mc, 0);
+        const int sid = SelfTestAccess::slotId (mc, 0);
+
+        const auto untouched = mc.pieceToVar();
+        // U7l: the file carries no "samples" entry, so the slot the rig selects is one the
+        // reader pre-built - and since U7l it comes back with the Ref of the arc that plays
+        // it (220.0), which the writer then carries as an empty entry, because
+        // sampleSlotHasSettings (SampleCodec.h:65-78) counts a Ref that differs from a fresh
+        // slot's as a setting of its own. The row's point stands: nothing the user wrote put
+        // it there; the piece's own arc did.
+        const double slotRef0 = SelfTestAccess::slotRefFreq (mc, 0);
+        const auto entry0 = slotEntry (untouched, sid);
+        check (sid == 1 && std::abs (slotRef0 - 220.0) < 1e-6 && ! entry0.isVoid()
+                   && entryFrames (entry0) == 0 && ! entryHasAudio (entry0),
+               "U7i the rig's slot is empty, carries the arc's Ref, and the file names it",
+               "slot " + juce::String (sid) + " at " + juce::String (slotRef0, 2) + ", "
+                   + (entry0.isVoid() ? juce::String ("no entry") : juce::String ("an entry")));
+
+        const double want = 751.63;
+        SelfTestAccess::editRef (mc, want);
+
+        // Written at all, and written as an empty slot: the fix carries the
+        // settings, not a phantom take.
+        const auto tuned = mc.pieceToVar();
+        const auto entry = slotEntry (tuned, sid);
+        check (! entry.isVoid()
+                   && std::abs ((double) entry.getProperty ("ref", 0.0) - want) < 1e-3
+                   && entryFrames (entry) == 0 && ! entryHasAudio (entry),
+               "U7i an empty slot's Ref is written to the file, with no audio claimed",
+               (entry.isVoid() ? juce::String ("no entry for slot " + juce::String (sid))
+                               : "ref " + juce::String ((double) entry.getProperty ("ref", 0.0), 2)
+                                   + ", frames " + juce::String (entryFrames (entry))
+                                   + (entryHasAudio (entry) ? ", audio" : ", no audio"))
+                   + " (wanted " + juce::String (want, 2) + ", none)");
+
+        // The round trip the booking names. The second host is a reopened file: a
+        // slot that comes back at 261.63 is the fault, and so is a slot that comes
+        // back with audio the user never loaded.
+        auto again = std::make_unique<MainComponent> (true);
+        again->setSize (1280, 800);
+        const bool reopened = again->loadFromVar (tuned);
+        const auto back = slotEntry (again->pieceToVar(), sid);
+        check (reopened
+                   && std::abs (SelfTestAccess::slotRefFreq (*again, 0) - want) < 1e-3
+                   && entryFrames (back) == 0 && ! entryHasAudio (back),
+               "U7i an empty slot's Ref survives a save and a load",
+               reopened ? ("slot back at "
+                               + juce::String (SelfTestAccess::slotRefFreq (*again, 0), 2)
+                               + " (wanted " + juce::String (want, 2) + "), frames "
+                               + juce::String (entryFrames (back))
+                               + (entryHasAudio (back) ? ", audio" : ""))
+                        : juce::String ("the reopened piece did not load"));
+
+        // The whole bank, not just the one key: a field the file writes and the
+        // reader cannot bring back shows here as a second save that is not the
+        // first. The arcs follow the slot, so they are in the text too.
+        const auto firstText = juce::JSON::toString (tuned, false);
+        const auto secondText = juce::JSON::toString (again->pieceToVar(), false);
+        check (firstText == secondText,
+               "U7i the tuned empty slot saves, loads and saves again the same",
+               firstText == secondText ? juce::String()
+                                       : "first " + firstText.substring (0, 160)
+                                             + " / second " + secondText.substring (0, 160));
+
+        // The undo is the round trip the fault was found on. A step to 500, one
+        // drag to 660, and the drag taken back: what has to come back is the Ref
+        // the slot held when the drag began, because that is the state the history
+        // captured - the default the format hands an unwritten slot is not.
+        {
+            const double beforeDrag = 500.0;
+            SelfTestAccess::editRef (mc, beforeDrag);
+            const double held = SelfTestAccess::slotRefFreq (mc, 0);
+            SelfTestAccess::beginRefDrag (mc);
+            for (int i = 1; i <= 4; ++i)
+                SelfTestAccess::editRef (mc, held + 40.0 * (double) i);
+            SelfTestAccess::endRefDrag (mc);
+            const double dragged = SelfTestAccess::slotRefFreq (mc, 0);
+            SelfTestAccess::undoPiece (mc);
+            check (std::abs (SelfTestAccess::slotRefFreq (mc, 0) - beforeDrag) < 1e-3
+                       && std::abs (SelfTestAccess::arcRefFreq (mc, 0, 1) - beforeDrag) < 1e-3,
+                   "U7i undoing a Ref drag on an empty slot takes the Ref back",
+                   juce::String (dragged, 2) + " -> "
+                       + juce::String (SelfTestAccess::slotRefFreq (mc, 0), 2) + " (wanted "
+                       + juce::String (beforeDrag, 2) + "), arc at "
+                       + juce::String (SelfTestAccess::arcRefFreq (mc, 0, 1), 2));
+        }
+    }
+
+    // --- U7i: the byte guarantee this unit had to keep ------------------------
+    // Writing the empty slots is only allowed for the ones the user tuned: the
+    // eight slots are fixed and usually untouched, and entries for all of them
+    // would change what every piece ever saved looks like - the same protection
+    // that keeps `sequences` out of a piece that never made one (the WP2 comment).
+    {
+        auto plain = std::make_unique<MainComponent> (true);
+        plain->setSize (1280, 800);
+        const juce::String json =
+            "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+            "{\"id\":1,\"mode\":1,\"sampleId\":1,\"intensity\":1,"
+            "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
+        check (plain->loadFromVar (juce::JSON::parse (json)),
+               "U7i a piece nobody tuned a slot in opens");
+        const auto out = plain->pieceToVar();
+        check (countIn (out, "samples") == 0,
+               "U7i an untouched slot bank is still written with no entries at all",
+               juce::String (countIn (out, "samples")) + " entries, "
+                   + juce::JSON::toString (out.getProperty ("samples", juce::var()), false));
     }
 }

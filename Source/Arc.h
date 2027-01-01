@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <limits>
 #include <vector>
 
@@ -23,7 +24,12 @@ namespace upic
     //---------------- Arc (pitch curve on a page) ----------------
     // i = pen-pressure intensity multiplier for this point (0..1, 1 = no
     // pressure data). Playback interpolates it along the arc.
-    struct ArcPoint { double t = 0.0; double freq = 440.0; float i = 1.0f; };
+    struct ArcPoint
+    {
+        double t = 0.0; double freq = 440.0; float i = 1.0f;
+        bool operator== (const ArcPoint& other) const
+        { return t == other.t && freq == other.freq && i == other.i; }
+    };
 
     struct Arc
     {
@@ -32,7 +38,7 @@ namespace upic
         int envelopeId = 0;
         float intensity = 0.8f; // 0..1
         bool muted = false;
-        int mode = 0;            // 0 = osc (wavetable), 1 = sample varispeed, 2 = live input, 3 = PM (2-op phase mod)
+        int mode = 0;            // 0 = osc (wavetable), 1 = sample varispeed, 2 = live input, 3 = PM (2-op phase mod), 5 = additive bank
         int sampleId = 1;        // which sample slot to shift (mode 1)
         double refFreq = 261.63; // base pitch of the material / unison (mode 1/2)
         std::vector<ArcPoint> points; // sorted by t
@@ -75,6 +81,21 @@ namespace upic
         int    pmOps = 2;          // PM: 2 or 4 operators
         double pmR2 = 2.0, pmR3 = 3.0;  // PM: modulator ratios (4-op)
         double pmI2 = 1.0, pmI3 = 1.0;  // PM: stage indices (4-op)
+
+        //---------------- the additive bank (U9, mode 5) ----------------
+        // The machine's other oscillator kind was additive: "on the order of 64
+        // oscillators per page" (Pape, "Xenakis's UPIC", CJ 15(1) 1991, p.191) -
+        // one witness for the figure, and a per-page count borrowed here as a
+        // per-bank ceiling. The arc carries the bank's shape rather than
+        // sixty-four stored triples, because that is the rule the named banks in
+        // AdditiveVoice.h already apply; addCount is the growable half and stops
+        // at that ceiling. No panel draws one and no file format carries one yet -
+        // the backlog's U9e records what a fifth mode still has to move.
+        int    addCount = 0;         // partials, 0..64 (0 = an empty, silent bank)
+        double addRatioBase = 1.0;   // partial k sits at addRatioBase * (k + 1), or * (2k + 1)
+        double addRolloff = 0.5;     // amplitude falls as 1 / (1 + addRolloff * k)
+        bool   addOddOnly = false;   // the square-wave series rather than the sawtooth's
+        bool   addNormalise = true;  // keep a wide bank inside full scale
 
         //---------------- the discrete frequency space (v1.32) ----------------
         // The UPIC's frequency space could be "non-discrete" - the
@@ -135,6 +156,30 @@ namespace upic
         // save: a piece that is closed and opened again must still know
         // which document its arcs came from.
         GuerreroDocumentBinding documentBinding;
+
+        bool operator== (const Arc& other) const
+        {
+            return id == other.id && waveformId == other.waveformId
+                && envelopeId == other.envelopeId && intensity == other.intensity
+                && muted == other.muted && mode == other.mode
+                && sampleId == other.sampleId && refFreq == other.refFreq
+                && points == other.points && pitchMode == other.pitchMode
+                && reversed == other.reversed && waveUse == other.waveUse
+                && modRate == other.modRate && modDepth == other.modDepth
+                && pmRatio == other.pmRatio && pmIndex == other.pmIndex
+                && pmIndexEnv == other.pmIndexEnv && pmFeedback == other.pmFeedback
+                && pmOps == other.pmOps && pmR2 == other.pmR2 && pmR3 == other.pmR3
+                && pmI2 == other.pmI2 && pmI3 == other.pmI3
+                && addCount == other.addCount && addRatioBase == other.addRatioBase
+                && addRolloff == other.addRolloff && addOddOnly == other.addOddOnly
+                && addNormalise == other.addNormalise
+                && stepDivisions == other.stepDivisions && interp == other.interp && amplitudeTableId == other.amplitudeTableId
+                && modulatorArcId == other.modulatorArcId && modTarget == other.modTarget
+                && modArcDepth == other.modArcDepth && modAlign == other.modAlign
+                && channelId == other.channelId && space == other.space
+                && hasGuerrero == other.hasGuerrero && guerrero == other.guerrero
+                && documentBinding == other.documentBinding;
+        }
 
         // Fingerprints use a quantised representation because JSON's 15-digit
         // round-trip can change low floating-point bits without editing geometry.
@@ -417,4 +462,120 @@ namespace upic
         }
 
     };
+
+    //---------------- the named dynamics (U10) ----------------
+    // An UPIC arc carried a label, and the label was picked BEFORE the stroke
+    // was drawn: a waveform, an envelope, and an intensity taken from the
+    // ppp...fff list rather than read off a continuous dial. Médigue :129 has
+    // the 1976 programme asking for "a maximum amplitude chosen from the
+    // classical list: ppp to fff", and :134 says the user "has to define its
+    // 'label' ... and a maximum intensity from the classical list (ppp, pp, p
+    // ... ff, fff)". The clone has always let all three be chosen afterwards;
+    // putting the list in the model means the name, the step and the listing
+    // (U12) read one table instead of three opinions.
+    //
+    // The NAMES are the machine's. The NUMBERS below are not, and no source
+    // says they were: the machine offered no gauge to read them off. Barrett
+    // :349 asks that "the intensity scale on the right of the board should be
+    // explicitly calibrated in decibels (dB), since at the moment it is
+    // impossible to gauge the intensity in dB of an arc before having drawn
+    // it", and McCormack :142 finds the light pen "very difficult to position
+    // exactly on the numerical values setting for intensity ... on the scale
+    // which is user controlled across the drawing board" - values the operator
+    // laid out, not values the machine held. Eight of the corpus's files are
+    // image-only scans and five of those are the CIX documents that describe
+    // the machine from inside CEMAMu, so this is the absence of a table rather
+    // than proof that there was none. Either way the spacing below is this
+    // app's own convention, spread evenly over the dial's 1/100th, and the two
+    // U10b rows in SelfTestEditingTools.cpp pin it as a choice: an arc stores
+    // the float, so editing this table silently re-reads the names on every
+    // stroke already drawn as hand-set levels.
+    //
+    // The list belongs to the model, not to a widget: an arc still stores a
+    // float, and choosing a name is a snapping choice.
+    namespace dynamics
+    {
+        // "continuous" - a level that came off the dial, not out of the list.
+        constexpr int kContinuous = -1;
+
+        inline int count() { return 8; }
+
+        inline const char* name (int index)
+        {
+            static const char* const names[8] =
+                { "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff" };
+            return (index >= 0 && index < 8) ? names[index] : "";
+        }
+
+        /** The level a name means in this app, in the same 0..1 units as the
+            arc's intensity - this app's convention, not a figure the machine
+            carried (see the note above). Evenly spaced over the dial's usable
+            range and written to the dial's own 1/100th, so a slider set to a
+            name reads back as that name rather than as "continuous". */
+        inline double level (int index)
+        {
+            static const double levels[8] =
+                { 0.10, 0.23, 0.36, 0.49, 0.61, 0.74, 0.87, 1.00 };
+            if (index < 0) index = 0;
+            if (index > 7) index = 7;
+            return levels[index];
+        }
+
+        /** The name a level is nearest - for reading: it is what a listing
+            prints beside a level an arc carries. */
+        inline int nearest (double v)
+        {
+            if (! std::isfinite (v)) return 0;
+            int best = 0;
+            double bestGap = 1e9;
+            for (int i = 0; i < 8; ++i)
+            {
+                const double gap = std::abs (v - level (i));
+                if (gap < bestGap) { bestGap = gap; best = i; }
+            }
+            return best;
+        }
+
+        /** The name a level was taken from, or kContinuous when it is not one
+            of the list's own levels. */
+        inline int indexOf (double v)
+        {
+            const int i = nearest (v);
+            return std::abs (v - level (i)) <= 1e-6 ? i : kContinuous;
+        }
+
+        /** What choosing a name does to a level. */
+        inline float snap (float v)
+        {
+            if (! std::isfinite (v)) return v;
+            return (float) level (nearest ((double) v));
+        }
+
+        inline const char* nameFor (double v) { return name (nearest (v)); }
+
+        /** A level the way the machine would say it: its name when it is one
+            of the list's own, a percentage when it was set by hand. The label
+            a stroke is drawn under, the printed listing and the spoken reading
+            all use this one rule (U10, U12, U11). */
+        inline std::string reading (double v)
+        {
+            const int i = indexOf (v);
+            if (i >= 0) return std::string (name (i));
+            return std::to_string ((int) std::lround (std::clamp (v, 0.0, 1.0) * 100.0)) + "%";
+        }
+    }
+
+    /** U10: the label a stroke is drawn under - the material named in one
+        line, the wave, the envelope and the dynamic. A level that is not one
+        of the list's own shows as a percentage, which is the difference the
+        source draws: the machine's label was a name, not a reading. */
+    inline std::string materialLabel (const std::string& wave,
+                                      const std::string& env,
+                                      double level)
+    {
+        std::string s = (wave.empty() ? std::string ("-") : wave) + " / "
+                      + (env.empty()  ? std::string ("-") : env) + " / "
+                      + dynamics::reading (level);
+        return s;
+    }
 }

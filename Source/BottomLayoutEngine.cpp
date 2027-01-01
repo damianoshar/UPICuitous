@@ -158,6 +158,7 @@ namespace upic::layout
         const int samW  = scaled (widths.sample, scale);
         const int liveW = scaled (widths.live, scale);
         const int pmW   = scaled (widths.pm, scale);
+        const int bankW = scaled (widths.bank, scale);
         const int hintsW = scaled (widths.hints, scale);
         const int envW  = scaled (widths.env, scale);
         const int waveW = scaled (widths.wave, scale);
@@ -172,6 +173,7 @@ namespace upic::layout
         // view toggles, then the workspace and the arc list: the lowest
         // priority goes first when the row is too narrow.
         bool showOsc = true, showSample = true, showLive = true, showPm = true;
+        bool showBank = true;
         bool showHints = true, showEnv = true, showWave = true;
         bool showWs = true, showArc = true;
         int exitW = exitWide;
@@ -183,6 +185,7 @@ namespace upic::layout
             if (showSample) t += samW;
             if (showLive)   t += liveW;
             if (showPm)     t += pmW;
+            if (showBank)   t += bankW;
             if (showHints)  t += hintsW;
             if (showEnv)    t += envW;
             if (showWave)   t += waveW;
@@ -192,10 +195,15 @@ namespace upic::layout
         };
 
         struct Drop { bool* flag; };
+        // U9h: the bank yields before PM, which is the order the strip already
+        // keeps for a material added late - PM gave way to Live, Sample and Osc,
+        // and the bank gives way to PM as well. A tab the strip drops is not lost:
+        // in snap mode it goes behind the strip's own 3-dot, and selecting an arc
+        // of that material lights its tab and sets the layer without the button.
         const Drop drops[] =
         {
             { &showArc }, { &showWs }, { &showWave }, { &showEnv },
-            { &showHints }, { &showPm }
+            { &showHints }, { &showBank }, { &showPm }
         };
 
         if (snap)
@@ -286,6 +294,14 @@ namespace upic::layout
         {
             out.pm = reduced (removeFromLeft (tabs, pmW), 1, 1);
             out.pmVisible = true;
+        }
+        // U9h: the bank follows PM's cell and only when PM got one. A strip that
+        // showed Osc | Sample | Live | Bank would say the bank is the fourth
+        // material, which is the confusion the mode gap at 4 already forbids.
+        if (showBank && out.pmVisible && tabs.w >= bankW)
+        {
+            out.bank = reduced (removeFromLeft (tabs, bankW), 1, 1);
+            out.bankVisible = true;
         }
 
         // the focus button sits at the right end of the row.

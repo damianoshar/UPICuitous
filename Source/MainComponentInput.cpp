@@ -314,12 +314,14 @@ void MainComponent::ensureLiveInputFor(std::function<void(bool)> done)
     requestLiveInput(std::move(done));
 }
 
-// v1.8: the one tab strip above the canvas - each material (Osc / Sample /
-// Live) is a tab and its own canvas layer on the same page + timeline, so
-// the tabs double as the old Score / Live pitch layer switch.
+// v1.8: the one tab strip above the canvas - each material is a tab and its own
+// canvas layer on the same page + timeline (Osc / Sample / Live / PM, and the
+// Bank since U9h), so the tabs double as the old Score / Live pitch layer switch.
 void MainComponent::setMaterial(int m)
 {
-    drawMatMode = juce::jlimit(0, 3, m);
+    // U9g: the tab holds any of the five materials, and the gap at 4 closes onto
+    // PM here rather than per site, so the layer, the tab and the card agree.
+    drawMatMode = upic::material_inspector::canvasModeFor (m);
     score.setLayer(drawMatMode);
     // WP9: the workspace's canvases show the same material layer.
     for (auto& c : workspaceScores)
@@ -345,6 +347,9 @@ void MainComponent::syncMaterialTabs()
     matSampleTog.setToggleState(drawMatMode == 1, juce::dontSendNotification);
     matLiveTog.setToggleState(drawMatMode == 2, juce::dontSendNotification);
     matPmTog.setToggleState (drawMatMode == 3, juce::dontSendNotification);
+    // U9h: the fifth tab lights with the fifth material. Without it a bank arc's
+    // own selection left all four tabs dark, which read as no material at all.
+    matBankTog.setToggleState (drawMatMode == 5, juce::dontSendNotification);
 }
 
 void MainComponent::requestLiveInput(std::function<void(bool)> done)

@@ -833,6 +833,26 @@ namespace compositionlab::ui
             const bool hasSelection = getSelectedRow() >= 0;
             removeButton.setEnabled (isEnabled() && hasSelection);
             duplicateButton.setEnabled (isEnabled() && hasSelection);
+            syncCellNames();
+        }
+
+        // U11: a table cell has no caption of its own - the column's name above
+        // it and its place in the grid are what say what it holds, so those are
+        // the words a reader gets. Re-said whenever the rows change, so removing
+        // a row cannot leave the reader counting twice.
+        void syncCellNames()
+        {
+            for (size_t r = 0; r < rows.size(); ++r)
+            {
+                const auto& cells = rows[r]->cells;
+                for (size_t c = 0; c < cells.size() && c < columns.size(); ++c)
+                {
+                    const auto name = columns[c].caption + ", row "
+                                    + juce::String ((int) r + 1);
+                    if (auto* combo = cells[c].combo)   combo->setTitle (name);
+                    if (auto* editor = cells[c].editor) editor->setTitle (name);
+                }
+            }
         }
 
         int getContentWidth() const

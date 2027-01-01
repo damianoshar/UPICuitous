@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include <algorithm>
 #include "ArcListTheme.h"   // R5.25: the arc list's palette, at an edge of its own
+#include "Page.h"           // U12: the page listing reads the arcs themselves
 #include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
 #include "UpicTheme.h"      // the window's background
 #include "UiMetrics.h"
@@ -565,3 +566,101 @@ private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ArcListPanel)
 };
+
+//==============================================================================
+// U12: the page listing. The machine printed a list of the page's arcs
+// beside the bank sheets, one row per arc with six columns - "Arc / Env /
+// Int / X0 / Y0 / Canal" (McCormack :132-135). Every one of them is already
+// on the arc, so this is a report rather than a new part of the model.
+//
+// X0 and Y0 are the stroke's first point: the time across the page and the
+// pitch up it, which is what the tablet's two axes were. Int is the level
+// read as a name (U10) when it is one of the list's own, and as a percentage
+// when the level was set by hand.
+namespace upic
+{
+    struct ListingRow
+    {
+        juce::String arc, env, inten, x0, y0, canal;
+    };
+
+    inline const char* const* listingHeads (int& count)
+    {
+        static const char* const heads[6] = { "Arc", "Env", "Int", "X0", "Y0", "Canal" };
+        count = 6;
+        return heads;
+    }
+
+    inline std::vector<ListingRow> listingRows (const upic::Page& page)
+    {
+        std::vector<ListingRow> out;
+        out.reserve (page.arcs.size());
+        for (const auto& a : page.arcs)
+        {
+            ListingRow r;
+            r.arc   = juce::String (a.id);
+            r.env   = juce::String (a.envelopeId);
+            r.inten = juce::String (upic::dynamics::reading (a.intensity).c_str());
+            r.x0    = a.points.empty() ? juce::String ("-")
+                                       : juce::String (a.points.front().t, 2);
+            r.y0    = a.points.empty() ? juce::String ("-")
+                                       : juce::String (a.points.front().freq, 1);
+            r.canal = juce::String (a.channelId);
+            out.push_back (r);
+        }
+        return out;
+    }
+
+    /** The listing as it prints: a title, the column heads, then one padded
+        row per arc. The text is the same text the sheet carries and the same
+        reading the accessibility tree gives (U11), so the paper, the screen
+        and the voice cannot disagree about a page. */
+    inline juce::String arcListing (const upic::Page& page)
+    {
+        int cols = 0;
+        const char* const* heads = listingHeads (cols);
+        const auto rows = listingRows (page);
+        std::vector<juce::String> values[6];
+        for (const auto& r : rows)
+        {
+            values[0].push_back (r.arc);   values[1].push_back (r.env);
+            values[2].push_back (r.inten); values[3].push_back (r.x0);
+            values[4].push_back (r.y0);    values[5].push_back (r.canal);
+        }
+
+        int width[6];
+        juce::String line;
+        for (int c = 0; c < cols; ++c)
+        {
+            const juce::String head = heads[c];
+            width[c] = head.length();
+            for (const auto& v : values[c])
+                width[c] = juce::jmax (width[c], v.length());
+        }
+        auto pad = [] (const juce::String& text, int w)
+        {
+            juce::String s = text;
+            while (s.length() < w) s += " ";
+            return s;
+        };
+
+        juce::String out = "Page listing - " + juce::String ((int) rows.size())
+                         + " arc(s)\n";
+        for (int c = 0; c < cols; ++c)
+            out += pad (heads[c], width[c] + 2);
+        out += "\n";
+        for (int c = 0; c < cols; ++c)
+            line += juce::String ("-", width[c] + 2);
+        out += line + "\n";
+
+        for (size_t i = 0; i < rows.size(); ++i)
+        {
+            for (int c = 0; c < cols; ++c)
+                out += pad (values[c][i], width[c] + 2);
+            out += "\n";
+        }
+        if (rows.empty())
+            out += "No arcs on this page.\n";
+        return out;
+    }
+}

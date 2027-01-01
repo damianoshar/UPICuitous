@@ -147,11 +147,12 @@ void upic::runTextThemeChecks (upic::SelfTest& t)
         // smoothing and the clock.
         checkLabels ("the window's toolbar labels",
                      {
-                         findUnnamedLabel (root, "Scrub len"),
+                         findUnnamedLabel (root, "Scrub length"),
                          findUnnamedLabel (root, "Crossfade"),
                          findUnnamedLabel (root, "Release tail"),
                          findUnnamedLabel (root, "Hold grain"),
                          findUnnamedLabel (root, "Grain"),
+                         findUnnamedLabel (root, "Intensity"),
                          findUnnamedLabel (root, "Smooth"),
                          dynamic_cast<juce::Label*> (findByName (root, "timeLab"))
                      },
@@ -177,9 +178,9 @@ void upic::runTextThemeChecks (upic::SelfTest& t)
         checkLabels ("the window's material labels",
                      {
                          findUnnamedLabel (root, "Slot"),
-                         findUnnamedLabel (root, "Ref"),
+                         findUnnamedLabel (root, "Reference"),
                          dynamic_cast<juce::Label*> (findByName (root, "samplePitchLab")),
-                         findUnnamedLabel (root, "In")
+                         findUnnamedLabel (root, "Input")
                      },
                      secondary);
 

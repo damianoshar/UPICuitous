@@ -86,7 +86,9 @@ inline void runWP7RealtimeChecks (SelfTest& t)
                     peak = juce::jmax (peak, std::abs (out.getSample (c, i)));
             check (peak > 0.001f && peak <= 1.5f,
                    "wp7 realtime: the preview renders audio",
-                   juce::String (peak, 3) + " peak");
+                   juce::String (peak, 3) + " peak (U19: this fixture loads no piece, so master is the"
+                       + " member default 0.8 and the output stage's ceiling is 0.9 x 0.8 = 0.72; the 1.5"
+                       + " bound is the slider's top, not a level this row can reach)");
 
             // The original side follows the same immutable route and must be
             // allocation-free too, including its first block after the A/B

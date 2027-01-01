@@ -84,6 +84,7 @@
         <FILE id="sSm70" name="SelfTestSampleMaterial.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestSampleMaterial.cpp"/>
         <FILE id="sLi71" name="SelfTestLiveInput.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestLiveInput.cpp"/>
         <FILE id="sPm72" name="SelfTestPhaseModulation.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestPhaseModulation.cpp"/>
+        <FILE id="sAd95" name="SelfTestAdditiveVoice.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestAdditiveVoice.cpp"/>
         <FILE id="sOc73" name="SelfTestOverlayCard.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestOverlayCard.cpp"/>
         <FILE id="sCt74" name="SelfTestCardTheme.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCardTheme.cpp"/>
         <FILE id="sCp75" name="SelfTestCurvePlot.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestCurvePlot.cpp"/>
@@ -221,6 +222,7 @@
       <FILE id="saMa70" name="SampleMaterial.h" compile="0" resource="0" file="Source/SampleMaterial.h"/>
       <FILE id="liIn71" name="LiveInput.h" compile="0" resource="0" file="Source/LiveInput.h"/>
       <FILE id="phMo72" name="PhaseModulation.h" compile="0" resource="0" file="Source/PhaseModulation.h"/>
+      <FILE id="adV96" name="AdditiveVoice.h" compile="0" resource="0" file="Source/AdditiveVoice.h"/>
       <FILE id="ovCa73" name="OverlayCard.h" compile="0" resource="0" file="Source/OverlayCard.h"/>
       <FILE id="caTh74" name="CardTheme.h" compile="0" resource="0" file="Source/CardTheme.h"/>
       <FILE id="cuPl75" name="CurvePlot.h" compile="0" resource="0" file="Source/CurvePlot.h"/>

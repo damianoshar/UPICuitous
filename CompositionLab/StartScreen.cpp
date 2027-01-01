@@ -56,6 +56,7 @@ StartScreen::StartScreen()
     templateField.addOption ("Slow 3/4", 3);
     templateField.addOption ("Fast 5/16", 4);
     templateField.setSelectedId (1);
+    templateField.setTooltip ("The shape of the composition the lab starts from");
     templateField.onChange = [this] { applyTemplate(); };
     addAndMakeVisible (templateField);
 

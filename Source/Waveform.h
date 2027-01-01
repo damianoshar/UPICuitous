@@ -71,6 +71,12 @@ namespace upic
             return samples[(size_t)i0] * (1.0f - f) + samples[(size_t)i1] * f;
         }
 
+        bool operator== (const Waveform& other) const
+        {
+            return id == other.id && name == other.name && colour == other.colour
+                && samples == other.samples;
+        }
+
         // R2.7: the file format of a wave is a different thing from what a
         // wave is. It lives at the edge (Source/WaveformCodec.h), where the
         // JUCE value types are kept.

@@ -732,6 +732,8 @@ namespace upic
 
         // Geometry.
         curveBox.setTextWhenNothingSelected ("No curve selected");
+        curveBox.setTooltip ("Curve\nthe envelope, seed or thread whose knots the "
+                             "table below edits");
         curveBox.onChange = [this] { loadKnotsForCurve (curveBox.getSelectedItemIndex()); };
         addAndMakeVisible (curveBox);
 
@@ -785,7 +787,20 @@ namespace upic
 
         // Rhythm (structured inputs: grid list, yacente list, repeat/policy/seed).
         threadBox.setTextWhenNothingSelected ("No thread selected");
-        threadBox.onChange = [this] { loadMaterialAssignment(); };
+        // U11: the workbench's pickers carry no caption of their own, so the
+        // words a reader gets are the ones the control holds.
+        threadBox.setTooltip ("Thread\nwhich thread's grid, yacente and repeat "
+                              "the rhythm section works on");
+        // The merge composes rather than chooses: upstream's onChange reloads the
+        // material assignment (874150d), ours names the preview button the moment a
+        // thread is chosen. Either half alone loses one of the two - the assignment
+        // display, or the row U11 pins.
+        threadBox.onChange = [this]
+        {
+            loadMaterialAssignment();
+            if (auto* c = getDocument(); c != nullptr && c->hasDocument())
+                previewButton.setTooltip ("Preview thread realisation and materials");
+        };
         addAndMakeVisible (threadBox);
 
         gridField.setValidator ([] (const juce::String& text)
@@ -845,6 +860,8 @@ namespace upic
 
         // Voices (M3).
         voiceBox.setTextWhenNothingSelected ("No thread selected");
+        voiceBox.setTooltip ("Thread to transform\nwhich thread the transform "
+                             "below is applied to");
         addAndMakeVisible (voiceBox);
 
         transformField.setOptions ({ "Invert pitch", "Retrograde time",
@@ -900,6 +917,7 @@ namespace upic
         addAndMakeVisible (voiceResult);
 
         seedBox.setTextWhenNothingSelected ("No seed selected");
+        seedBox.setTooltip ("Seed\nwhich seed is sent to the voices");
         addAndMakeVisible (seedBox);
 
         voiceCountField.setValue (4.0, false);
@@ -926,6 +944,7 @@ namespace upic
 
         // Event editing (A4) - structured fields, no raw line parser.
         eventBox.setTextWhenNothingSelected ("No event selected");
+        eventBox.setTooltip ("Event\nwhich event the form below edits");
         eventBox.onChange = [this] { loadEventForm (eventBox.getSelectedItemIndex()); };
         addAndMakeVisible (eventBox);
 
@@ -1037,6 +1056,8 @@ namespace upic
         materialBox.addItem ("Held (B)", 2);
         materialBox.addItem ("Repeated (C)", 3);
         materialBox.setSelectedItemIndex (0, juce::dontSendNotification);
+        materialBox.setTooltip ("Material\nwhich of the three textures the "
+                                "assigned thread's events play");
         addAndMakeVisible (materialBox);
 
         assignButton.setButtonText ("Assign material");
@@ -1063,6 +1084,7 @@ namespace upic
 
         // Masses (M3) - structured window, scales and thread references.
         massBox.setTextWhenNothingSelected ("No mass selected");
+        massBox.setTooltip ("Mass\nwhich mass the window and scales below edit");
         massBox.onChange = [this] { loadMassForm (massBox.getSelectedItemIndex()); };
         addAndMakeVisible (massBox);
 
@@ -1119,6 +1141,8 @@ namespace upic
 
         // Form, textures and provenance (M4) - structured controls.
         sectionBox.setTextWhenNothingSelected ("No section selected");
+        sectionBox.setTooltip ("Section\nwhich section's form, textures and "
+                               "provenance are shown below");
         sectionBox.onChange = [this] { loadSectionForm (sectionBox.getSelectedItemIndex()); };
         addAndMakeVisible (sectionBox);
 

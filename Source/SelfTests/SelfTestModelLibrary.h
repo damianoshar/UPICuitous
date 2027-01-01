@@ -434,7 +434,11 @@ void upic::runLibraryModelChecks (upic::SelfTest& t)
         const int depth1 = mc.undoDepth();
         check (waveEd != nullptr && ! waveEd->beginEdit(),
                "library: the wavetable editor cancels a fork at the cap");
-        check (envEd != nullptr && ! envEd->beginEdit(),
+        // U7m: beginEdit is hoisted into its own statement so the detail's four reads
+        // describe the state after the cancelled fork; the null guard stays with the
+        // call, because && is what sequences them.
+        const bool envCancelled = envEd != nullptr && ! envEd->beginEdit();
+        check (envCancelled,
                "library: the envelope editor cancels a fork at the cap",
                juce::String ((int) SelfTestAccess::envelopes (mc).size()) + "/"
                + juce::String (SelfTestAccess::document (mc).selection().envelope) + "/"

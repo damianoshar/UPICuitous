@@ -58,6 +58,7 @@ juce::int64 processPeakWorkingSet()
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <typeinfo>
 #include <set>
 #include <utility>
 
@@ -13072,6 +13073,97 @@ public:
             std::cout << (ok ? "layout: Tabs/Grid switch, wrapped rows, grid at 560x420, "
                                "seven vertically scrollable tab pages"
                              : "FAIL the layout check")
+                      << std::endl;
+            if (! ok)
+                setApplicationReturnValue (1);
+            quit();
+            return;
+        }
+
+        const int a11yCheck = args.indexOf ("--a11y-check");
+        if (a11yCheck >= 0)
+        {
+            upic::GuerreroDocument doc;
+            auto labStorage = std::make_unique<CompositionLabComponent>();
+            auto& lab = *labStorage;
+            lab.setStandalonePlayback (false);
+            lab.setDocument (&doc);
+            lab.setSize (1280, 800);
+
+            bool ok = true;
+            juce::String states;
+            auto countTree = [&lab, &ok, &states] (const juce::String& what)
+            {
+                std::vector<juce::Component*> comps;
+                upic::a11y::collect (lab, comps);
+                int total = 0;
+                int anonymous = 0;
+                for (auto* c : comps)
+                    if (c != nullptr && upic::a11y::isInteractive (*c) && c->isVisible())
+                    {
+                        ++total;
+                        if (c->getTitle().isEmpty())
+                            ++anonymous;
+                    }
+                states += (states.isEmpty() ? "" : "; ") + what + ": "
+                              + juce::String (total) + " interactive, "
+                              + juce::String (anonymous) + " anonymous";
+                if (anonymous > 0)
+                {
+                    ok = false;
+                    for (auto* c : comps)
+                        if (c != nullptr && upic::a11y::isInteractive (*c)
+                                && c->isVisible() && c->getTitle().isEmpty())
+                        {
+                            juce::String chain;
+                            for (auto* p = c->getParentComponent();
+                                 p != nullptr && p != (juce::Component*) &lab;
+                                 p = p->getParentComponent())
+                                chain = (p->getTitle().isNotEmpty()
+                                             ? p->getTitle()
+                                             : juce::String (typeid (*p).name()))
+                                            + " > " + chain;
+                            const juce::String text
+                                = dynamic_cast<juce::Button*> (c) != nullptr
+                                      ? dynamic_cast<juce::Button*> (c)->getButtonText()
+                                      : juce::String();
+                            const juce::String comboText
+                                = dynamic_cast<juce::ComboBox*> (c) != nullptr
+                                      ? dynamic_cast<juce::ComboBox*> (c)->getText()
+                                      : juce::String();
+                            std::cout << "  anonymous [" << typeid (*c).name()
+                                      << "] " << chain << " text:" << text
+                                      << " comboText:" << comboText
+                                      << " tip:" << upic::a11y::tooltipOf (*c)
+                                      << " name:" << c->getName()
+                                      << " labelBeside:" << upic::a11y::labelBeside (*c)
+                                      << '\n';
+                        }
+                }
+            };
+
+            // The start screen first: it overlays the body, and the first tab
+            // page is already the current one from the constructor's addTab.
+            // Then the starter composition, then each tab selected in turn -
+            // the tab component re-attaches only the page it shows, so a
+            // whole-tree count would answer zero for the other pages while
+            // measuring nothing; the page's naming pass runs in selectTab,
+            // and this gate is what holds that rule in place.
+            countTree ("the start screen");
+            compositionlab::StarterOptions options;
+            options.name = "A11y check";
+            lab.createStarter (options);
+            const char* tabNames[6] = { "Generate", "Modulate", "Reduce",
+                "3D station", "Export", "Voices" };
+            for (int tab = 0; tab < 6; ++tab)
+            {
+                lab.selectTab (tab);
+                countTree (juce::String ("the ") + tabNames[tab] + " tab");
+            }
+
+            std::cout << (ok ? "a11y: every interactive control the laboratory shows is named - "
+                               + states
+                             : "FAIL the laboratory's accessibility naming - " + states)
                       << std::endl;
             if (! ok)
                 setApplicationReturnValue (1);

@@ -5,6 +5,7 @@
 #include "../ArcCodec.h"
 #include "../PageCodec.h"
 #include "../ScoreEditingTools.h"
+#include "../FreqSpace.h"     // U7: the grain a parked pen inherits from the page
 #include "../ScoreGestureTheme.h"
 
 #include <array>
@@ -231,7 +232,309 @@ void upic::runEditingToolChecks (SelfTest& t)
                                          + juce::String (rig.page.arcs.front().envelopeId));
     }
 
-    // --- the stroke's layer ---------------------------------------------------
+    // --- the label the stroke is drawn under (U10) ---------------------------
+    // The machine's label - wave, envelope, dynamic - was chosen before the
+    // line existed, and its intensity came from the ppp...fff list rather than
+    // off a dial. So the list is a table the model owns, and a stroke drawn
+    // under a name is born with that name's level.
+    {
+        bool listOk = upic::dynamics::count() == 8
+                   && std::string (upic::dynamics::name (0)) == "ppp"
+                   && std::string (upic::dynamics::name (7)) == "fff";
+        bool monotonic = true, named = true;
+        for (int i = 1; i < upic::dynamics::count(); ++i)
+        {
+            if (! (upic::dynamics::level (i) > upic::dynamics::level (i - 1))) monotonic = false;
+            if (upic::dynamics::name (i)[0] == '\0') named = false;
+        }
+        for (int i = 0; i < upic::dynamics::count(); ++i)
+            if (upic::dynamics::indexOf (upic::dynamics::level (i)) != i) named = false;
+        check (listOk && monotonic && named,
+               "U10 the dynamic list is the machine's eight names, quietest first",
+               juce::String (upic::dynamics::count ()) + " names");
+        check (upic::dynamics::indexOf (0.5) == upic::dynamics::kContinuous
+                   && std::abs (upic::dynamics::snap (0.62f)
+                                - (float) upic::dynamics::level (4)) < 1e-6f,
+               "U10 a level between the names is not a name, and snaps to the nearest",
+               juce::String (upic::dynamics::nameFor (0.5)));
+    }
+
+    // --- the eight numbers are the app's, not the machine's (U10b) -----------
+    // Médigue gives the list of names (:129, 134) and no table of levels; Barrett
+    // (:349) says the board's intensity scale was not calibrated in decibels and
+    // that an arc's intensity could not be gauged before it was drawn. So the
+    // spacing in upic::dynamics::level is a convention this app chose. These rows
+    // do not argue for it - they pin it, so that changing the table reads as a
+    // decision about the scores already saved rather than as a correction towards
+    // the machine. An arc stores the float, so a moved table silently turns the
+    // names on old strokes into hand-set levels.
+    {
+        bool even = std::abs (upic::dynamics::level (0) - 0.10) < 1e-9
+                 && std::abs (upic::dynamics::level (7) - 1.00) < 1e-9;
+        for (int i = 1; i < upic::dynamics::count() && even; ++i)
+        {
+            const double gap = upic::dynamics::level (i) - upic::dynamics::level (i - 1);
+            if (! (gap > 0.119 && gap < 0.131)) even = false;
+        }
+        check (even,
+               "U10b the eight levels are the app's own evenly-spaced convention",
+               juce::String (upic::dynamics::level (0)) + " .. "
+                   + juce::String (upic::dynamics::level (7)));
+
+        // The dial writes its own 1/100th into a float, and the arc stores a float.
+        // A name whose level did not survive that round trip would label the stroke
+        // at its birth and read back as "continuous" forever after.
+        bool survives = true;
+        for (int i = 0; i < upic::dynamics::count(); ++i)
+            if (upic::dynamics::indexOf ((double) (float) upic::dynamics::level (i)) != i)
+                survives = false;
+        check (survives,
+               "U10b a name's level survives the arc's float and still reads as the name",
+               juce::String (upic::dynamics::nameFor ((double) (float) upic::dynamics::level (3))));
+    }
+    {
+        const std::string under = upic::materialLabel ("Sine", "AD",
+                                                       upic::dynamics::level (4));
+        const std::string byHand = upic::materialLabel ("Sine", "AD", 0.5);
+        check (under == "Sine / AD / mf",
+               "U10 the label names the material in words",
+               juce::String (under));
+        check (byHand == "Sine / AD / 50%",
+               "U10 a level set by hand is read, not named",
+               juce::String (byHand));
+    }
+    {
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Draw);
+        rig.ed.setCurrentVoice (2, 1, 0.8f, 0, 1, 440.0);
+        check (rig.ed.getCurrentDynamic() == upic::dynamics::kContinuous,
+               "U10 a dial level leaves the pending stroke unnamed");
+
+        rig.ed.setCurrentDynamic (1);              // "pp"
+        const juce::Point<float> p0 (100.0f, 100.0f);
+        const juce::Point<float> p1 (300.0f, 140.0f);
+        down (rig, p0);
+        drag (rig, p1, p0);
+        up (rig, p1, p0);
+
+        check (! rig.page.arcs.empty()
+                   && rig.page.arcs.front().intensity
+                         == (float) upic::dynamics::level (1)
+                   && upic::dynamics::indexOf (rig.page.arcs.front().intensity) == 1,
+               "U10 a stroke drawn under a name carries that name's level",
+               rig.page.arcs.empty()
+                   ? juce::String ("no arc")
+                   : juce::String (rig.page.arcs.front().intensity, 3)
+                         + " vs " + juce::String ((float) upic::dynamics::level (1), 3));
+
+        // and a dial level still draws exactly what the dial says
+        Rig hand;
+        hand.ed.setTool (ScoreEditor::Draw);
+        hand.ed.setCurrentVoice (2, 1, 0.53f, 0, 1, 440.0);
+        down (hand, p0);
+        drag (hand, p1, p0);
+        up (hand, p1, p0);
+        check (! hand.page.arcs.empty()
+                   && std::abs (hand.page.arcs.front().intensity - 0.53f) < 1e-6f,
+               "U10 a stroke drawn without a name keeps the dial's level",
+               hand.page.arcs.empty()
+                   ? juce::String ("no arc")
+                   : juce::String (hand.page.arcs.front().intensity, 3));
+    }
+
+    // --- the selection, stepped by keyboard (U11) -----------------------------
+    // A blind workshop moves through the page by ear: the arrows step the
+    // selection from arc to arc, and the canvas says the one that lands.
+    {
+        Rig rig;
+        rig.ed.setTool (ScoreEditor::Draw);
+        rig.ed.setCurrentVoice (2, 1, 0.8f, 0, 1, 440.0);
+        const juce::Point<float> a0 (100.0f, 120.0f), a1 (240.0f, 160.0f);
+        const juce::Point<float> b0 (420.0f, 220.0f), b1 (560.0f, 260.0f);
+        down (rig, a0); drag (rig, a1, a0); up (rig, a1, a0);
+        down (rig, b0); drag (rig, b1, b0); up (rig, b1, b0);
+        check (rig.page.arcs.size() == 2,
+               "U11 the stepping test has two arcs to walk",
+               juce::String ((int) rig.page.arcs.size()));
+
+        const juce::ModifierKeys ctrl (juce::ModifierKeys::ctrlModifier);
+        const auto step = [&rig, ctrl] (int code)
+        { return rig.ed.keyPressed (juce::KeyPress (code, ctrl, 0)); };
+        const auto landed = [&rig]
+        { return rig.ed.getSelectedArc(); };
+        const int firstId = rig.page.arcs.empty() ? -1 : rig.page.arcs.front().id;
+
+        rig.ed.setSelectedArc (-1);
+        const bool fwd = step (juce::KeyPress::rightKey);
+        check (rig.page.arcs.size() == 2 && fwd && landed() == firstId,
+               "U11 Ctrl+Right takes the first arc when none is chosen",
+               juce::String (fwd ? 1 : 0) + ", arc " + juce::String (landed()));
+        check (rig.page.arcs.size() == 2
+                   && rig.ed.accessibilityReading()
+                        == upic::arcReading (rig.page.arcs.front()),
+               "U11 the canvas says the arc the selection landed on",
+               rig.ed.accessibilityReading());
+
+        if (rig.page.arcs.size() == 2)
+        {
+            step (juce::KeyPress::rightKey);
+            check (landed() == rig.page.arcs[1].id,
+                   "U11 Ctrl+Right walks to the next arc in time order",
+                   juce::String (landed()));
+            check (step (juce::KeyPress::leftKey) && landed() == firstId,
+                   "U11 Ctrl+Left walks back");
+            rig.ed.setSelectedArc (firstId);
+            check (! step (juce::KeyPress::leftKey) && landed() == firstId,
+                   "U11 the first arc has nowhere further back to go",
+                   juce::String (landed()));
+        }
+
+        // --- the pen as instrument (U7), parked on the same page ---------------
+        // The machine's pen was its only controller, and a pen parked on an arc
+        // sustained it (McCormack :129-131). The two halves the clone can ship
+        // are decided without a device at all: what a hovering pen sounds, and
+        // where a press lands. The arc's points are set rather than left to the
+        // stroke's snapping, so every expectation below is a number the test chose.
+        using PK = ScoreEditor::PointerKind;
+        const bool parkable = rig.page.arcs.size() == 2
+                                  && rig.page.arcs.front().points.size() >= 2;
+        check (parkable, "U7 the hovering test has an arc to park on",
+               juce::String ((int) rig.page.arcs.size()));
+
+        // What the canvas asks the host to sound, recorded rather than played.
+        int calls = 0, stops = 0;
+        double lastHz = -1.0;
+        float lastLevel = -1.0f;
+        rig.ed.onDrawingTone = [&calls, &stops, &lastHz, &lastLevel] (double hz, float level)
+        {
+            ++calls;
+            if (hz <= 0.0) ++stops;
+            lastHz = hz; lastLevel = level;
+        };
+        rig.ed.setLiveAudition (true);
+        const juce::Point<float> emptyPaper (700.0f, 60.0f);
+        // Hovering away and back is how the suite clears the tone: the pen's tone
+        // is one channel, and it is throttled while it holds.
+        const auto park = [&rig, &emptyPaper] (juce::Point<float> p)
+        { rig.ed.penHover (PK::pen, emptyPaper);
+          return rig.ed.penHover (PK::pen, p); };
+
+        if (parkable)
+        {
+            auto& arc = rig.page.arcs.front();
+            const double t0 = arc.points.front().t, t1 = arc.points.back().t;
+            arc.points = { { t0, 880.0, 0.9f }, { t1, 550.0, 0.4f } };
+            arc.intensity = 0.8f;
+            const juce::Point<float> onArc
+            {
+                0.5f * (rig.ed.timeToX (t0) + rig.ed.timeToX (t1)),
+                0.5f * (rig.ed.freqToY (880.0) + rig.ed.freqToY (550.0))
+            };
+            // Halfway along a segment that is straight in log2 pitch the arc
+            // reads the geometric mean of its ends; its pressure curve, which is
+            // straight in time, reads the arithmetic one.
+            const double midHz = std::sqrt (880.0 * 550.0);
+
+            rig.playhead = 3.25;
+            const bool sounded = park (onArc);
+            check (sounded && lastHz > 0.0,
+                   "U7 a pen parked on an arc holds that note",
+                   juce::String (lastHz, 1) + " Hz");
+            check (std::abs (lastHz - midHz) < 0.5,
+                   "U7 the parked pen sounds the arc's own pitch at that moment",
+                   juce::String (lastHz, 2) + " vs " + juce::String (midHz, 2));
+            check (std::abs (lastLevel - 0.52f) < 2e-3f,
+                   "U7 the parked pen takes the arc's own level",
+                   juce::String (lastLevel, 3) + " vs 0.520");
+            check (rig.playhead == 3.25,
+                   "U7 hovering the pen does not move the transport",
+                   juce::String (rig.playhead, 3));
+
+            // The pen sustains the curve, it does not audition a height: parked
+            // eight pixels above the line - still inside the arc's grab band - the
+            // note is the arc's rather than the row's.
+            const juce::Point<float> above (onArc.x, onArc.y - 8.0f);
+            park (above);
+            check (std::abs (lastHz - midHz) < 0.5
+                       && rig.ed.yToFreq (above.y) > lastHz + 5.0,
+                   "U7 a pen parked above the line still sounds the line",
+                   juce::String (lastHz, 1) + " Hz, row "
+                       + juce::String (rig.ed.yToFreq (above.y), 1));
+
+            // The page's grain is in the reading because it is in the sound (U9):
+            // a parked pen says the pitch the page would play, not the one drawn.
+            rig.page.pitchGrain = 48;
+            const double stepped = upic::applyTemperament (midHz, 48, upic::kDefaultRefFreq);
+            park (onArc);
+            check (std::abs (lastHz - stepped) < 1e-3 && std::abs (stepped - midHz) > 1e-6,
+                   "U7 a grained page lends its staircase to the hovering pen",
+                   juce::String (lastHz, 2) + " vs " + juce::String (midHz, 2));
+            rig.page.pitchGrain = 0;
+
+            // U9's order again: the grain steps the drawn curve, then the arc's
+            // own level multiplies in - so 0.65 becomes 2/3 and lands at 0.533.
+            rig.page.ampGrain = 4;
+            const float grained = upic::applyAmplitudeGrain (0.65f, 4) * 0.8f;
+            park (onArc);
+            check (std::abs (lastLevel - grained) < 2e-3f && std::abs (grained - 0.52f) > 1e-3f,
+                   "U7 the parked pen is levelled by the page's amplitude grain",
+                   juce::String (lastLevel, 3) + " vs " + juce::String (grained, 3));
+            rig.page.ampGrain = 0;
+
+            // Lift the pen off the arc and the held note has to go with it.
+            park (onArc);
+            const int heldStops = stops;
+            const auto nowhere = rig.ed.penHoverAt (emptyPaper);
+            const bool silent = rig.ed.penHover (PK::pen, emptyPaper);
+            check (! nowhere.sounds && nowhere.arcId == -1 && ! silent && stops > heldStops,
+                   "U7 a pen over empty paper has nothing to hold and the tone stops",
+                   juce::String (nowhere.arcId) + ", " + juce::String (stops - heldStops));
+            check (! rig.ed.penHover (PK::mouse, onArc),
+                   "U7 a mouse parked on an arc stays silent");
+
+            const int before = calls;
+            rig.ed.setLiveAudition (false);
+            check (! park (onArc) && calls == before,
+                   "U7 the pen's hover obeys the live audition switch");
+            rig.ed.setLiveAudition (true);
+            rig.ed.setPenInstrument (false);
+            check (! park (onArc) && calls == before,
+                   "U7 the pen instrument can be turned off");
+            rig.ed.setPenInstrument (true);
+
+            // The handler itself: a real move event from the mouse source must
+            // not sound anything, because it is not a pen.
+            rig.ed.mouseMove (event (rig.ed, onArc, juce::ModifierKeys (), false, onArc));
+            check (calls == before,
+                   "U7 a hovering mouse through the handler asks for no tone",
+                   juce::String (calls - before));
+        }
+
+        // The tablet's field is the page: a pen that touches the margin lands on
+        // the paper, and a press off the canvas is still nothing.
+        const auto inside = rig.ed.penLandingFor (juce::Point<float> (200.0f, 150.0f));
+        const auto margin = rig.ed.penLandingFor (juce::Point<float> (2.0f, 200.0f));
+        const auto offscreen = rig.ed.penLandingFor (juce::Point<float> (900.0f, 200.0f));
+        check (inside == juce::Point<float> (200.0f, 150.0f),
+               "U7 a pen inside the page lands where it touched");
+        check (margin.getX() >= 6.0f - 1e-4f && margin.getX() <= 6.0f + 1e-4f
+                   && margin.getY() == 200.0f,
+               "U7 a pen in the margin lands on the page's edge",
+               juce::String (margin.getX (), 1) + ", " + juce::String (margin.getY (), 1));
+        check (offscreen == juce::Point<float> (900.0f, 200.0f),
+               "U7 a pen off the canvas lands nowhere new");
+    }
+
+    {
+        using PK = ScoreEditor::PointerKind;
+        check (ScoreEditor::classifyPointer (true, false) == PK::pen
+                   && ScoreEditor::classifyPointer (false, true) == PK::touch
+                   && ScoreEditor::classifyPointer (false, false) == PK::mouse,
+               "U7 the canvas tells a pen from a finger and a mouse");
+        check (ScoreEditor::classifyPointer (true, true) == PK::pen,
+               "U7 a pen on a screen tablet is still the pen");
+    }
+
     {
         Rig rig;
         rig.ed.setTool (ScoreEditor::Draw);

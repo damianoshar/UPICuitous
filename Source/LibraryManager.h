@@ -71,7 +71,7 @@ public:
         revealBtn.setName (kind + "RevealBtn");
 
         newBtn.setButtonText ("New");
-        dupBtn.setButtonText ("Dup");
+        dupBtn.setButtonText ("Duplicate");
         renameBtn.setButtonText ("Rename");
         delBtn.setButtonText ("Delete");
         uniqueBtn.setButtonText ("Unique");

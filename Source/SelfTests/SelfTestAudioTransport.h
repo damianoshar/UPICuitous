@@ -762,12 +762,27 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: the transport plays again for the cancel check",
                stateName (SelfTestAccess::transportState (mc)));
 
+        // The un-faded level, measured rather than assumed. This fixture is master 1 with one arc of
+        // constant 1 Hz square, so its sum is 1 and the stage gives tanh(0.6) * 1 * 0.9 = 0.483. The bound
+        // the two rows below used to carry was 0.95 - nearly DOUBLE that - so a block with no fade in it at
+        // all passed a row named "the stop fade is under way". Every comparison here is a cut on the
+        // plateau the same fixture just produced.
+        float plateau = 0.0f;
+        for (int b = 0; b < 4; ++b) plateau = juce::jmax (plateau, render());
+        check (plateau > 0.05f && plateau <= 0.9f,
+               "F1: the playing level is measured before the fade is judged",
+               "plateau " + juce::String (plateau, 3) + " (stage ceiling 0.9 x master 1; booked 0.483"
+                   + " from tanh(0.6) of a unit sum)");
+
         SelfTestAccess::stopPlayback (mc);
         float stopLast = 0.0f;
         render (nullptr, &stopLast);
-        check (stopLast > 0.1f && stopLast < 0.95f,
-               "F1: the stop fade is under way",
-               juce::String (stopLast, 3));
+        check (stopLast > plateau * 0.1f && stopLast < plateau * 0.9f,
+               "F1: the stop fade is below the level it starts from",
+               juce::String (stopLast, 3) + " against a plateau of " + juce::String (plateau, 3)
+                   + " (one 11.6 ms block into a 30 ms ramp predicts "
+                   + juce::String (plateau * (1.0 - 11.6 / 30.0), 3) + "; the retired bound 0.95 sat"
+                   + " above the plateau, so it proved nothing)");
 
         SelfTestAccess::clickPlay (mc);
         check (SelfTestAccess::transportState (mc) == TS::playing
@@ -780,9 +795,11 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         check (std::abs (resumeFirst - stopLast) < 0.02f,
                "F1: the cancelled fade is continuous",
                juce::String (stopLast, 3) + " -> " + juce::String (resumeFirst, 3));
-        check (resumeFirst > 0.1f && resumeFirst < 0.95f,
-               "F1: the cancelled fade resumes from where it was",
-               juce::String (resumeFirst, 3));
+        check (resumeFirst > plateau * 0.1f && resumeFirst < plateau * 0.95f,
+               "F1: the cancelled fade resumes inside the fade rather than at either end",
+               juce::String (stopLast, 3) + " -> " + juce::String (resumeFirst, 3) + " inside a plateau"
+                   + " of " + juce::String (plateau, 3) + " (not silence, which would mean the stop had"
+                   + " already run, and not the un-faded level, which would mean the cancel snapped)");
 
         for (int b = 0; b < 2; ++b) render();
         check (SelfTestAccess::transportState (mc) == TS::playing,

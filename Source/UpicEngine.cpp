@@ -30,6 +30,7 @@ void UpicEngine::prepare(double sampleRate_, int blockSize)
         releaseSampleSlots();
         releaseLiveSlots();
         releasePmSlots();
+        releaseAdditiveSlots();
         if (blockSize > 0)
         {
             // v1.33.4 (M21): the accumulation buffer is sized here (the
@@ -56,6 +57,7 @@ void UpicEngine::prepare(double sampleRate_, int blockSize)
         sampleVoices.reserve (kPoolCapacity);
         liveShift.reserve (kPoolCapacity);
         pmVoices.reserve (kPoolCapacity);
+        additiveVoices.reserve (kPoolCapacity);
         if (sampleVoices.size() < (size_t) kPrebuiltVoices) sampleVoices.resize ((size_t) kPrebuiltVoices);
         if (liveShift.size() < (size_t) kPrebuiltVoices) liveShift.resize ((size_t) kPrebuiltVoices);
 
@@ -91,7 +93,7 @@ void UpicEngine::prepareLiveVocoderMemory(int voices)
     }
 
 void UpicEngine::reset()
-{ releaseSampleSlots(); releaseLiveSlots(); releasePmSlots(); }
+{ releaseSampleSlots(); releaseLiveSlots(); releasePmSlots(); releaseAdditiveSlots(); }
 
 void UpicEngine::resetLiveVoices()
 { releaseLiveSlots(); }
@@ -116,7 +118,9 @@ void UpicEngine::noteOffArc(int arcId)
 {
         releasePhaseSlot (arcId);
         releaseSampleSlot (arcId);
+        releasePmSlot (arcId);
         releaseLiveSlot (arcId);
+        releaseAdditiveSlot (arcId);
     }
 
 void UpicEngine::setScrubPreview(bool on)
@@ -129,7 +133,15 @@ double UpicEngine::scrubMaterialPos(const upic::Arc& arc, double t, double ref, 
 
 double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap map, double modFactor)
 {
-        double f = map.apply (arc.freqAt (t) * modFactor);
+        double drawn = arc.freqAt (t) * modFactor;
+        // U9: the page's pitch grain steps the drawn read-out BEFORE the space
+        // maps it, so a grain and a stepped space compose the way two tempera-
+        // ments do - the drawing keeps the curve as it was drawn, the read-out
+        // walks it in the page's steps.
+        if (map.pitchGrainDivisions > 0)
+            drawn = upic::applyTemperament (drawn, map.pitchGrainDivisions,
+                                            upic::kDefaultRefFreq);
+        double f = map.apply (drawn);
         // WP1: a stepped space quantises after its curve; an arc's own
         // temperament then divides whichever space it landed in.
         if (map.stepDivisions > 0)
@@ -147,7 +159,11 @@ double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap
 
 double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap map, upic::Arc::PitchCursor& cursor, double modFactor)
 {
-        double f = map.apply (arc.freqAt (t, cursor) * modFactor);
+        double drawn = arc.freqAt (t, cursor) * modFactor;
+        if (map.pitchGrainDivisions > 0)
+            drawn = upic::applyTemperament (drawn, map.pitchGrainDivisions,
+                                            upic::kDefaultRefFreq);
+        double f = map.apply (drawn);
         if (map.stepDivisions > 0)
             f = upic::applyTemperament (f, map.stepDivisions, upic::kDefaultRefFreq);
         if (arc.stepDivisions > 0)
@@ -466,7 +482,7 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 // node is allocated in the audio thread
                 PmSlot* pslot = pmSlotFor (pmVoices, arc.id);
                 if (pslot == nullptr) pslot = acquirePmSlot (arc.id);
-                if (pslot == nullptr) continue; // the pool is full (impossible in practice)
+                if (pslot == nullptr) continue; // the pool is full: this arc sounds as nothing
                 auto& voice = pslot->voice;
                 const auto settings = upic::phase_modulation::voiceSettings (
                     arc.pmOps, arc.pmFeedback, arc.pmRatio, arc.pmR2, arc.pmR3,
@@ -502,6 +518,73 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                     const float edge = edgeFade (t, arcStart, arcEnd);
 
                     const float osc = voice.nextSample (settings, cFreq, invSr, idxE, carW);
+
+                    addToMix (n, osc * env * edge * (float) arc.intensity * arc.intensityAt (t, pc) * g);
+                }
+                continue;
+            }
+
+            // ---- mode 5: the additive bank (U9). One VoiceState per arc, taken from
+            //     the pool like the PM voice, so neither the live block nor the offline
+            //     pass allocates. The partials are sines on purpose: the arc's own
+            //     wavetable is what mode 0 reads, and shaping every partial with it
+            //     would apply the same curve twice - here the bank's spectrum is the
+            //     timbre, and it moves with the drawn pitch instead of being frozen
+            //     into a cycle the way WaveformShapes.h bakes one. ----
+            if (arc.mode == 5)
+            {
+                AdditiveSlot* aslot = additiveSlotFor (additiveVoices, arc.id);
+                if (aslot == nullptr) aslot = acquireAdditiveSlot (arc.id);
+                if (aslot == nullptr) continue; // the pool is full: this arc sounds as nothing
+                auto& voice = aslot->voice;
+                const upic::additive::Preset bank { "", arc.addCount, arc.addRatioBase,
+                                                    arc.addRolloff, arc.addOddOnly,
+                                                    arc.addNormalise };
+                const auto settings = upic::additive::voiceSettings (bank);
+
+                // A slot is anchored when the bank it holds is not the bank this arc now
+                // asks for; a held bank keeps its phases, so a glissando does not restart.
+                const bool sameBank = aslot->shapeCount == arc.addCount
+                                   && aslot->shapeRatioBase == arc.addRatioBase
+                                   && aslot->shapeRolloff == arc.addRolloff
+                                   && aslot->shapeOdd == arc.addOddOnly
+                                   && aslot->shapeNormalise == arc.addNormalise;
+                if (! sameBank)
+                {
+                    voice.reset (settings);
+                    aslot->shapeCount = arc.addCount;
+                    aslot->shapeRatioBase = arc.addRatioBase;
+                    aslot->shapeRolloff = arc.addRolloff;
+                    aslot->shapeOdd = arc.addOddOnly;
+                    aslot->shapeNormalise = arc.addNormalise;
+                }
+
+                const upic::Waveform* noShape = nullptr;
+                upic::Arc::PitchCursor pc, mpc;
+                upic::SegmentCursor ec, atc;
+
+                for (int n = i0; n <= i1; ++n)
+                {
+                    const double t = playhead + (double) n * step;
+                    const float g = guardGainAt (g0, gStep, n - i0);
+                    double modF = 1.0;
+                    float trem = 1.0f;
+                    if (mod.arc != nullptr)
+                    {
+                        const double mt = (mod.align == 1)
+                            ? t - arcStart + mod.arc->startTime() : t;
+                        double n01 = 1.0;
+                        modF = upic::modulationFactor (arcPitch (*mod.arc, mt, mod.map, mpc),
+                                                       mod.lo, mod.hi, mod.depth, &n01);
+                        if (mod.target == 1) trem = (float) (1.0 - mod.depth * (1.0 - n01));
+                    }
+                    const double cFreq = juce::jlimit (upic::kMinFreq, upic::kMaxFreq, arcPitch (arc, t, map, pc, modF));
+                    float env = e != nullptr ? e->valueAt (arc.lifeAt (t), ec) : 1.0f;
+                    if (ampT != nullptr) env = ampT->valueAt (juce::jlimit (0.0f, 1.0f, env), atc);
+                    env *= trem;
+                    const float edge = edgeFade (t, arcStart, arcEnd);
+
+                    const float osc = voice.nextSample (settings, cFreq, invSr, noShape);
 
                     addToMix (n, osc * env * edge * (float) arc.intensity * arc.intensityAt (t, pc) * g);
                 }
@@ -569,7 +652,12 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 ph += freq * invSr;
                 if (ph >= 1.0) ph -= std::floor(ph);
 
-                addToMix (n, osc * env * edge * intensity * arc.intensityAt(t, pc) * g);
+                // U9: the amplitude grain steps the drawn level (the pen's
+                // pressure curve) before it multiplies in; with no grain the
+                // product is bit-for-bit what it was.
+                const float amp = upic::applyAmplitudeGrain (arc.intensityAt (t, pc),
+                                                             map.ampGrainLevels);
+                addToMix (n, osc * env * edge * intensity * amp * g);
             }
         }
 
@@ -849,6 +937,12 @@ UpicEngine::PmSlot* UpicEngine::pmSlotFor(std::vector<PmSlot>& pool, int id)
         return nullptr;
     }
 
+UpicEngine::AdditiveSlot* UpicEngine::additiveSlotFor(std::vector<AdditiveSlot>& pool, int id)
+{
+        for (auto& s : pool) if (s.id == id) return &s;
+        return nullptr;
+    }
+
 UpicEngine::LiveSlot* UpicEngine::liveSlotFor(std::vector<LiveSlot>& pool, int id)
 {
         for (auto& s : pool) if (s.id == id) return &s;
@@ -869,7 +963,9 @@ double& UpicEngine::phaseFor(int id)
             return s.phase;
         }
         // the pool is full (more arcs than the piece format allows): fall
-        // back to a scratch phase so the arc still sounds
+        // back to a scratch phase so the arc still sounds. One scratch shared by
+        // every arc past the reach of the pool, zeroed on each call, so those arcs
+        // lose the cross-block continuity above it - U15's last row measures it.
         overflowPhase = 0.0;
         return overflowPhase;
     }
@@ -901,6 +997,19 @@ void UpicEngine::releaseLiveSlot(int id)
 void UpicEngine::releasePmSlots()
 { for (auto& s : pmVoices) s.id = -1; }
 
+void UpicEngine::releasePmSlot(int id)
+{
+        if (auto* s = pmSlotFor (pmVoices, id)) s->id = -1;
+    }
+
+void UpicEngine::releaseAdditiveSlots()
+{ for (auto& s : additiveVoices) s.id = -1; }
+
+void UpicEngine::releaseAdditiveSlot(int id)
+{
+        if (auto* s = additiveSlotFor (additiveVoices, id)) s->id = -1;
+    }
+
 UpicEngine::SampleSlot* UpicEngine::acquireSampleSlot(int id)
 {
         for (auto& s : sampleVoices)
@@ -926,10 +1035,23 @@ UpicEngine::LiveSlot* UpicEngine::acquireLiveSlot(int id)
 UpicEngine::PmSlot* UpicEngine::acquirePmSlot(int id)
 {
         for (auto& s : pmVoices)
-            if (s.id < 0) { s.id = id; return &s; }
+            if (s.id < 0) { s.id = id; s.voice = upic::phase_modulation::VoiceState {}; return &s; }
         if (pmVoices.size() >= (size_t) kPoolCapacity) return nullptr;
         pmVoices.emplace_back();
         auto& s = pmVoices.back();
+        s.id = id;
+        return &s;
+    }
+
+UpicEngine::AdditiveSlot* UpicEngine::acquireAdditiveSlot(int id)
+{
+        for (auto& s : additiveVoices)
+            // The stamp is what decides a re-anchor, so an invalid one is how a recycled slot
+            // says it holds no bank: the arc that takes it seeds its own partials below.
+            if (s.id < 0) { s.id = id; s.shapeCount = -1; return &s; }
+        if (additiveVoices.size() >= (size_t) kPoolCapacity) return nullptr;
+        additiveVoices.emplace_back();
+        auto& s = additiveVoices.back();
         s.id = id;
         return &s;
     }
@@ -1083,7 +1205,7 @@ void UpicEngine::renderSampleArc(const upic::Arc& arc, const upic::SampleSlot& s
         if (freshVoice)
         {
             slot = acquireSampleSlot (arc.id);
-            if (slot == nullptr) return; // the pool is full (impossible in practice)
+            if (slot == nullptr) return; // the pool is full: this arc sounds as nothing
             // voice created on first contact (fresh after seek/reset): anchor
             // at the arc's start - varispeed at the integrated pitch-scaled
             // position, granular (stretch) at the arc progress, granular
@@ -1254,7 +1376,7 @@ void UpicEngine::renderLiveArc(const upic::Arc& arc, double playhead, int i0, in
         if (slot == nullptr)
         {
             slot = acquireLiveSlot (arc.id);
-            if (slot == nullptr) return; // the pool is full (impossible in practice)
+            if (slot == nullptr) return; // the pool is full: this arc sounds as nothing
             upic::LiveShifter& ls = slot->shifter;
             // v1.33.4 (M21): the vocoder's working memory is only allocated
             // when the arc really plays through the vocoder
@@ -1466,6 +1588,15 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
             && a.pmI2 == b.pmI2 && a.pmI3 == b.pmI3;
     };
     std::vector<upic::Arc> pmVoices;   // one representative per PM voice
+    // U9: the additive arcs are grouped by the bank they carry, the same rule the
+    // PM voices use - two arcs with one bank shape are one voice, not two stems.
+    auto sameAddBank = [] (const upic::Arc& a, const upic::Arc& b)
+    {
+        return a.addCount == b.addCount && a.addRatioBase == b.addRatioBase
+            && a.addRolloff == b.addRolloff && a.addOddOnly == b.addOddOnly
+            && a.addNormalise == b.addNormalise;
+    };
+    std::vector<upic::Arc> addBanks;   // one representative per additive bank
     int liveArcs = 0;
     for (auto& a : page.arcs)
     {
@@ -1487,6 +1618,13 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
                 if (samePmVoice (v, a)) { known = true; break; }
             if (! known) pmVoices.push_back (a);
         }
+        else if (a.mode == 5)
+        {
+            bool known = false;
+            for (auto& v : addBanks)
+                if (sameAddBank (v, a)) { known = true; break; }
+            if (! known) addBanks.push_back (a);
+        }
         else if (a.mode == 2)
         {
             // the live input is realtime-only: the offline render has no
@@ -1494,7 +1632,7 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
             ++liveArcs;
         }
     }
-    if (wIds.empty() && sIds.empty() && pmVoices.empty())
+    if (wIds.empty() && sIds.empty() && pmVoices.empty() && addBanks.empty())
     {
         // v1.33.4 (M23): a page that holds only live material says so
         // instead of quietly producing nothing.
@@ -1530,7 +1668,7 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
 
     // v1.33.4 (M28): the progress runs over the voices, and the cancel stops
     // the render (the files that were already written stay).
-    int totalVoices = oneChannel ? 0 : (int) (wIds.size() + sIds.size() + pmVoices.size());
+    int totalVoices = oneChannel ? 0 : (int) (wIds.size() + sIds.size() + pmVoices.size() + addBanks.size());
     totalVoices += (int) stemChannels.size() + (mainStem ? 1 : 0);
     int voicesDone = 0;
     bool cancelled = false;
@@ -1595,6 +1733,16 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
                 if (! a.muted && a.mode == 3 && samePmVoice (pmVoices[vi], a))
                     one.arcs.push_back(a);
             renderOne(one, outDir.getChildFile(prefix + "_pm" + juce::String ((int) vi + 1) + ".wav"), -1, false);
+        }
+        // U9: the additive banks get a stem each, beside the PM voices'
+        for (size_t vi = 0; vi < addBanks.size(); ++vi)
+        {
+            upic::Page one = page;
+            one.arcs.clear();
+            for (auto& a : page.arcs)
+                if (! a.muted && a.mode == 5 && sameAddBank (addBanks[vi], a))
+                    one.arcs.push_back(a);
+            renderOne(one, outDir.getChildFile(prefix + "_bank" + juce::String ((int) vi + 1) + ".wav"), -1, false);
         }
     }
     // WP6.4: one stem per mixer channel (Main is part of the mix, not a

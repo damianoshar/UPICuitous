@@ -61,6 +61,10 @@ public:
     std::function<void (bool)> onScrubToggle;
     std::function<void (bool)> onReverseToggle;
     std::function<void (double bpm)> onTempoChange;
+    // U7g: the tempo knob is document state on this side too, so the app needs the
+    // gesture's edges to make a drag one edit rather than one step per tick - the
+    // same shape onGroupLevelsBegin/End give the group knobs below.
+    std::function<void()> onTempoDragBegin, onTempoDragEnd;
     std::function<void (bool)> onLoopToggle;
     std::function<void()> onSequenceRecord, onSequencePlay, onSequenceLoop;
     std::function<void()> onClose;
@@ -147,6 +151,8 @@ public:
         {
             if (onTempoChange) onTempoChange (tempoSlider.getValue());
         };
+        tempoSlider.onDragStart = [this] { if (onTempoDragBegin) onTempoDragBegin(); };
+        tempoSlider.onDragEnd   = [this] { if (onTempoDragEnd) onTempoDragEnd(); };
         themeSlider (tempoSlider);
         addAndMakeVisible (tempoSlider);
 
@@ -244,6 +250,8 @@ public:
             w->mute.setName ("perfGroupMuteBtn" + juce::String (index));
             w->mute.setButtonText ("M");
             w->mute.setTooltip ("Silence the group");
+            // The plate is a letter by design; the reader gets the sentence.
+            w->mute.setTitle ("Silence the group");
             // P6: the mixer switch - a small plate with the M or the S in
             // it, and a tooltip that says what the state does.
             upic::buttonIcons::declareToggleRole (w->mute,
@@ -261,6 +269,7 @@ public:
             w->solo.setName ("perfGroupSoloBtn" + juce::String (index));
             w->solo.setButtonText ("S");
             w->solo.setTooltip ("Play only this group");
+            w->solo.setTitle ("Play only this group");
             upic::buttonIcons::declareToggleRole (w->solo,
                 upic::ui_metrics::control_roles::mixerSwitch,
                 "only this group sounds", "every group sounds");

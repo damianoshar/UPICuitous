@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "ArcGeometry.h"
+#include "UpicButtonIcons.h"  // U11: the pass that names every control
 #include "ControlTheme.h"   // R5.23: the controls' look, at an edge of its own
 #include "TextTheme.h"      // R5.24: the app's text, at an edge of its own
 #include "TypeTheme.h"      // R5.26: the app's typography, at an edge of its own
@@ -190,6 +191,7 @@ MainComponent::MainComponent(bool pluginMode)
     buildMidiControls();
     buildMaterialTabs();
     buildPmControls();
+    buildAdditiveControls();   // U9g: the Bank tab's card
     buildSampleControls();
     buildLiveInputControls();
     buildScoreArea();
@@ -215,12 +217,15 @@ MainComponent::MainComponent(bool pluginMode)
     const std::vector<juce::Slider*> themedSliders = {
         &durSlider, &masterSlider, &intenSlider,
         &refSlider, &tempoSlider, &pmRatioSlider,
-        &pmIndexSlider, &pmFeedbackSlider, &stickSlider,
+        &pmIndexSlider, &pmFeedbackSlider,
+        &addCountSlider, &addBaseSlider, &addRolloffSlider,
+        &stickSlider,
         &inGainSlider, &scrubLenSlider, &scrubCrossSlider,
         &scrubTailSlider, &scrubGrainSlider, &grainSlider,
         &dragSmoothSlider, &liveGrainSlider, &oscPortSlider,
         &oscMcPortSlider, &modRateSlider, &modDepthSlider,
         &stepDivSlider, &warpSlider, &levelSlider, &arcModSlider,
+        &pitchGrainKnob, &ampGrainKnob,
         &toolOptionsPopup.cyclesSlider, &toolOptionsPopup.phaseSlider,
         &toolOptionsPopup.seedSlider, &toolOptionsPopup.walkStepSlider,
         &toolOptionsPopup.axisTimeSlider, &toolOptionsPopup.axisPitchSlider,
@@ -241,7 +246,7 @@ MainComponent::MainComponent(bool pluginMode)
     for (auto* b : { &playBtn, &stopBtn, &menuBtn, &settingsBtn, &clearBtn,
                      &saveBtn, &loadBtn, &exportBtn, &stemsBtn, &audioBtn,
                      &waveTog, &envTog, &hintsTog, &arcListBtn,
-                     &matOscTog, &matSampleTog, &matLiveTog, &matPmTog,
+                     &matOscTog, &matSampleTog, &matLiveTog, &matPmTog, &matBankTog,
                      &assignBtn, &delArcBtn, &muteArcBtn,
                      &loadSampleBtn, &pmImportBtn, &pmExportBtn,
                      &normMatBtn, &fadeMatBtn, &resetMatBtn,
@@ -268,6 +273,20 @@ MainComponent::MainComponent(bool pluginMode)
     else if (generatorSidebarOpen)
         showGeneratorSidebar();
 #endif
+
+    // U11: give every control a name a screen reader can say. The workshops
+    // the original system was built for included blind children, who were told
+    // what was under their hands (Médigue :122; Simon-2020 :5-10); this shell
+    // had never touched the accessibility API, so a reader found a window of
+    // anonymous sliders, combos and icon buttons. One pass after the builders
+    // run names each control with the wording it already carries - its own
+    // text, the first line of its tooltip, or its id read as words. The canvas
+    // is not a control, so it is named by hand: what it holds, and what is
+    // under the pointer, is said by ScoreEditor's own handler.
+    upic::a11y::nameEverything (*this);
+    score.setTitle ("Score page");
+    score.setDescription ("The time and pitch drawing. Move the pointer over a "
+                          "line to hear when it sounds and where it goes.");
 }
 
 void MainComponent::buildTransportControls()
@@ -394,7 +413,9 @@ void MainComponent::buildTransportControls()
     upic::buttonIcons::declareToggleRole (intensityDisplayBtn, upic::ui_metrics::control_roles::parameterSwitch,
         "arc strokes show point intensity", "arc strokes use a constant width");
     liveAuditionBtn.setName ("liveAuditionBtn");
-    liveAuditionBtn.setTooltip ("Hear the pointer's pitch while drawing or dragging a point in the standalone app.");
+    liveAuditionBtn.setTooltip ("Hear the pointer's pitch while drawing or dragging a point in the standalone app. "
+                                "With a pen, hovering an arc holds that arc's own note at that moment - the transport "
+                                "does not move.");
     upic::buttonIcons::declareToggleRole (liveAuditionBtn, upic::ui_metrics::control_roles::parameterSwitch,
         "drawing and point dragging play a preview tone", "drawing and point dragging are silent");
     for (auto* button : { &intensityDisplayBtn, &liveAuditionBtn })
@@ -404,6 +425,36 @@ void MainComponent::buildTransportControls()
         addAndMakeVisible (*button);
     }
     liveAuditionBtn.setEnabled (! pluginMode_);
+    // U8: the band is on until it is declined, because the piece's length is
+    // not in the toolbar, the status line or the sheet - seeing it is the only
+    // way to know it. Declining costs nothing but the band itself.
+    pieceBandBtn.setName ("pieceBandBtn");
+    pieceBandBtn.setTooltip ("Show the piece's whole length as a band above the workspace's "
+                             "canvases: one band per page, the joins marked, and the moment "
+                             "placed by the piece. Read only - it takes thirty-four units of "
+                             "canvas and changes no page.");
+    upic::buttonIcons::declareToggleRole (pieceBandBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "the piece's length band is above the canvases", "the canvases take the whole area");
+    pieceBandBtn.setColour (juce::ToggleButton::tickColourId,
+                            juce::Colour (upic::text_theme::look().accent));
+    pieceBandBtn.setToggleState (true, juce::dontSendNotification);
+    pieceBandBtn.onClick = [this] { applyBandVisibility(); };
+    addAndMakeVisible (pieceBandBtn);
+    // U8: the voice is the band's other cost, and it is a different person's question.
+    // Declining the band was never a request for silence, and keeping the band is not a
+    // request to hear every join either - so they are asked apart and both are remembered.
+    pieceVoiceBtn.setName ("pieceVoiceBtn");
+    pieceVoiceBtn.setTooltip ("Say each page change to a screen reader as the transport crosses "
+                              "the join - 'Page 2 of 3, 8.0 seconds, from 12.0.' With this off the "
+                              "band still shows the piece, its title still reads it out when asked, "
+                              "and nothing else in the app goes quiet.");
+    upic::buttonIcons::declareToggleRole (pieceVoiceBtn, upic::ui_metrics::control_roles::parameterSwitch,
+        "page joins are announced to a screen reader", "page joins stay unspoken");
+    pieceVoiceBtn.setColour (juce::ToggleButton::tickColourId,
+                             juce::Colour (upic::text_theme::look().accent));
+    pieceVoiceBtn.setToggleState (true, juce::dontSendNotification);
+    pieceVoiceBtn.onClick = [this] { applyBandVoice(); };
+    addAndMakeVisible (pieceVoiceBtn);
 
     playBtn.onClick = [this]{ startPlayback(); };
     playBtn.setColour (juce::TextButton::buttonColourId,   juce::Colour (0xff2a6a3a));
@@ -1039,6 +1090,16 @@ void MainComponent::showFileMenu (juce::Component* target)
         m.addItem (3, "Render WAV...");
         m.addItem (4, "Render stems...");
         m.addItem (14, "Export score... (issues)");
+        // U12: the score had a hard copy - the page as drawn and its listing,
+        // on one sheet, in the machine's own columns.
+        m.addItem (21, "The page on a sheet (for printing)...");
+        m.addItem (22, "The page listing");
+        // U12: the machine printed its tables too. A child who is given a page
+        // without the bank cannot look up what an arc's number means.
+        m.addItem (23, "The banks on a sheet (for printing)...");
+        // U12d: both booklets paginate, but a sheet is a PNG. One file the piece
+        // can travel in is what a hard copy without a scanner needs.
+        m.addItem (24, "The booklet as a PDF (page and banks)...");
 #if GUERRERO_INTEGRATION
         // The workbench edits the canonical Guerrero document, so the menu
         // entry exists only when the engine is compiled in.
@@ -1197,6 +1258,10 @@ void MainComponent::showFileMenu (juce::Component* target)
                     case 3: sp->renderWav(); break;
                     case 4: sp->exportStems(); break;
                     case 14: sp->showExportInspector(); break;
+                    case 21: sp->printScoreWithDialog(); break;   // U12
+                    case 22: sp->showScoreListing(); break;        // U12
+                    case 23: sp->printBankSheet(); break;          // U12
+                    case 24: sp->saveBookAsPdf(); break;           // U12d
 #if GUERRERO_INTEGRATION
                     case 16: sp->showGuerreroWorkbench(); break;
 #if UPIC_LAB_WORKSPACE
@@ -1277,6 +1342,32 @@ void MainComponent::buildCombos()
     addChildComponent(toolBox);
     toolBox.setVisible(false);
     addAndMakeVisible(waveBox); addAndMakeVisible(envBox);
+    // U10: the dynamic the next stroke is drawn under. The machine's label was
+    // a name from a list (Médigue :129, 134); the knob beside it stays free, so
+    // picking a name snaps the dial and drawing under no name leaves it alone.
+    addAndMakeVisible(dynBox);
+    dynBox.setName("dynBox");
+    dynBox.setTooltip("The dynamic this stroke is drawn under.\n"
+                      "The UPIC's arcs were labelled before they were\n"
+                      "drawn, and the label's intensity came from the\n"
+                      "ppp...fff list. Choosing a name sets the level;\n"
+                      "moving the knob by hand leaves the list.\n"
+                      "The level each name means is this app's own -\n"
+                      "the machine's scale carried no figures to read.");
+    for (int i = 0; i < upic::dynamics::count(); ++i)
+        dynBox.addItem (juce::CharPointer_UTF8 (upic::dynamics::name (i)), i + 1);
+    dynBox.onChange = [this]{
+        const int id = dynBox.getSelectedId();
+        const int index = (id >= 1 && id <= upic::dynamics::count())
+                              ? id - 1 : upic::dynamics::kContinuous;
+        score.setCurrentDynamic (index);
+        if (index >= 0)
+        {
+            drawIntensity = (float) upic::dynamics::level (index);
+            intenSlider.setValue (drawIntensity, juce::dontSendNotification);
+        }
+        pushVoice();
+    };
     // F2/F3: the editor selectors live in the LibraryManager rows (see
     // buildEditors), which places them; they are not added here.
     addAndMakeVisible(pageAddBtn); addAndMakeVisible(pageDupBtn); addAndMakeVisible(pageDelBtn);
@@ -1424,21 +1515,30 @@ void MainComponent::buildToolbarControls()
     };
     waveBox.onChange = applyWaveToSelection;
     envBox.onChange = applyEnvToSelection;
+    // U7e: the sixth handler of the class, and the one the controls-file sweep could
+    // not see because it is wired here rather than in MainComponentControls.cpp. The
+    // envelope is fetched from the snapshot's arc per render (UpicEngine.cpp:467), so
+    // the handover stays continuous.
     pmIndexEnvBox.onChange = [this]{
-        const int id = pmIndexEnvBox.getSelectedId();
-        const int envId = (id >= 2 && id - 2 < (int) envelopes.size())
-                              ? envelopes[(size_t)(id - 2)].id : 0;
-        const auto ids = score.getSelectedArcs();
-        if (! ids.empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
-                    a.pmIndexEnv = envId;
-    publishModelSnapshot();
-        }
-        pushVoice();
-        refreshLibraryBoxes(); // F3: a PM-index reference is a use too
+        runEdit ("PM index envelope", [this]{
+            const int id = pmIndexEnvBox.getSelectedId();
+            const int envId = (id >= 2 && id - 2 < (int) envelopes.size())
+                                  ? envelopes[(size_t)(id - 2)].id : 0;
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmIndexEnv = envId;
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+            refreshLibraryBoxes(); // F3: a PM-index reference is a use too
+        });
     };
 
     waveEditBox.onChange = [this]{
@@ -1479,13 +1579,37 @@ void MainComponent::buildToolbarControls()
     durSlider.setNumDecimalPlacesToDisplay (3);
     durSlider.setTextValueSuffix (" s");
     durSlider.onValueChange = [this]{
+        // U7n (2026-12-30) answered the question U7b deliberately left open: a
+        // page's length is one undo step, signed like every other edit. The
+        // guard is the tempo's shape (MainComponentControls.cpp:2870) - a tick
+        // that lands on the length the page holds writes nothing, so nothing
+        // is signed and the dispatcher's own comparison is not even reached.
+        // The playhead clamp stays inside the lock, which is origin/main's shape:
+        // curPage() must not be read after the lock is released.
+        runEdit ("Page length", [this]
         {
-            juce::ScopedLock l(dataLock);
-            curPage().durationSec = durSlider.getValue();
-            // The audio thread owns the playhead during playback.
-            if (displayPlayhead() > curPage().durationSec)
-                seekPlayhead(curPage().durationSec);
-        }
+            const double secs = durSlider.getValue();
+            {
+                const juce::ScopedLock l(dataLock);
+                if (std::abs (curPage().durationSec - secs) < 1e-6) return;
+                curPage().durationSec = secs;
+                // v1.18: the audio thread owns the playhead while playing, so clamp
+                // the value the UI shows and ask the audio thread to move with it
+                if (displayPlayhead() > secs)
+                    seekPlayhead (secs);
+            }
+            markModelChanged();
+        });
+        // U7b: the page's length goes out as a continuous handover. Nothing
+        // published before, so the sounding snapshot kept the old end until the
+        // publisher's 2 s safety net, and the page boundary the ear was
+        // approaching was the one from before the edit. Continuous because the
+        // machine did not reload for this either (McCormack p.131) - the engine
+        // re-reads the page's bounds per render block, so the new length is
+        // heard in the next block with the voices where they are. Since U7n the
+        // edit also moves the epoch: the handover below carries the step's own
+        // stamp, the way the ambitus and the warp handovers do.
+        publishModelSnapshot (true);
         // The page pointer stays valid, so keep the score selection.
         score.repaint();
 #if GUERRERO_INTEGRATION
@@ -1493,6 +1617,10 @@ void MainComponent::buildToolbarControls()
             refreshGuerreroWorkbench();
 #endif
     };
+    // A drag is one edit: the ticks between the edges join the command the
+    // gesture opened, the shape U7g landed for the tempo.
+    durSlider.onDragStart = [this] { beginEdit ("Page length"); };
+    durSlider.onDragEnd   = [this] { endEdit(); };
     masterSlider.setRange(0.0, 1.5, 0.01); masterSlider.setValue(0.8, juce::dontSendNotification);
     masterSlider.onValueChange = [this]{ masterGain.store((float) masterSlider.getValue()); };
     intenSlider.setRange(0.05, 1.0, 0.01); intenSlider.setValue(0.8, juce::dontSendNotification);

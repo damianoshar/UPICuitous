@@ -238,6 +238,12 @@ juce::var MainComponent::sessionSettingsToVar() const
     o->setProperty ("snapToGeometry", score.getSnapToGeometry());
     o->setProperty ("intensityDisplay", intensityDisplayBtn.getToggleState());
     o->setProperty ("liveAudition", liveAuditionBtn.getToggleState());
+    // U8: the band's decline is a view preference, and it is read from the
+    // workspace, which is where the room is actually decided.
+    o->setProperty ("pieceBand", workspace.getBandShown());
+    // U8: and its voice, read from the same place for the same reason - the strip
+    // is where the silence is kept, not the button.
+    o->setProperty ("pieceVoice", workspace.getBandSpoken());
     auto* reference = new juce::DynamicObject();
     reference->setProperty ("enabled", referenceLayer.onionEnabled);
     reference->setProperty ("source", (int) referenceLayer.source);
@@ -304,6 +310,14 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
     intensityDisplayBtn.setToggleState ((bool) v.getProperty ("intensityDisplay", false), juce::dontSendNotification);
     liveAuditionBtn.setToggleState ((bool) v.getProperty ("liveAudition", false), juce::dontSendNotification);
     applyDrawingFeedback();
+    // U8: remembered decline. The default is shown, so a session written before
+    // the band existed keeps the band rather than losing it to an absent key.
+    pieceBandBtn.setToggleState ((bool) v.getProperty ("pieceBand", true), juce::dontSendNotification);
+    applyBandVisibility();
+    // U8: the voice is on unless this session said otherwise, and its default is the
+    // band's own - a session written before the switch existed keeps speaking.
+    pieceVoiceBtn.setToggleState ((bool) v.getProperty ("pieceVoice", true), juce::dontSendNotification);
+    applyBandVoice();
     const auto reference = v.getProperty ("referenceLayer", {});
     referenceLayer.onionEnabled = (bool) reference.getProperty ("enabled", false);
     referenceLayer.source = (upic::score_render::ReferenceLayer::Source)
@@ -617,6 +631,7 @@ juce::String MainComponent::groupCaption (const juce::String& group)
     if (group == "voice")  return "Voice";
     if (group == "levels") return "Levels";
     if (group == "pitch")  return "Pitch";
+    if (group == "grains") return "Grains";
     if (group == "material") return "Material";
     if (group == "sieve")  return "Sieve";
     if (group == "magnets") return "Magnets";
@@ -823,6 +838,16 @@ void MainComponent::buildEditors()
     for (auto* b : { &wSine, &wSaw, &wSqr, &wTri, &wNoise, &wSmooth, &wNorm,
                      &eFlat, &ePerc, &eSwell, &eGate, &eStr })
         b->setTooltip ("Apply " + b->getButtonText() + " shape");
+    // U11: the plates keep their short captions - the row is measured around
+    // them, and a test pins each caption - so the whole word goes where a
+    // screen reader looks instead: JUCE reads a button's accessible name from
+    // Component::getTitle(), and nameEverything leaves a titled control alone.
+    wSaw.setTitle   ("Sawtooth wave");
+    wSqr.setTitle   ("Square wave");
+    wTri.setTitle   ("Triangle wave");
+    wSmooth.setTitle ("Smooth the wave three times");
+    wNorm.setTitle  ("Normalise the wave to full level");
+    ePerc.setTitle  ("Percussive envelope");
     addAndMakeVisible(eFlat); addAndMakeVisible(ePerc); addAndMakeVisible(eSwell); addAndMakeVisible(eGate); addAndMakeVisible(eStr);
     // WP9: the Convert As buttons (the wavetable as an envelope, the
     // envelope as a wavetable).
@@ -838,6 +863,12 @@ void MainComponent::buildEditors()
     waveAsEnvBtn.setTooltip ("Make a new envelope from the wavetable (the wavetable stays)");
     envAsWaveBtn.setTooltip ("Make a new wavetable from the envelope (the envelope stays)");
     addAndMakeVisible(assignBtn); addAndMakeVisible(delArcBtn); addAndMakeVisible(muteArcBtn);
+    // The three arc commands keep their names while their captions say
+    // "selected" in full: JUCE names a button after its text, and the
+    // look and feel's measurement, the tooltips and the tests read the name.
+    assignBtn.setName ("assignBtn");
+    delArcBtn.setName ("delArcBtn");
+    muteArcBtn.setName ("muteArcBtn");
     // v1.34.4: the arc commands the canvas context menu had (Duplicate,
     // Select all) are buttons in the Voice section as well.
     addAndMakeVisible(dupArcBtn); addAndMakeVisible(selectAllBtn);
@@ -1039,6 +1070,7 @@ void MainComponent::buildEditors()
                 a.intensity = (float) intenSlider.getValue();
                 a.mode = drawMatMode; // the current tab's material
                 if (drawMatMode == 3) { int _ei = pmIndexEnvBox.getSelectedId(); a.pmIndexEnv = (_ei >= 2 && _ei - 2 < (int) envelopes.size()) ? envelopes[(size_t)(_ei - 2)].id : 0; }
+                if (drawMatMode == 5) applyBankVoice (a); // U9g: an arc reassigned to the bank layer is born with the bank on show
                 int si = upic::sample_material::slotIndexForItemId (sampleBox.getSelectedId());
                 if (si >= 0 && si < (int) sampleSlots.size()) a.sampleId = sampleSlots[(size_t) si].id;
                 a.refFreq = refSlider.getValue();
@@ -1420,6 +1452,9 @@ void MainComponent::resized()
         tabWidths.sample  = appLaf.widthFor (&matSampleTog, matSampleTog.getButtonText(), appLaf.buttonFont (&matSampleTog));
         tabWidths.live    = appLaf.widthFor (&matLiveTog,   matLiveTog.getButtonText(),   appLaf.buttonFont (&matLiveTog));
         tabWidths.pm      = appLaf.widthFor (&matPmTog,     matPmTog.getButtonText(),     appLaf.buttonFont (&matPmTog));
+        // U9h: the fifth cell is measured like the others, not guessed - the
+        // engine hides a cell that does not fit rather than clipping a caption.
+        tabWidths.bank    = appLaf.widthFor (&matBankTog,   matBankTog.getButtonText(),   appLaf.buttonFont (&matBankTog));
         tabWidths.hints   = appLaf.widthFor (&hintsTog,     hintsTog.getButtonText(),     appLaf.buttonFont (&hintsTog));
         tabWidths.env     = appLaf.widthFor (&envTog,       envTog.getButtonText(),       appLaf.buttonFont (&envTog));
         tabWidths.wave    = appLaf.widthFor (&waveTog,      waveTog.getButtonText(),      appLaf.buttonFont (&waveTog));
@@ -1582,6 +1617,7 @@ void MainComponent::resized()
     // ... and how it sounds: the intensity, the duration and the master
     // gain are one theme, so they stay together in their own group.
     groups.push_back ({ "levels", { FK (&intenLab, 40, &intenSlider),
+                                    FL (&dynLab, 30, &dynBox, 74),
                                     FK (&durLab, 30, &durSlider),
                                     FK (&masterLab, 52, &masterSlider) } });
     // the pitch: the snap, the discrete step (the arc's pitch moves
@@ -1604,6 +1640,21 @@ void MainComponent::resized()
             addCell (pitch, frequencyControls[(size_t) cell.control],
                      cell.kind, cell.labelWidth, cell.width, cell.newLine);
         groups.push_back (pitch);
+    }
+
+    // U9: the page's two grains. They are page settings, but they are dials,
+    // and the toolbar keeps its dials in one row of cards - so they get a card
+    // of their own in that row rather than two knobs inside the page's card of
+    // dropdowns, where a knob cell would sit on the row above the controls.
+    //
+    // R5.7: the card is the frequency inspector's description.
+    {
+        FlowGroup grains { "grains", {} };
+        const auto& freq = upic::frequency_inspector::describe();
+        for (auto& cell : freq.grains)
+            addCell (grains, frequencyControls[(size_t) cell.control],
+                     cell.kind, cell.labelWidth, cell.width, cell.newLine);
+        groups.push_back (grains);
     }
 
     // the material: the current tab's own controls
@@ -1722,7 +1773,8 @@ void MainComponent::resized()
     // is its measured toggle role so the caption stays whole.
     groups.push_back ({ "tools", { F(&genBox, 220), F(&toolOptionsBtn, 96),
                                    F(&snapToGeoBtn, 0), F(&intensityDisplayBtn, 0),
-                                   F(&liveAuditionBtn, 0) } });
+                                   F(&liveAuditionBtn, 0), F(&pieceBandBtn, 0),
+                                   F(&pieceVoiceBtn, 0) } });
 
     // the scrub's parameters and the arc dragging
     groups.push_back ({ "scrub", { FK(&scrubLenLab, 60, &scrubLenSlider),
@@ -1752,7 +1804,7 @@ void MainComponent::resized()
     };
     static const char* const band2[] = {
         "tempo", "accel", "levels", "material", "magnets",
-        "scrub", "drag", "pitch"
+        "scrub", "drag", "pitch", "grains"
     };
     static const char* const band3[] = {
         "page", "clock", "status"
@@ -2231,16 +2283,21 @@ void MainComponent::resized()
         const auto arrangement = upic::layout::voiceArrangementFor (
             b.getWidth(), s);
         const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;
+        // The editors' rows are reserved whether or not they are showing. The
+        // toolbar's allowance is planned against the editors-shown layout, so
+        // hiding an editor hands its whole row to the canvas instead of
+        // unfolding cards into it: the canvas is then always taller with the
+        // editors hidden than with them shown (R1.2), and the toolbar does not
+        // reflow when a panel is closed.
         const int minH = topH + upic::ui_metrics::rowGap
                        + (int) std::lround (minScoreH * s)
                        // Osc|Sample|Live tab strip
                        + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                        // F6: the view bar's row comes out of the editors'
                        // height, so the canvas keeps its space
-                       + (anyEditors ? (int) std::lround (minEdH * s)
-                                        + upic::ui_metrics::rowGap
-                                        + (int) std::lround (
-                                              (float) upic::ui_metrics::tabRow * s) : 0)
+                       + (int) std::lround (minEdH * s)
+                       + upic::ui_metrics::rowGap
+                       + (int) std::lround ((float) upic::ui_metrics::tabRow * s)
                        + (int) std::lround (
                              (float) upic::ui_metrics::voiceStrip
                                  * s) * (wrappedStrip ? 2 : 1);
@@ -2294,6 +2351,14 @@ void MainComponent::resized()
             // the band rows; rows and bands that still do not fit stay behind
             // their 3-dots. This is the same budget the ordinary layout's
             // fit check uses, read with the snap scale (1.0).
+            //
+            // It differs in one term: here an editor's row is counted only
+            // while it is showing, where the fit check below reserves it
+            // whatever the visibility. Snap mode's promise is that the
+            // toolbar shows what it can and the score is not squeezed below
+            // its minimum, so a closed editor's row belongs to the toolbar;
+            // the ordinary layout instead spends it on the canvas, which is
+            // what R1.2 measures.
             const auto arrangement = upic::layout::voiceArrangementFor (
                 b.getWidth(), s);
             const bool wrappedStrip = arrangement == upic::layout::VoiceArrangement::wrappedStrip;
@@ -2529,6 +2594,7 @@ void MainComponent::resized()
         put (matSampleTog, tabs.sample,    tabs.sampleVisible);
         put (matLiveTog,   tabs.live,      tabs.liveVisible);
         put (matPmTog,     tabs.pm,        tabs.pmVisible);
+        put (matBankTog,   tabs.bank,      tabs.bankVisible);   // U9h
         // F4: the score's focus button sits at the right end of the score's
         // own row (the canvas may not be covered by a control - the layout
         // is a pure tiling).
@@ -2559,6 +2625,7 @@ void MainComponent::resized()
             addHidden (matSampleTog, tabs.sampleVisible);
             addHidden (matLiveTog,   tabs.liveVisible);
             addHidden (matPmTog,     tabs.pmVisible);
+            addHidden (matBankTog,   tabs.bankVisible);   // U9h
             addHidden (arcListBtn,   tabs.arcListVisible);
             addHidden (workspaceBtn, tabs.workspaceVisible);
             addHidden (waveTog,      tabs.waveVisible);
@@ -3082,6 +3149,21 @@ void MainComponent::bindWorkspacePages()
     for (auto& c : workspaceScores)
         all.push_back (c.get());
     workspace.setCanvases (all);
+
+    // U8: the band over the canvases is the piece, in the order the piece
+    // carries it. It is read from the same vector the canvases are bound to
+    // just below, so a page added, duplicated or dropped is on the axis the
+    // moment the model says so - and the band keeps no pointer into that
+    // vector, so the vector moving cannot leave it stale.
+    std::vector<double> pieceSeconds;
+    pieceSeconds.reserve (pages.size());
+    for (const auto& p : pages) pieceSeconds.push_back (p.durationSec);
+    workspace.setPieceDurations (pieceSeconds);
+    // the same playhead the canvases read, so the band cannot drift from the
+    // page that makes the sound
+    workspace.setPlayheadSource ([this]{ return transportActive()
+                                             ? playheadPublished.load (std::memory_order_relaxed)
+                                             : playheadSec; });
 
     for (int i = 0; i < workspace.canvasCount(); ++i)
     {

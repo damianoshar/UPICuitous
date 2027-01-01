@@ -71,20 +71,70 @@ namespace
     // off-thread destructor can acquire MessageManager::Lock while the
     // selftest remains on the message thread. The same message path is used
     // by JUCE's dispatch loop.
-    bool pumpMessageManagerQueueOnce()
+    //
+    // A turn is bounded, and says what it dispatched. Draining the queue to
+    // empty is not a bounded operation: a handler that reposts itself keeps
+    // PeekMessage returning true, so the loop below can outlast any deadline
+    // its caller set and nothing that depends on regaining control - the
+    // reporting in 6b-3, or any wait running alongside the destruction - ever
+    // happens. The counts come back so the caller can report what it saw.
+    struct PumpTurn
+    {
+        int messages = 0;
+        int distinctIds = 0;
+        juce::int64 topId = 0;
+        int topCount = 0;
+        bool hitBudget = false;
+    };
+
+    bool pumpMessageManagerQueueOnce (PumpTurn* turn = nullptr,
+                                      int maxMessages = 64, double maxMs = 25.0)
     {
         if (juce::juce_messageWindowHandle == nullptr)
             return false;
 
+        struct IdCount { juce::int64 id; int count; };
+        juce::Array<IdCount> hist;
+        const auto startMs = juce::Time::getMillisecondCounterHiRes();
+        PumpTurn out;
         MSG message;
         bool pumped = false;
-        while (::PeekMessage (&message, juce::juce_messageWindowHandle,
-                              0, 0, PM_REMOVE))
+
+        for (;;)
         {
+            if (out.messages >= maxMessages
+                || juce::Time::getMillisecondCounterHiRes() - startMs >= maxMs)
+            {
+                out.hitBudget = true;
+                break;
+            }
+            if (! ::PeekMessage (&message, juce::juce_messageWindowHandle, 0, 0, PM_REMOVE))
+                break;
+
             ::TranslateMessage (&message);
             ::DispatchMessage (&message);
             pumped = true;
+            ++out.messages;
+
+            const juce::int64 id = static_cast<juce::int64> (message.message);
+            int at = -1;
+            for (int i = 0; i < hist.size(); ++i)
+                if (hist.getReference (i).id == id) { at = i; break; }
+            if (at < 0) { const IdCount entry { id, 1 }; hist.add (entry); }
+            else { hist.getReference (at).count += 1; }
         }
+
+        out.distinctIds = hist.size();
+        for (int i = 0; i < hist.size(); ++i)
+        {
+            if (hist.getReference (i).count > out.topCount)
+            {
+                out.topCount = hist.getReference (i).count;
+                out.topId = hist.getReference (i).id;
+            }
+        }
+        if (turn != nullptr)
+            *turn = out;
         return pumped;
     }
 #endif

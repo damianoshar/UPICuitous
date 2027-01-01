@@ -143,6 +143,13 @@ namespace upic
         {
             SampleSlot s;
             s.id = i + 1;
+            // U7l: this bank is not a fresh one, and SampleSlot's own default is the app's Ref
+            // (Sample.h:46) while the inheritance loop below reads 0.0 as "not set" (Sample.h:
+            // 42-45). Left at the default, `if (s.refFreq > 0.0) continue;` passed over every
+            // slot the file omits, so a piece written before slots carried refs played its
+            // sample arcs at 261.63 instead of as it did. A slot the file names is replaced
+            // wholesale at :159, so this reaches the omitted ones only.
+            s.refFreq = 0.0;
             newSlots.push_back (std::move (s));
         }
         // v1.33.4 (H13): the piece format caps the page, arc, zone and point
@@ -616,7 +623,10 @@ namespace upic
         juce::Array<juce::var> wa, ea, pa, sa;
         for (auto& w : m.waveforms) wa.add (upic::waveformToVar (w));
         for (auto& e : m.envelopes) ea.add (upic::envelopeToVar (e));
-        for (auto& s : m.sampleSlots) if (s.loaded()) sa.add (upic::sampleSlotToVar (s, includeSampleAudio));
+        // U7i: the bank is the loaded slots plus the empty ones that carry a
+        // setting of their own. The rule and the reason are at SampleCodec.h:50-78.
+        for (auto& s : m.sampleSlots)
+            if (s.loaded() || upic::sampleSlotHasSettings (s)) sa.add (upic::sampleSlotToVar (s, includeSampleAudio));
         // P0.1f: the page's id is written only when it is not the id its
         // place would give it, so an old piece is written byte for byte the
         // way it was and a page that moved keeps its identity.

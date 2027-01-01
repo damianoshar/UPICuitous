@@ -363,6 +363,12 @@ namespace upic
         int rhythmLaneCountForTest() const { return (int) rhythmLanes.size(); }
         int threadBoxItemCountForTest() const { return threadBox.getNumItems(); }
         int voiceBoxItemCountForTest() const { return voiceBox.getNumItems(); }
+
+        // U11: the picker and the button its choice re-titles, handed out as the
+        // controls themselves so the test can read the words a reader gets and
+        // drive a real selection rather than the lambda behind it.
+        juce::ComboBox& threadBoxForTest() { return threadBox; }
+        juce::TextButton& previewButtonForTest() { return previewButton; }
         int massLineCountForTest() const { return (int) massLines.size(); }
         juce::Rectangle<int> rhythmCanvasBoundsForTest() const { return rhythmCanvas; }
         juce::Rectangle<int> massCanvasBoundsForTest() const { return massCanvas; }

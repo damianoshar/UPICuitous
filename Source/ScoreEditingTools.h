@@ -667,6 +667,20 @@ namespace upic
                 if (! editor.page || editor.selArcs.empty()) return {};
                 ArcBounds bounds;
                 const auto frame = editor.page->frame();
+                // U9d: the box closes on the ladder the page paints, not on the curve
+                // the points describe. A staircase's extremes are the stepped endpoints
+                // - its risers only run between two of them - so stepping each point
+                // before it is folded gives the same rectangle the walk would, without
+                // building the walk. What stays on the stored points is boxBounds, the
+                // anchor the scale handles transform about: the drag maps the model's
+                // own geometry, and anchoring it on the ladder would move a selection by
+                // a fraction of a grain row that nobody asked for.
+                const int grain = editor.page->pitchGrain;
+                const auto stepped = [grain] (const ArcPoint& point)
+                {
+                    return grain > 0 ? ArcPoint { point.t,
+                        upic::applyTemperament (point.freq, grain, upic::kDefaultRefFreq), point.i } : point;
+                };
                 for (const auto& arc : editor.page->arcs)
                 {
                     if (! editor.arcInLayer (arc) || ! editor.isSel (arc.id)) continue;
@@ -676,7 +690,7 @@ namespace upic
                         const auto found = changed->find (arc.id);
                         if (found != changed->end()) points = &found->second;
                     }
-                    for (const auto& point : *points) arc_layout::include (bounds, point, frame);
+                    for (const auto& point : *points) arc_layout::include (bounds, stepped (point), frame);
                 }
                 return score_hit_test::selectionBox (bounds, frame, editor.coordinateMapper());
             }
@@ -1109,7 +1123,11 @@ namespace upic
                         if (a.id == id && ! a.points.empty())
                         {
                             const auto& pt = endpoint == 0 ? a.points.front() : a.points.back();
-                            return { editor.timeToX (pt.t), editor.freqToY (pt.freq) };
+                            // U9b: the stepped position, which is the one the press had
+                            // to land on to find this endpoint at all. The ring the tool
+                            // draws marks an endpoint the composer can grab, and under a
+                            // coarse grain those are not the same place.
+                            return editor.hitTester().painted (pt);
                         }
                 return {};
             }

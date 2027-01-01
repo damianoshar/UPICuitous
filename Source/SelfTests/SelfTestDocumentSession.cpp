@@ -39,6 +39,13 @@ namespace
         s.dirty = mc.pieceHasUnsavedChanges();
         return s;
     }
+
+    // A piece a gesture can load. The rows about the undo rule need a command
+    // that really changed the document: the revision is the document's own
+    // counter, and a handler's report is not the same thing as a change.
+    const juce::String thePiece =
+        "{\"waveforms\":[{\"id\":1,\"name\":\"One\",\"colour\":255,\"samples\":[0.0,0.5]}],"
+        "\"pages\":[{\"duration\":10,\"arcs\":[]}]}";
 }
 
 void upic::runDocumentSessionChecks (SelfTest& t)
@@ -159,33 +166,70 @@ void upic::runDocumentSessionChecks (SelfTest& t)
                "an edit that changed nothing is not an undo step",
                juce::String (mc.undoDepth()) + " steps (was " + juce::String (depth) + ")");
 
-        // a gesture that changed something is
+        // a gesture that changed the piece is
         mc.beginEdit ("Something");
-        mc.markModelChanged();
+        mc.loadFromVar (juce::JSON::parse (thePiece));
         mc.endEdit();
         check (mc.undoDepth() == depth + 1,
-               "an edit that changed something is an undo step",
+               "an edit that changed the piece is an undo step",
                juce::String (mc.undoDepth()) + " steps (was " + juce::String (depth) + ")");
         check (mc.undoLabel() == "Something",
                "the undo step knows what it was",
                mc.undoLabel());
 
-        // a change that does not affect the piece still counts as a change
+        // A gesture that only says it changed something is not. The rule the
+        // session keeps is the document's own: a step whose undo would restore
+        // the piece to itself is no step, however firmly the handler reported.
+        mc.markPieceSaved();
+        const auto marked = state (mc);
         const int depth2 = mc.undoDepth();
+        mc.beginEdit ("The mark that moved nothing");
+        mc.markModelChanged();
+        mc.endEdit();
+        check (mc.undoDepth() == depth2,
+               "an edit that marks a change the piece does not carry is not an undo step",
+               juce::String (mc.undoDepth()) + " steps (was " + juce::String (depth2) + ")");
+        const auto markedAfter = state (mc);
+        check (markedAfter.revision == marked.revision,
+               "and it moves no revision",
+               juce::String (marked.revision) + " -> " + juce::String (markedAfter.revision));
+        check (markedAfter.epoch == marked.epoch + 1,
+               "the epoch still followed the report",
+               juce::String (marked.epoch) + " -> " + juce::String (markedAfter.epoch));
+        check (! markedAfter.dirty,
+               "and the unsaved flag came back to where the command found it");
+
+        // A change the piece cannot show - the loop toggle's shape, a shell
+        // member the piece does not carry - is not a step either. Its old step
+        // restored the piece to itself and left the toggle where it was.
+        const int depth3 = mc.undoDepth();
+        const auto toggle = state (mc);
         mc.beginEdit ("The loop toggle");
         mc.markModelChanged (false);
         mc.endEdit();
-        check (mc.undoDepth() == depth2 + 1,
-               "a change that does not affect the piece is still an undo step",
-               juce::String (mc.undoDepth()) + " steps (was " + juce::String (depth2) + ")");
+        check (mc.undoDepth() == depth3,
+               "a change the piece cannot show is not an undo step",
+               juce::String (mc.undoDepth()) + " steps (was " + juce::String (depth3) + ")");
+        const auto toggleAfter = state (mc);
+        check (toggleAfter.revision == toggle.revision
+               && toggleAfter.epoch == toggle.epoch + 1
+               && ! toggleAfter.dirty,
+               "a change the piece cannot show moves the epoch and nothing else",
+               juce::String (toggle.revision) + "/" + juce::String (toggle.epoch)
+               + " -> " + juce::String (toggleAfter.revision) + "/"
+               + juce::String (toggleAfter.epoch));
     }
 
     // --- the undo is a model change --------------------------------------------
+    //
+    // The gesture has to change the piece for there to be a step to undo: the
+    // undo's own claim is about the document, and a command that booked
+    // nothing has nothing to take back.
     {
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.beginEdit ("Something");
-        mc.markModelChanged();
+        mc.loadFromVar (juce::JSON::parse (thePiece));
         mc.endEdit();
 
         const auto before = state (mc);

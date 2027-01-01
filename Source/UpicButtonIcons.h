@@ -5,8 +5,10 @@
 #include "UpicButtonIconData.h"
 
 // SVG icons for controls that already exist. Nothing here owns buttons,
-// changes their text, callbacks, names, focus, toggle states or accessibility.
-// The images are cached by UpicButtonIconData.h and drawn in LookAndFeel.
+// changes their text, callbacks, names, focus or toggle states. The images are
+// cached by UpicButtonIconData.h and drawn in LookAndFeel. The one thing it
+// does carry is the name a control is read by: P6 made the caption the
+// accessibility name, and U11's naming pass below sits beside it.
 namespace upic { namespace buttonIcons {
 
 struct ButtonMapping { const char* name; const char* icon; };
@@ -19,22 +21,25 @@ inline const ButtonMapping buttonMappings[] = {
     {"Save", "save"}, {"Load", "folder-open"}, {"Render WAV", "file-music"},
     {"Stems", "layers"}, {"Audio", "headphones"},
     {"pageAddBtn", "plus"}, {"pageDupBtn", "copy"}, {"pageDelBtn", "minus"},
-    {"Dup", "copy"},
-    {"Loop", "repeat"}, {"Seq", "sequence"}, {"Pressure", "hand"},
-    {"Scrub", "scrub"}, {"Snap", "magnet"}, {"Rev", "reverse"},
+    {"Loop", "repeat"}, {"Pressure", "hand"},
+    {"Scrub", "scrub"}, {"Snap", "magnet"},
     {"Stepped", "sequence"}, {"Mute drag", "volume-x"},
-    {"Mon", "radio"}, {"Sieve", "sieve"},
+    {"monBtn", "radio"}, {"Sieve", "sieve"},
     {"OSC on", "radio"}, {"Multicast", "radio"},
     // P6: the mode toggles' plates carry their icon by NAME. The role says
     // which indicator a toggle plays; the name says which icon that
     // indicator carries. A caption is never asked.
     {"loopBtn", "repeat"}, {"seqBtn", "sequence"}, {"revPlayBtn", "reverse"},
     {"pressBtn", "hand"}, {"scrubBtn", "scrub"}, {"muteDragBtn", "volume-x"},
+    {"revBtn", "reverse"}, {"liveRevBtn", "reverse"},
     {"perfScrubToggle", "scrub"}, {"perfReverseToggle", "reverse"},
     {"perfLoopToggle", "repeat"},
     // Material tabs and views
     {"Osc", "wave-sine"}, {"Sample", "file-music"},
     {"Live", "mic"}, {"PM", "audio-lines"},
+    // U9h: the additive bank is a stack of plain oscillators sounding at once,
+    // which is what the layered plate already says elsewhere in the strip.
+    {"Bank", "layers"},
     {"Wave", "wave-sine"}, {"Env", "env-percussive"}, {"Hints", "eye"},
     {"Arcs", "arc"}, {"arcListBtn", "arc"},
     // D2: the drawing tools' options opener
@@ -56,13 +61,14 @@ inline const ButtonMapping buttonMappings[] = {
     {"Saw", "wave-saw"}, {"Sqr", "wave-square"},
     {"Tri", "wave-triangle"}, {"Noise", "wave-noise"},
     {"Smooth", "wave-smooth"}, {"Norm", "wave-normalize"},
+    {"normMatBtn", "wave-normalize"},
     // Envelope shape controls
     {"envFlatBtn", "env-flat"}, {"Flat", "env-flat"},
     {"Perc", "env-percussive"}, {"Swell", "env-swell"},
     {"Gate", "env-gate"}, {"Strings", "env-strings"},
     // Model editing and sample input
-    {"Assign to sel.", "check"}, {"Del sel.", "trash"},
-    {"Mute sel.", "volume-x"},
+    {"assignBtn", "check"}, {"delArcBtn", "trash"},
+    {"muteArcBtn", "volume-x"},
     {"capBtn", "mic"}, {"Capture", "mic"},
     {"waveFromSlotBtn", "audio-lines"}, {"Slot -> Wave", "audio-lines"},
     {"Load sample", "folder-open"},
@@ -79,6 +85,11 @@ inline juce::String iconName (const juce::Button& button)
     // in the name, so they are matched by prefix before the exact table.
     if (button.getName().startsWith ("bandOverflowBtn_"))
         return "more-horizontal";
+
+    // The library managers' commands carry their bank in the name ("waveDupBtn",
+    // "ampDupBtn", ...), so the duplicate command is matched by suffix.
+    if (button.getName().endsWith ("DupBtn"))
+        return "copy";
 
     // Explicitly assigned component names win over a temporary label change
     // (e.g. Capture -> Stop and Play -> Playing...).
@@ -118,7 +129,7 @@ inline bool compactShapeButton (const juce::TextButton& button)
 inline bool inlineIcon (const juce::Button& button)
 {
     static const char* const labels[] = {
-        "Osc", "Sample", "Live", "PM", "Arcs", "Wave", "Env", "Hints",
+        "Osc", "Sample", "Live", "PM", "Bank", "Arcs", "Wave", "Env", "Hints",
         "Reset", "Flat", "Perc", "Swell", "Gate", "Strings",
         "Sine", "Saw", "Sqr", "Tri", "Noise", "Smooth", "Norm"
     };
@@ -377,8 +388,14 @@ inline void applyToggleTooltip (juce::ToggleButton& t)
     if (! texts.valid()) return;
     t.setTooltip (toggleTooltip (t, t.getToggleState()));
     // P6: the accessibility name is the caption - the group's header says
-    // "Amplitude", not "amp".
-    if (t.getTitle() != t.getButtonText()) t.setTitle (t.getButtonText());
+    // "Amplitude", not "amp". A build site that wrote a sentence of its own
+    // keeps it: the mixer's plates are a letter by design, and re-syncing the
+    // name to the caption is what made a reader hear "M" instead of "Silence
+    // the group". A title that already is the caption still follows a caption
+    // that changes.
+    const auto caption = t.getButtonText();
+    if (t.getTitle().isEmpty() || t.getTitle() == caption)
+        t.setTitle (caption);
 }
 
 /** Give a toggle its role and the two texts its tooltip is made of. The
@@ -405,3 +422,178 @@ inline void declareToggleRole (juce::ToggleButton& t, const char* role,
 }
 
 }} // namespace upic::buttonIcons
+
+//==============================================================================
+// U11: the accessible name of every control.
+//
+// The system was built for people who could not see the screen - blind
+// workshops ran at CEMAMu from 1984, and the CEMAMu by-laws ask for
+// "easy-to-use computer tools ... various users (no discrimination)"
+// (Médigue :122; Simon-2020 :5-10). The clone had nothing of the sort: an
+// audit of Source/ and Plugin/ found no use of the JUCE accessibility API.
+//
+// JUCE reads a control's name from Component::getTitle() - for sliders (and
+// so for the app's knobs), for combos, and for buttons, which fall back to
+// their own text. Labels are read from their text. So the work is one pass
+// over the tree: give every control that shipped nameless the wording it
+// already carries - its own text, the first line of its tooltip, or its id.
+namespace upic
+{
+namespace a11y
+{
+    /** The wording a control already carries as a tooltip. Tooltips belong to
+        TooltipClient, which Component is not - every control here is one. */
+    inline juce::String tooltipOf (juce::Component& c)
+    {
+        if (auto* t = dynamic_cast<juce::TooltipClient*> (&c)) return t->getTooltip();
+        return {};
+    }
+
+    /** Every component below `root`, the root first: JUCE walks one generation
+        at a time (the self-test's own collectAll does the same). */
+    inline void collect (juce::Component& root, std::vector<juce::Component*>& out)
+    {
+        out.push_back (&root);
+        for (int i = 0; i < root.getNumChildComponents(); ++i)
+            if (auto* child = root.getChildComponent (i)) collect (*child, out);
+    }
+
+    /** The first line of a block of wording: a tooltip explains itself on its
+        first line, the rest is an essay for the eye. */
+    inline juce::String firstLine (const juce::String& text)
+    {
+        const int br = text.indexOfAnyOf ("\n\r");
+        return (br < 0 ? text : text.substring (0, br)).trim();
+    }
+
+    /** "intenSlider" is an identifier; a reader wants it as words. */
+    inline juce::String spaced (const juce::String& id)
+    {
+        juce::String out;
+        for (int i = 0; i < id.length(); ++i)
+        {
+            const juce::juce_wchar ch = id[i];
+            const bool upper = ch >= 'A' && ch <= 'Z';
+            const bool prevUpper = i > 0 && id[i - 1] >= 'A' && id[i - 1] <= 'Z';
+            if (i > 0 && upper && ! prevUpper) out += " ";
+            out += ch;
+        }
+        return out;
+    }
+
+    /** The name a control would be read by, out of the wording it has. */
+    inline juce::String nameFor (juce::Component& c)
+    {
+        if (auto* b = dynamic_cast<juce::Button*> (&c))
+            if (b->getButtonText().isNotEmpty())
+                return firstLine (b->getButtonText());
+        if (auto* l = dynamic_cast<juce::Label*> (&c))
+            if (l->getText().isNotEmpty())
+                return firstLine (l->getText());
+        const auto tip = firstLine (tooltipOf (c));
+        if (tip.isNotEmpty()) return tip;
+        if (c.getName().isNotEmpty()) return spaced (c.getName());
+        return {};
+    }
+
+    /** The controls a reader can be moved onto, and is therefore owed a name. */
+    inline bool isInteractive (juce::Component& c)
+    {
+        return dynamic_cast<juce::Slider*> (&c) != nullptr
+            || dynamic_cast<juce::ComboBox*> (&c) != nullptr
+            || dynamic_cast<juce::Button*> (&c) != nullptr;
+    }
+
+    /** The caption a control belongs to, read off the tree. The layout's own
+        helpers (FL, FK, FI) put a label immediately left of, or just above,
+        the control it names, and the app's icon-only combos carry no text of
+        their own - so the label beside them is their name. Two readings: the
+        geometry once the panel has been laid out, and - for a panel that has
+        never been on the screen, whose bounds are therefore empty - the
+        nearest label declared before the control, which is the order every
+        card in this app builds its rows in. */
+    inline juce::String labelBeside (juce::Component& c)
+    {
+        auto* parent = c.getParentComponent();
+        if (parent == nullptr) return {};
+        const auto here = c.getBounds();
+
+        if (! here.isEmpty())
+        {
+            juce::String best;
+            int bestGap = 0;
+            bool found = false;
+            for (int i = 0; i < parent->getNumChildComponents(); ++i)
+            {
+                auto* lab = dynamic_cast<juce::Label*> (parent->getChildComponent (i));
+                if (lab == nullptr || lab->getText().isEmpty()) continue;
+                const auto there = lab->getBounds();
+                if (there == here) continue;
+                const bool sameRow = there.getY() < here.getBottom()
+                                  && there.getBottom() > here.getY();
+                const int gap = here.getX() - there.getRight();
+                if (sameRow && gap >= -4 && gap <= 24 && (! found || gap < bestGap))
+                {
+                    found = true;
+                    bestGap = gap;
+                    best = firstLine (lab->getText());
+                }
+            }
+            if (best.isNotEmpty()) return best;
+        }
+
+        for (int i = 0; i < parent->getNumChildComponents(); ++i)
+        {
+            auto* sib = parent->getChildComponent (i);
+            if (sib == &c)
+            {
+                for (int k = i - 1; k >= 0 && i - k <= 2; --k)
+                {
+                    auto* lab = dynamic_cast<juce::Label*> (parent->getChildComponent (k));
+                    if (lab == nullptr) continue;
+                    const auto text = firstLine (lab->getText());
+                    if (text.isNotEmpty() && text.length() <= 24) return text;
+                }
+                return {};
+            }
+        }
+        return {};
+    }
+
+    /** Name everything under `root` that shipped nameless. Returns how many
+        were named; the self-test asks how many interactive controls are left
+        anonymous, and the answer must be none - the way it asks which control
+        shipped without a width (M16). */
+    inline int nameEverything (juce::Component& root)
+    {
+        std::vector<juce::Component*> comps;
+        collect (root, comps);
+        int named = 0;
+        for (auto* c : comps)
+        {
+            if (c == nullptr || c->getTitle().isNotEmpty()) continue;
+            if (dynamic_cast<juce::Label*> (c) != nullptr) continue; // read from its text
+            auto name = nameFor (*c);
+            if (name.isEmpty()) name = labelBeside (*c);
+            if (name.isEmpty()) continue;
+            c->setTitle (name);
+            ++named;
+        }
+        return named;
+    }
+
+    /** How many interactive controls under `root` still have no name. */
+    inline int countAnonymous (juce::Component& root)
+    {
+        std::vector<juce::Component*> comps;
+        collect (root, comps);
+        int anonymous = 0;
+        for (auto* c : comps)
+            if (c != nullptr && isInteractive (*c) && c->getTitle().isEmpty()
+                                  && c->isVisible())
+                ++anonymous;
+        return anonymous;
+    }
+}
+
+} // namespace upic (the a11y half; buttonIcons closed above)

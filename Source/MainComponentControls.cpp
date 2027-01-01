@@ -3,6 +3,7 @@
 #include "FilePickerService.h"
 #include "PickedFile.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
+#include "UpicButtonIcons.h"   // U11: the pass that names a panel built on demand
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,13 @@ void MainComponent::buildMaterialControls()
     addAndMakeVisible (pmPresetLab); addAndMakeVisible (pmPresetBox);
     addAndMakeVisible (pmFeedbackLab); addAndMakeVisible (pmFeedbackSlider);
     addAndMakeVisible (pmImportBtn); addAndMakeVisible (pmExportBtn);
+    // U9g: the Bank tab's card. The widgets are added and bound here, with the
+    // other material roles, and configured in buildAdditiveControls - the
+    // visibility walk needs a binding for every role the edge declares.
+    addAndMakeVisible (addCountLab); addAndMakeVisible (addCountSlider);
+    addAndMakeVisible (addBaseLab); addAndMakeVisible (addBaseSlider);
+    addAndMakeVisible (addRolloffLab); addAndMakeVisible (addRolloffSlider);
+    addAndMakeVisible (addOddBtn); addAndMakeVisible (addNormBtn);
 
     // R5.6: the material inspector's roles. The edge
     // (Source/MaterialInspector.h) says which control belongs to which
@@ -84,6 +92,13 @@ void MainComponent::buildMaterialControls()
     bindMaterialControl (mi::Control::PmFeedback, &pmFeedbackLab, &pmFeedbackSlider);
     bindMaterialControl (mi::Control::PmImport, nullptr, &pmImportBtn);
     bindMaterialControl (mi::Control::PmExport, nullptr, &pmExportBtn);
+
+    // the Bank tab - the additive bank (U9g)
+    bindMaterialControl (mi::Control::BankCount,     &addCountLab,   &addCountSlider);
+    bindMaterialControl (mi::Control::BankBase,      &addBaseLab,    &addBaseSlider);
+    bindMaterialControl (mi::Control::BankRolloff,   &addRolloffLab, &addRolloffSlider);
+    bindMaterialControl (mi::Control::BankOdd,       nullptr,        &addOddBtn);
+    bindMaterialControl (mi::Control::BankNormalise, nullptr,        &addNormBtn);
 
     // R5.10: the panels' own descriptions. The material inspector still says
     // where the cells go; these edges own the words, the domains and the
@@ -137,7 +152,7 @@ void MainComponent::buildMaterialControls()
     modUseBox.addItem("Oscillator", 1);
     modUseBox.addItem("+ Amplitude LFO", 2);
     modUseBox.addItem("+ Frequency LFO", 3);
-    modUseBox.setSelectedId (1);
+    modUseBox.setSelectedId (1, juce::dontSendNotification);
     modUseBox.setTooltip ("What the arc's drawn wave does besides being\n"
                           "the timbre - the UPIC let the same curve be\n"
                           "the sound and a control signal at once.");
@@ -348,11 +363,11 @@ void MainComponent::buildSieveControls()
         sieveBtn.setToggleState (true, juce::dontSendNotification);
         pushSieve();
         flash("Sieve preset: " + pr.name);
-        sievePresetBox.setSelectedId(0); // back to placeholder
+        sievePresetBox.setSelectedId(0, juce::dontSendNotification); // back to placeholder
     };
 
     stickSlider.setRange(0.0, 1.0, 0.05);
-    stickSlider.setValue(1.0);
+    stickSlider.setValue(1.0, juce::dontSendNotification);
     stickSlider.onValueChange = [this]{
         stickiness = stickSlider.getValue();
         score.setStickiness(stickiness);
@@ -364,7 +379,7 @@ void MainComponent::buildSieveControls()
     gridBox.setTextWhenNothingSelected("Time grid");
     for (size_t i = 0; i < sp::timeGridDivisions().size(); ++i)
         gridBox.addItem (sp::timeGridDivisions()[i].label, (int) i + 1);
-    gridBox.setSelectedId(1);
+    gridBox.setSelectedId(1, juce::dontSendNotification);
     gridBox.onChange = [this]{
         const auto& divisions = upic::sieve_panel::timeGridDivisions();
         const int i = juce::jlimit (0, (int) divisions.size() - 1,
@@ -534,8 +549,14 @@ void MainComponent::applyStepToSelection()
                 if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
                     a.stepDivisions = divs;
         }
-        publishModelSnapshot();
+        // U7d: the order U7b found, with the stamp U7c's. The temperament is
+        // applied per render inside arcPitch (Source/UpicEngine.cpp:145-146,
+        // :165-166), so a new division count is in force on the next block
+        // whether or not the engine restarts - and this handler runs on every
+        // tick of stepDivSlider's drag (:517-521), where a reset is a dropout
+        // on a knob the ear is holding.
         markModelChanged();
+        publishModelSnapshot (true);
         score.repaint();
     }
     // a new arc is born with the frequency space on show, even when there
@@ -575,7 +596,12 @@ void MainComponent::buildFrequencyControls()
         // "Custom" is the page's own interval - the dropdown cannot set it
         ambitusBox.addItem ("Custom", fi::ambitusCustomItemId ((int) presets.size()));
     }
-    ambitusBox.setSelectedId (1);
+    // U7f: a builder choosing the box's starting item is not the user choosing
+    // it. setSelectedId notifies asynchronously by default (juce_ComboBox.h:209-210)
+    // and the handler is attached on the line after the write, so the posted change
+    // landed on it at the first pump: six undo steps and a lit unsaved flag before
+    // the first edit, four of them restating values the page already held.
+    ambitusBox.setSelectedId (1, juce::dontSendNotification);
     ambitusBox.onChange = [this]{ pushAmbitus(); };
 
     // ---- the page's acceleration: a tempo sweep across the page ----
@@ -590,6 +616,29 @@ void MainComponent::buildFrequencyControls()
     warpSlider.onDragStart = [this]{ beginEdit ("Page acceleration"); };
     warpSlider.onDragEnd = [this]{ endEdit(); };
 
+    // ---- the page's grains (U9): the UPIC's pg and ag ----
+    // Both knobs count steps, and their lowest stop (0) is "continuous" - the
+    // state every piece written before the grain existed is in.
+    addAndMakeVisible(pitchGrainKnob); addAndMakeVisible(pitchGrainLab);
+    pitchGrainKnob.setName("pitchGrainKnob");
+    pitchGrainKnob.setRange (0, fi::maxGrainSteps(), 1);
+    pitchGrainKnob.setValue (0.0, juce::dontSendNotification);
+    pitchGrainKnob.setTooltip (fi::tooltip (fi::Control::PitchGrain));
+    pitchGrainLab.setTooltip (fi::labelTooltip (fi::Control::PitchGrain));
+    pitchGrainKnob.onValueChange = [this]{ pushPageGrain(); };
+    pitchGrainKnob.onDragStart = [this]{ beginEdit ("Page grain"); };
+    pitchGrainKnob.onDragEnd = [this]{ endEdit(); };
+
+    addAndMakeVisible(ampGrainKnob); addAndMakeVisible(ampGrainLab);
+    ampGrainKnob.setName("ampGrainKnob");
+    ampGrainKnob.setRange (0, fi::maxGrainSteps(), 1);
+    ampGrainKnob.setValue (0.0, juce::dontSendNotification);
+    ampGrainKnob.setTooltip (fi::tooltip (fi::Control::AmpGrain));
+    ampGrainLab.setTooltip (fi::labelTooltip (fi::Control::AmpGrain));
+    ampGrainKnob.onValueChange = [this]{ pushPageGrain(); };
+    ampGrainKnob.onDragStart = [this]{ beginEdit ("Page grain"); };
+    ampGrainKnob.onDragEnd = [this]{ endEdit(); };
+
     // ---- the page's four frequency spaces ----
     addAndMakeVisible(spaceBox); addAndMakeVisible(spaceLab);
     spaceBox.setName("spaceBox");
@@ -601,13 +650,13 @@ void MainComponent::buildFrequencyControls()
         spaceDefLab[i].setName ("spaceDefLab" + juce::String (i));
         spaceDefLab[i].setJustificationType (juce::Justification::centredRight);
         spaceDefLab[i].setFont (upic::type_theme::font (upic::type_theme::look().section));
-        spaceDefLab[i].setText ("S" + juce::String (i + 1), juce::dontSendNotification);
+        spaceDefLab[i].setText ("Space " + juce::String (i + 1), juce::dontSendNotification);
         spaceDefLab[i].setTooltip (fi::labelTooltip (
             (fi::Control) ((int) fi::Control::SpaceDef1 + i)));
         const auto& presets = upic::freqSpacePresets();
         for (int p = 0; p < (int) presets.size(); ++p)
             spaceDefBox[i].addItem (juce::String (presets[(size_t) p].name), p + 1);
-        spaceDefBox[i].setSelectedId (1);
+        spaceDefBox[i].setSelectedId (1, juce::dontSendNotification);
         spaceDefBox[i].onChange = [this]{ pushSpaceDefs(); };
     }
 
@@ -615,6 +664,10 @@ void MainComponent::buildFrequencyControls()
     bindFrequencyControl (fi::Control::Space, &spaceLab, &spaceBox);
     bindFrequencyControl (fi::Control::Ambitus, &ambitusLab, &ambitusBox);
     bindFrequencyControl (fi::Control::Warp, &warpLab, &warpSlider);
+    // U9: the grains are the frequency inspector's cells too - the layout asks
+    // the description what to draw, so an unbound cell would place a hole.
+    bindFrequencyControl (fi::Control::PitchGrain, &pitchGrainLab, &pitchGrainKnob);
+    bindFrequencyControl (fi::Control::AmpGrain, &ampGrainLab, &ampGrainKnob);
     for (int i = 0; i < fi::kSpaceCount; ++i)
         bindFrequencyControl ((fi::Control) ((int) fi::Control::SpaceDef1 + i),
                               &spaceDefLab[i], &spaceDefBox[i]);
@@ -933,8 +986,14 @@ void MainComponent::pushSpaceDefs()
                     (int) upic::freqSpacePresets().size() - 1,
                     spaceDefBox[i].getSelectedId() - 1);
         }
-        publishModelSnapshot();
+        // U7d: marked first, and continuous. The space an arc is played in is
+        // resolved per arc per render - page.spaceMap (arc.space, lut) at
+        // Source/UpicEngine.cpp:380 - and a drawn table's LUT is rebuilt on
+        // every publication (MainComponentAudio.cpp:208-221), so the continuous
+        // stamp cannot strand a stale table. The box is one decision, like the
+        // ambitus it sits beside.
         markModelChanged();
+        publishModelSnapshot (true);
     });
     refreshSpaceBox();
     score.repaint();
@@ -1601,6 +1660,12 @@ void MainComponent::showPerformanceView()
     {
         tempoSlider.setValue (bpm, juce::sendNotificationSync);
     };
+    // U7g: the overlay's knob drives the same handler through the same slider, so
+    // it needs the same two edges - one drag, one undo step. The sendNotificationSync
+    // above is deliberate: this is the user turning a knob, not a builder choosing
+    // for them, which is the line U7f drew.
+    perfView.onTempoDragBegin = [this] { beginEdit ("Tempo"); };
+    perfView.onTempoDragEnd   = [this] { endEdit(); };
     perfView.onGroupMuteSolo = [this] (int i, bool muted, bool solo)
     {
         editGroupMuteSolo (i, muted, solo);
@@ -2085,6 +2150,8 @@ void MainComponent::showChannelPanel()
         addChildComponent (*channelPanel);
         channelPanel->onClose = [this]{ closeChannelPanel(); };
         channelPanel->themeSliders();
+        // U11: built on first open, after the shell's naming pass.
+        upic::a11y::nameEverything (*channelPanel);
     }
     channelPanel->onSelectIndex = [this] (int i)
     {
@@ -2293,19 +2360,36 @@ void MainComponent::setModOnSelection (int modId, int target, double depth)
             {
                 if (modId >= 0 && (modId == a.id || modWouldCycle (a.id, modId)))
                 { ++refused; continue; }
+                const int tgt = juce::jlimit (mc::kPitchTarget, mc::kAmpTarget, target);
+                const double dpt = juce::jlimit (mc::kMinDepth, mc::kMaxDepth, depth);
+                // U7k: these three fields are the whole edit, so an arc that already carries
+                // them is not an apply. A counter alone cannot see that; the comparison can.
+                if (a.modulatorArcId == modId && a.modTarget == tgt
+                        && std::abs (a.modArcDepth - dpt) < 1e-9)
+                    continue;
                 a.modulatorArcId = modId;
-                a.modTarget = juce::jlimit (mc::kPitchTarget, mc::kAmpTarget, target);
-                a.modArcDepth = juce::jlimit (mc::kMinDepth, mc::kMaxDepth, depth);
+                a.modTarget = tgt;
+                a.modArcDepth = dpt;
                 ++applied;
             }
     }
-    markModelChanged();
-    endEdit();
-    publishModelSnapshot();
+    // U7k: applied is the number of arcs this call really wrote. markModelChanged() is
+    // document.reportChange(), and inside an open command the report - not the close - is what
+    // books the labelled step (CommandDispatcher.h:83-101, :147-162), so a refused or
+    // already-applied call has to stay silent and drop the transaction instead of signing it.
+    if (applied > 0)
+    {
+        markModelChanged();
+        endEdit();
+        publishModelSnapshot();
+    }
+    else
+        cancelEdit();
     refreshModBox();
     score.repaint();
     if (refused > 0) flash ("A modulator cannot loop back to the arc it drives");
     else if (applied > 0) flash (modId < 0 ? "Modulator cleared" : "Modulator assigned");
+    else flash (modId < 0 ? "No modulator to clear" : "Modulator already set");
 }
 // The arc's space: the assignment, the way a wave or an envelope is
 // assigned.
@@ -2322,8 +2406,12 @@ void MainComponent::applySpaceToSelection()
                 if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
                     a.space = s;
         }
-        publishModelSnapshot();
+        // U7d: the assignment is a choice of map, not a change of content: the
+        // arc's own space index is what the per-render lookup reads
+        // (Source/UpicEngine.cpp:380) and the arcs keep their drawn hertz, so a
+        // fade and a reset would restart the voices that were not touched.
         markModelChanged();
+        publishModelSnapshot (true);
         score.repaint();
     });
     // a new arc is born in the space on show
@@ -2364,13 +2452,29 @@ void MainComponent::refreshSpaceBox()
     {
         int n = 0;
         for (auto& a : curPage().arcs) if (a.space == i) ++n;
-        spaceDefLab[i].setText ("S" + juce::String (i + 1)
+        spaceDefLab[i].setText ("Space " + juce::String (i + 1)
                                 + (n > 0 ? " (" + juce::String (n) + ")" : ""),
                                 juce::dontSendNotification);
     }
 }
 
 // The page's ambitus -> the model.
+//
+// U7b: marked before it is published, and published as a continuous handover.
+// The order is the mark's: publishModelSnapshot stamps the snapshot with the
+// epoch the document holds at that moment, so publishing first sent out the
+// *previous* epoch - and a change is decided from the epoch, not the
+// pointer (:869, :871), so it was heard unsigned - taken, rendered (:639,
+// :876), no fade - and the mark moved the epoch under it, so the policy asked
+// again on the next 30 Hz tick, and the reload the control had meant to avoid
+// arrived late and with the policy's continuous bit instead of this one's. Not
+// two dropouts: one, out of the control's order. Continuous is the machine's
+// behaviour, not a convenience: McCormack p.131 has the pen changing a page's
+// ambitus without a reload, and on a page whose space is "the page's range"
+// the bounds cannot be heard at all - the arcs store hertz and Page::spaceMap
+// is identity - so a fade and an engine reset was a dropout bought with
+// silence. A page on a shifted or scaled space re-maps per render block, so
+// the new bounds take effect on the next block without one either.
 void MainComponent::pushAmbitus()
 {
     const auto& presets = upic::ambitusPresets();
@@ -2383,14 +2487,32 @@ void MainComponent::pushAmbitus()
             pg.pitchLo = presets[(size_t) id].lo;
             pg.pitchHi = presets[(size_t) id].hi;
         }
-        publishModelSnapshot();
         markModelChanged();
+        publishModelSnapshot (true);
         score.repaint();
     });
     flash (juce::String (presets[(size_t) id].name));
 }
 
 // The page's acceleration -> the model.
+//
+// U7c: the ambitus's order, for the knob that is held while it changes.
+// publishModelSnapshot stamps the snapshot with the epoch the document holds at
+// that moment (MainComponentAudio.cpp:237-239), so publishing before the mark
+// sent the epoch from before the edit: the handover carried the new warp and the
+// old epoch, and the audio thread decides from the epoch (MainComponentAudio.cpp:869),
+// so it took the numbers without treating them as a change - and then the 30 Hz
+// policy saw the epoch move under it, published again a tick later as an
+// ordinary snapshot, and the fade and engine reset arrived there instead. Not
+// twice the sound: one dropout, from the publisher rather than from the control.
+// Continuous is the host's own rule for exactly this case - "a drag in place
+// swaps the model without the model-change fade/reset, so it sounds while it is
+// drawn" (MainComponentAudio.cpp:865-867) - and this is a drag: the slider opens
+// its gesture on press and closes the command on release (:590-592). A reset
+// would buy nothing anyway. The block loop re-derives the page's whole time map
+// from the snapshot's page every block (MainComponentAudio.cpp:1582-1593 reading
+// snap.pages at :1382), and the playhead it advances is in score time (:1613),
+// which a warp does not move.
 void MainComponent::pushWarp()
 {
     runEdit ("Page acceleration", [this]{
@@ -2400,14 +2522,37 @@ void MainComponent::pushWarp()
                                           upic::frequency_inspector::kMaxWarp,
                                           warpSlider.getValue());
         }
-        publishModelSnapshot();
         markModelChanged();
+        publishModelSnapshot (true);
+    });
+}
+
+// U9: the page's grains -> the model. One command covers both knobs because
+// they are one decision (how coarse the page reads a curve), so undo steps back
+// over the pair at once.
+void MainComponent::pushPageGrain()
+{
+    runEdit ("Page grain", [this]{
+        {
+            const juce::ScopedLock l(dataLock);
+            curPage().pitchGrain = juce::jlimit (0, upic::frequency_inspector::maxGrainSteps(),
+                                                 (int) pitchGrainKnob.getValue());
+            curPage().ampGrain = juce::jlimit (0, upic::frequency_inspector::maxGrainSteps(),
+                                               (int) ampGrainKnob.getValue());
+        }
+        // U7d: the strongest case of the four. Both knobs are dragged (:610-611,
+        // :620-621) and the grain is read where the sound is actually made - the
+        // pitch side inside arcPitch (Source/UpicEngine.cpp:137-139), the
+        // amplitude side per sample (:611-612) - off the map the engine builds
+        // per arc per render (Source/Page.h:288, :297). The next block has the
+        // new steps already; a reset only interrupts the page.
+        markModelChanged();
+        publishModelSnapshot (true);
     });
 }
 
 void MainComponent::buildArcListPanel()
-{
-    // v1.21 (wave 19): the arc list panel - the score's inventory on the
+{    // v1.21 (wave 19): the arc list panel - the score's inventory on the
     // right of the display, with the per-arc controls. It is a view (the
     // visibility is session state), like the Wave / Env / Hints toggles.
     arcListBtn.setName("arcListBtn");
@@ -2550,7 +2695,11 @@ void MainComponent::buildMidiControls()
         if (! ok)
         {
             flash ("Could not open the MIDI input");
-            midiDevBox.setSelectedId (ms::kNoneItemId);
+            // U7f: this write is the handler falling back on itself. Its posted
+            // change re-ran the whole handler on the None item a tick later, which
+            // opened the device again and replaced the error above with "MIDI in:
+            // none" - the message was the only thing the user was to go on.
+            midiDevBox.setSelectedId (ms::kNoneItemId, juce::dontSendNotification);
             midi.close();
         }
         else
@@ -2603,7 +2752,7 @@ void MainComponent::buildMaterialTabs()
     // v1.8 the one tab strip above the canvas: each material is its own tab
     // and canvas layer. The tab is the tab of the page too - the tabs share
     // the timeline (zoom/scroll/playhead); Live labels the grid in Hz.
-    for (auto* t : { &matOscTog, &matSampleTog, &matLiveTog, &matPmTog })
+    for (auto* t : { &matOscTog, &matSampleTog, &matLiveTog, &matPmTog, &matBankTog })
     {
         t->setClickingTogglesState(true);
         t->setRadioGroupId(0x7402);
@@ -2615,21 +2764,32 @@ void MainComponent::buildMaterialTabs()
     }
     matLiveTog.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff6a4a2a));
     matPmTog.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff6a2a6a));
+    // U9h: the bank's own lit colour. The tab strip gives every material the
+    // same blue and the exceptions say what the material is - a microphone is
+    // warm, phase modulation is violet - so the additive bank, which is many
+    // plain oscillators at once, takes the strip's green.
+    matBankTog.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2a5a4a));
     // R5.6: the tab's label and its tooltip come from the material
     // inspector's edge (Source/MaterialInspector.h).
     matOscTog.setButtonText (upic::material_inspector::describe (0).name);
     matSampleTog.setButtonText (upic::material_inspector::describe (1).name);
     matLiveTog.setButtonText (upic::material_inspector::describe (2).name);
     matPmTog.setButtonText (upic::material_inspector::describe (3).name);
+    matBankTog.setButtonText (upic::material_inspector::describe (5).name);
     matOscTog.setTooltip (upic::material_inspector::describe (0).tooltip);
     matSampleTog.setTooltip (upic::material_inspector::describe (1).tooltip);
     matLiveTog.setTooltip (upic::material_inspector::describe (2).tooltip);
     matPmTog.setTooltip (upic::material_inspector::describe (3).tooltip);
+    matBankTog.setTooltip (upic::material_inspector::describe (5).tooltip);
     matOscTog.setToggleState (true, juce::dontSendNotification);
     matOscTog.onClick    = [this]{ setMaterial(0); };
     matSampleTog.onClick = [this]{ setMaterial(1); };
     matLiveTog.onClick   = [this]{ setMaterial(2); };
     matPmTog.onClick    = [this]{ setMaterial(3); };
+    // U9h: the mode the button asks for is the arc's own 5 and not a fifth
+    // position - setMaterial runs it through canvasModeFor like every other
+    // door, so the tab, the layer and the card land together.
+    matBankTog.onClick   = [this]{ setMaterial(5); };
     refSlider.setName("refSlider");
     refSlider.setNormalisableRange(juce::NormalisableRange<double>(20.0, 4000.0, 0.01, 0.4));
     refSlider.setValue(upic::kDefaultRefFreq, juce::dontSendNotification);
@@ -2639,47 +2799,75 @@ void MainComponent::buildMaterialTabs()
                          "pitch - every arc that plays the slot follows it); on the Live\n"
                          "tab it retunes the selected arc(s) and sets the reference for\n"
                          "new strokes.");
+    // U7h: the Ref is document state on both tabs - the slot's refFreq
+    // (SampleCodec.h:68) and every arc that plays it (ArcCodec.h:49) - and the
+    // engine reads it per render (UpicEngine.cpp:1065-1066 for the sample path,
+    // :1260 for the arc's own). It had a publish and no mark: the edit was heard
+    // and never signed, so it took no undo step and raised no save prompt, while
+    // every tick of a drag asked for a reload. Continuous is not a lighter
+    // payload - it is the reader's instruction to take the model in place instead
+    // of fading the voices a drag is still holding (MainComponentAudio.cpp:230-232).
     refSlider.onValueChange = [this]{
-        drawRef = refSlider.getValue();
-        const auto ids = score.getSelectedArcs();
-        bool changed = false;
-        if (drawMatMode == 1 && document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size())
-        {
-            // M5: the Sample tab's Ref is the SLOT's - the material's base
-            // pitch (the UPIC's per-slot REF). Every arc that plays the
-            // slot follows it, on every page: the material has one unity
-            // point, so every arc on it shares it.
-            const int sid = sampleSlots[(size_t) document.selection().sampleSlot].id;
-            juce::ScopedLock l(dataLock);
-            sampleSlots[(size_t) document.selection().sampleSlot].refFreq = drawRef;
-            changed = true;
-            for (auto& pg : pages)
-                for (auto& a : pg.arcs)
-                    if (a.mode == 1 && a.sampleId == sid)
-                        a.refFreq = drawRef;
-        }
-        else if (! ids.empty())
-        {
-            // the Live tab: the selected arcs (the old behaviour)
-            juce::ScopedLock l(dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find(ids.begin(), ids.end(), a.id) != ids.end())
+        runEdit ("Ref", [this]{
+            drawRef = refSlider.getValue();
+            const auto ids = score.getSelectedArcs();
+            bool changed = false;
+            if (drawMatMode == 1 && document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size())
+            {
+                // M5: the Sample tab's Ref is the SLOT's - the material's base
+                // pitch (the UPIC's per-slot REF). Every arc that plays the
+                // slot follows it, on every page: the material has one unity
+                // point, so every arc on it shares it.
+                const int sid = sampleSlots[(size_t) document.selection().sampleSlot].id;
                 {
-                    a.refFreq = drawRef;
-                    changed = true;
+                    const juce::ScopedLock sl (dataLock);
+                    auto& slot = sampleSlots[(size_t) document.selection().sampleSlot];
+                    // U7h: `changed` used to mean "this branch ran". A command closes on
+                    // the handler's word, not on a comparison of what it captured
+                    // (CommandDispatcher.h:83-101), so a tick landing on the Ref the slot
+                    // already holds booked a labelled step. Now each write compares - and
+                    // 1e-9 sits far under the 0.01 Hz interval the range was built with.
+                    if (std::abs (slot.refFreq - drawRef) > 1e-9)
+                    {
+                        slot.refFreq = drawRef;
+                        changed = true;
+                    }
+                    for (auto& pg : pages)
+                        for (auto& a : pg.arcs)
+                            if (a.mode == 1 && a.sampleId == sid && std::abs (a.refFreq - drawRef) > 1e-9)
+                            {
+                                a.refFreq = drawRef;
+                                changed = true;
+                            }
                 }
-        }
-        if (changed)
-        {
+            }
+            else if (! ids.empty())
+            {
+                // the Live tab: the selected arcs (the old behaviour)
+                juce::ScopedLock l(dataLock);
+                for (auto& a : curPage().arcs)
+                    if (std::find(ids.begin(), ids.end(), a.id) != ids.end()
+                        && std::abs (a.refFreq - drawRef) > 1e-9)
+                    {
+                        a.refFreq = drawRef;
+                        changed = true;
+                    }
+            }
+            if (! changed) return;
             // WP7: the slot Ref is part of the captured material's identity.
             // Invalidate an extraction source before publishing the new Ref.
             if (drawMatMode == 1 && document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size())
                 invalidateSampleExtractSource();
-            publishModelSnapshot();
+            markModelChanged();
+            publishModelSnapshot (true);
             score.repaint();
-        }
+        });
         pushVoice();
     };
+    // U7h: the mark and the gesture edges are one change, for the reason U7g
+    // found - without the edges every tick of one drag opens its own command.
+    refSlider.onDragStart = [this]{ beginEdit ("Ref"); };
+    refSlider.onDragEnd   = [this]{ endEdit(); };
     tempoSlider.setNormalisableRange
         (juce::NormalisableRange<double> (upic::sequence_transport::kMinTempoBpm,
                                           upic::sequence_transport::kMaxTempoBpm,
@@ -2688,14 +2876,34 @@ void MainComponent::buildMaterialTabs()
     tempoSlider.setValue (120.0, juce::dontSendNotification);
     tempoSlider.setName ("tempoSlider");
     tempoSlider.setTooltip (upic::sequence_transport::tempoTooltip());
+    // U7g: the page's tempo is document state - the codec saves it
+    // (PageCodec.h:61) and the exporter reads it (MainComponentExport.cpp:310) -
+    // but the audio path never does, so this handler needs a mark and no publish.
+    // Before it had neither: turning the knob moved the page and left the document
+    // looking saved, so the change could not be undone and raised no save prompt.
+    // The guard is the other half of the row. A command commits on the handler's
+    // word, not on a comparison of what it captured (CommandDispatcher.h:87-91),
+    // so a tick landing on the tempo the page already holds would still be a
+    // labelled step - the fault U7f named, arriving here by a different door.
     tempoSlider.onValueChange = [this]
     {
+        runEdit ("Tempo", [this]
         {
-            const juce::ScopedLock sl (dataLock);
-            curPage().tempoBpm = (double) tempoSlider.getValue();
-        }
+            const double bpm = (double) tempoSlider.getValue();
+            {
+                const juce::ScopedLock sl (dataLock);
+                if (std::abs (curPage().tempoBpm - bpm) < 1e-6) return;
+                curPage().tempoBpm = bpm;
+            }
+            markModelChanged();
+        });
         refreshBoxes();
     };
+    // A drag is one edit: its ticks join the command the gesture opened, the shape
+    // pmFeedbackSlider uses above. The tempo's own interval is 1 BPM, so the
+    // tolerance in the guard is far under a real step and far over the noise.
+    tempoSlider.onDragStart = [this] { beginEdit ("Tempo"); };
+    tempoSlider.onDragEnd   = [this] { endEdit(); };
 }
 
 void MainComponent::buildPmControls()
@@ -2714,43 +2922,66 @@ void MainComponent::buildPmControls()
     pmFeedbackSlider.setNormalisableRange (juce::NormalisableRange<double> (pm::kFeedbackMin, pm::kFeedbackMax,
                                                                              pm::kFeedbackInterval, pm::kFeedbackSkew));
     pmFeedbackSlider.setValue (pm::kDefaultFeedback, juce::dontSendNotification);
+    // U7e: the mark comes first and the stamp says continuous. The feedback tap is
+    // re-derived from the snapshot's arc on every render (UpicEngine.cpp:476), so the
+    // handover needs no engine restart, and this handler runs on every tick of a drag -
+    // where a restart is a dropout on a control the ear is holding. The lock closes
+    // before the mark, the shape applyStepToSelection ships at :532-545.
     pmFeedbackSlider.onValueChange = [this]{
-        if (! score.getSelectedArcs().empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (score.getSelectedArcs().begin(), score.getSelectedArcs().end(), a.id) != score.getSelectedArcs().end())
-                    a.pmFeedback = pmFeedbackSlider.getValue();
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM feedback", [this]{
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmFeedback = pmFeedbackSlider.getValue();
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
+    pmFeedbackSlider.onDragStart = [this]{ beginEdit ("PM feedback"); };
+    pmFeedbackSlider.onDragEnd = [this]{ endEdit(); };
     pmPresetBox.addItem (pm::manualName(), pm::kManualItemId);
     for (auto& preset : pm::presets())
         pmPresetBox.addItem (preset.name, preset.itemId);
-    pmPresetBox.setSelectedId (pm::kManualItemId);
+    pmPresetBox.setSelectedId (pm::kManualItemId, juce::dontSendNotification);
     for (auto& ops : pm::opsCounts())
         pmOpsBox.addItem (ops.name, pm::opsItemId (ops.count));
-    pmOpsBox.setSelectedId (pm::opsItemId (2));
+    pmOpsBox.setSelectedId (pm::opsItemId (2), juce::dontSendNotification);
     // names used by the selftest and UI automation
     waveBox.setName ("waveBox");
     sampleBox.setName ("sampleBox");
     pmOpsBox.setName ("pmOpsBox");
     pmPresetBox.setName ("pmPresetBox");
     pmFeedbackSlider.setName ("pmFeedbackSlider");
+    // U7e: same order, and continuous for a reason the engine gives rather than by
+    // analogy - the chain's topology is built per render from the snapshot's arc
+    // (UpicEngine.cpp:466 reads pmOps, :518 and :537 build the chain from the local
+    // ops), and the voice's own ops latch (UpicEngine.h:356, written at :475) is read
+    // by nobody, so a new count is in force without a restart.
     pmOpsBox.onChange = [this]
     {
-        const int ops = pm::opsCountForItemId (pmOpsBox.getSelectedId());
-        const auto ids = score.getSelectedArcs();
-        if (! ids.empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (ids.begin(), ids.end(), a.id) != ids.end() && a.mode == 3)
-                    a.pmOps = ops;
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM operators", [this]{
+            const int ops = pm::opsCountForItemId (pmOpsBox.getSelectedId());
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end() && a.mode == 3)
+                            a.pmOps = ops;
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
     pmImportBtn.onClick = [this]{
         // R7.3: the picker keeps the chooser alive; the safe pointer covers
@@ -2800,56 +3031,207 @@ void MainComponent::buildPmControls()
         });
     };
 
+    // U7e: one pick, one step, one snapshot. The four widget writes move to
+    // dontSendNotification because the preset writes the arcs itself, just below: as
+    // they were they left the ratio, index and feedback sliders' own handlers queued on
+    // the message thread (juce::Slider's default notification is async -
+    // JUCE/modules/juce_gui_basics/widgets/juce_Slider.cpp:351-361, with onValueChange
+    // invoked from handleAsyncUpdate at :374), and now that those handlers mark as well,
+    // each deferred call would open a command of its own and undo would need four steps
+    // for one pick. refreshLibraryBoxes used to arrive through the envelope box's
+    // handler; the pick still needs it, so the preset says it itself. The two guards
+    // stay outside the command: picking "Manual" is not an edit and must not leave an
+    // empty step on the history.
     pmPresetBox.onChange = [this]
     {
         const int sel = pmPresetBox.getSelectedId();
         if (pm::isManualItem (sel)) return;
         const auto* preset = pm::presetForItemId (sel);
         if (preset == nullptr) return;
-        const double ratio = preset->ratio, idx = preset->index, fb = preset->feedback;
-        const int envId = preset->indexEnv;
-        // the preset also sets the current voice, so the next PM arc drawn
-        // is born with it (whether or not an arc is selected)
-        pmRatioSlider.setValue (ratio);
-        pmIndexSlider.setValue (idx);
-        { int ei = 1; for (size_t j = 0; j < envelopes.size(); ++j) if (envelopes[j].id == envId) { ei = (int) j + 2; break; } pmIndexEnvBox.setSelectedId (ei); }
-        pmFeedbackSlider.setValue (fb);
-        const auto ids = score.getSelectedArcs();
-        if (! ids.empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
+        runEdit ("PM preset", [this, preset]{
+            const double ratio = preset->ratio, idx = preset->index, fb = preset->feedback;
+            const int envId = preset->indexEnv;
+            // the preset also sets the current voice, so the next PM arc drawn
+            // is born with it (whether or not an arc is selected)
+            pmRatioSlider.setValue (ratio, juce::dontSendNotification);
+            pmIndexSlider.setValue (idx, juce::dontSendNotification);
+            { int ei = 1; for (size_t j = 0; j < envelopes.size(); ++j) if (envelopes[j].id == envId) { ei = (int) j + 2; break; } pmIndexEnvBox.setSelectedId (ei, juce::dontSendNotification); }
+            pmFeedbackSlider.setValue (fb, juce::dontSendNotification);
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
             {
-                if (std::find (ids.begin(), ids.end(), a.id) == ids.end()) continue;
-                if (a.mode != 3) continue;
-                a.pmRatio = ratio; a.pmIndex = idx; a.pmIndexEnv = envId; a.pmFeedback = fb;
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                    {
+                        if (std::find (ids.begin(), ids.end(), a.id) == ids.end()) continue;
+                        if (a.mode != 3) continue;
+                        a.pmRatio = ratio; a.pmIndex = idx; a.pmIndexEnv = envId; a.pmFeedback = fb;
+                    }
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
             }
-            publishModelSnapshot();
-        }
-        pushVoice();
+            pushVoice();
+            refreshLibraryBoxes();
+        });
     };
+    // U7e: the ratio is read from the snapshot's arc every render
+    // (UpicEngine.cpp:478-485), so continuous is the right stamp, and the drag hooks
+    // keep a sweep of the knob as one step instead of one step per tick.
     pmRatioSlider.onValueChange = [this]{
-        if (! score.getSelectedArcs().empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (score.getSelectedArcs().begin(), score.getSelectedArcs().end(), a.id) != score.getSelectedArcs().end())
-                    a.pmRatio = pmRatioSlider.getValue();
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM ratio", [this]{
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmRatio = pmRatioSlider.getValue();
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
+    pmRatioSlider.onDragStart = [this]{ beginEdit ("PM ratio"); };
+    pmRatioSlider.onDragEnd = [this]{ endEdit(); };
+    // U7e: the index is re-derived the same way (UpicEngine.cpp:478-485).
     pmIndexSlider.onValueChange = [this]{
-        if (! score.getSelectedArcs().empty())
-        {
-            const juce::ScopedLock sl (dataLock);
-            for (auto& a : curPage().arcs)
-                if (std::find (score.getSelectedArcs().begin(), score.getSelectedArcs().end(), a.id) != score.getSelectedArcs().end())
-                    a.pmIndex = pmIndexSlider.getValue();
-            publishModelSnapshot();
-        }
-        pushVoice();
+        runEdit ("PM index", [this]{
+            const auto ids = score.getSelectedArcs();
+            if (! ids.empty())
+            {
+                {
+                    const juce::ScopedLock sl (dataLock);
+                    for (auto& a : curPage().arcs)
+                        if (std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                            a.pmIndex = pmIndexSlider.getValue();
+                }
+                markModelChanged();
+                publishModelSnapshot (true);
+            }
+            pushVoice();
+        });
     };
+    pmIndexSlider.onDragStart = [this]{ beginEdit ("PM index"); };
+    pmIndexSlider.onDragEnd = [this]{ endEdit(); };
+}
+
+void MainComponent::buildAdditiveControls()
+{
+    // U9g: the Bank tab's card. The domains are the voice's own
+    // (Source/AdditiveVoice.h), so a dial cannot offer a value the codec would
+    // refuse on the way back in.
+    namespace additive = upic::additive;
+
+    addCountSlider.setName ("addCountSlider");
+    addCountSlider.setNormalisableRange (juce::NormalisableRange<double> (1.0,
+                                          (double) additive::kMaxPartials, 1.0));
+    addCountSlider.setValue (8.0, juce::dontSendNotification);
+
+    addBaseSlider.setName ("addBaseSlider");
+    addBaseSlider.setNormalisableRange (juce::NormalisableRange<double> (additive::kRatioMin,
+                                          additive::kRatioMax, 0.01, 0.35));
+    addBaseSlider.setValue (1.0, juce::dontSendNotification);
+    addBaseSlider.setTextValueSuffix ("x");
+
+    addRolloffSlider.setName ("addRolloffSlider");
+    addRolloffSlider.setNormalisableRange (juce::NormalisableRange<double> (additive::kRolloffMin,
+                                          additive::kRolloffMax, 0.01, 0.6));
+    addRolloffSlider.setValue (0.5, juce::dontSendNotification);
+
+    addOddBtn.setName ("addOddBtn");
+    addNormBtn.setName ("addNormBtn");
+    addOddBtn.setClickingTogglesState (true);
+    addNormBtn.setClickingTogglesState (true);
+    addNormBtn.setToggleState (true, juce::dontSendNotification);
+
+    // Every write is filtered on mode 5. The bank fields are part of
+    // Arc::operator==, so an unfiltered sweep of a dial would mark arcs changed
+    // that the dial cannot sound - and put them in the undo history for it.
+    auto applyBank = [this] (const char* what, std::function<void (upic::Arc&)> write)
+    {
+        if (score.getSelectedArcs().empty())
+        {
+            // U9g: nothing selected means no arc to write, but the card still
+            // holds the bank the next one is born with - the same half of the rule
+            // the PM dials follow, so it is pushed either way.
+            flash ("Select a Bank arc first");
+            pushVoice();
+            return;
+        }
+        runEdit (what, [this, write]
+        {
+            const auto ids = score.getSelectedArcs();
+            {
+                const juce::ScopedLock sl (dataLock);
+                for (auto& a : curPage().arcs)
+                    if (a.mode == 5
+                        && std::find (ids.begin(), ids.end(), a.id) != ids.end())
+                        write (a);
+            }
+            markModelChanged();
+            publishModelSnapshot (true);
+            pushVoice();
+        });
+    };
+
+    // The bank is rebuilt from the snapshot's arc on every render (the engine's
+    // mode-5 branch makes its Preset per block), so a dial is continuous and a
+    // drag is one undo step rather than one per tick. pushVoice carries the card to
+    // the score so a stroke drawn afterwards is born with the bank on show; the
+    // host's own material is a separate domain and takes the bank through
+    // material_inspector::hostMaterialModeFor.
+    addCountSlider.onValueChange = [this, applyBank]
+    {
+        applyBank ("Bank partials", [this] (upic::Arc& a)
+            { a.addCount = (int) addCountSlider.getValue(); });
+    };
+    addCountSlider.onDragStart = [this] { beginEdit ("Bank partials"); };
+    addCountSlider.onDragEnd   = [this] { endEdit(); };
+
+    addBaseSlider.onValueChange = [this, applyBank]
+    {
+        applyBank ("Bank ratio base", [this] (upic::Arc& a)
+            { a.addRatioBase = addBaseSlider.getValue(); });
+    };
+    addBaseSlider.onDragStart = [this] { beginEdit ("Bank ratio base"); };
+    addBaseSlider.onDragEnd   = [this] { endEdit(); };
+
+    addRolloffSlider.onValueChange = [this, applyBank]
+    {
+        applyBank ("Bank rolloff", [this] (upic::Arc& a)
+            { a.addRolloff = addRolloffSlider.getValue(); });
+    };
+    addRolloffSlider.onDragStart = [this] { beginEdit ("Bank rolloff"); };
+    addRolloffSlider.onDragEnd   = [this] { endEdit(); };
+
+    addOddBtn.onClick = [this, applyBank]
+    {
+        const bool on = addOddBtn.getToggleState();
+        applyBank ("Bank odd partials only", [on] (upic::Arc& a) { a.addOddOnly = on; });
+    };
+    addNormBtn.onClick = [this, applyBank]
+    {
+        const bool on = addNormBtn.getToggleState();
+        applyBank ("Bank normalisation", [on] (upic::Arc& a) { a.addNormalise = on; });
+    };
+}
+
+void MainComponent::applyBankVoice (upic::Arc& a) const
+{
+    // U9g: the door every "an arc is being made on the bank layer" site uses. The
+    // reading is the card's, because the card is what the user sees; the count is
+    // clamped the way the dial was built, so a card left untouched at its floor
+    // still gives an arc with one partial rather than the silent none.
+    a.addCount     = juce::jlimit (1, upic::additive::kMaxPartials, (int) addCountSlider.getValue());
+    a.addRatioBase = addBaseSlider.getValue();
+    a.addRolloff   = addRolloffSlider.getValue();
+    a.addOddOnly   = addOddBtn.getToggleState();
+    a.addNormalise = addNormBtn.getToggleState();
 }
 
 void MainComponent::buildSampleControls()
@@ -2987,7 +3369,7 @@ void MainComponent::buildSampleControls()
     samplePitchBox.setName("samplePitchBox");
     for (auto& mode : sm::pitchModes())
         samplePitchBox.addItem (mode.name, sm::pitchItemId (mode.mode));
-    samplePitchBox.setSelectedId (sm::kDefaultPitchItemId);
+    samplePitchBox.setSelectedId (sm::kDefaultPitchItemId, juce::dontSendNotification);
     score.sampleGranularTab = sm::usesGranularTab (samplePitchBox.getSelectedId());
     samplePitchBox.onChange = [this]
     {
@@ -3008,7 +3390,9 @@ void MainComponent::buildSampleControls()
 void MainComponent::buildLiveInputControls()
 {
     // --- v1.4 live input: monitor toggle, capture toggle, input gain ---
-    // P6: a parameter switch - the tick box.
+    // P6: a parameter switch - the tick box. The name is set so the caption
+    // can say what the switch does without moving the control's identity.
+    monBtn.setName ("monBtn");
     upic::buttonIcons::declareToggleRole (monBtn,
         upic::ui_metrics::control_roles::parameterSwitch,
         "the input is monitored", "the input is not monitored");
@@ -3239,6 +3623,19 @@ void MainComponent::applyDrawingFeedback()
         audioRuntime.stopDrawingTone();
         drawingToneCanvas = nullptr;
     }
+}
+
+void MainComponent::applyBandVisibility()
+{
+    workspace.setBandShown (pieceBandBtn.getToggleState());
+}
+
+void MainComponent::applyBandVoice()
+{
+    // A separate order from the one above: this moves no rect, changes no page and hides
+    // nothing. Whether the band's room is on offer and whether its voice is are two
+    // questions a musician answers differently.
+    workspace.setBandSpoken (pieceVoiceBtn.getToggleState());
 }
 
 void MainComponent::wireDrawingFeedback (ScoreEditor& canvas)

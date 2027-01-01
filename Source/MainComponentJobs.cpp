@@ -282,7 +282,7 @@ void MainComponent::pasteArcs()
                 break;
             upic::Arc c = src;
             c.id = nextId++;
-            // Pasting in another material editor (Osc, Sample, Live, PM)
+            // Pasting in another material editor (Osc, Sample, Live, PM, Bank)
             // puts the copies on that editor's layer and voice.
             if (c.mode != drawMatMode)
             {
@@ -301,6 +301,8 @@ void MainComponent::pasteArcs()
                     c.pmFeedback = pmFeedbackSlider.getValue();
                     c.pmOps = upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
                 }
+                else if (drawMatMode == 5)
+                    applyBankVoice (c);   // U9g: a copy crossing onto the bank layer takes the bank on show
             }
             for (auto& pt : c.points)
                 pt.t = juce::jlimit (0.0, page.durationSec, pt.t + off);

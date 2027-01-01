@@ -39,6 +39,38 @@ namespace upic
         class MeasureTool;
         class PointsTool;
     }
+
+    /** U11: one arc said out loud. The system was built for workshops that
+        could not see the screen - blind children worked at CEMAMu with a
+        tactile screen and a spoken readout (Médigue :122; Simon-2020 :5-10) -
+        and the clone's readouts have so far been numbers in a status line for
+        eyes only. The canvas's accessibility description is this sentence, and
+        its fields are the columns of upic::arcListing (U12): the paper and the
+        voice say the same things about the same arc. */
+    inline juce::String arcReading (const upic::Arc& a)
+    {
+        juce::String s = "Arc " + juce::String (a.id);
+        if (! a.points.empty())
+        {
+            s += ", from " + juce::String (a.points.front().t, 2)
+               + " to "    + juce::String (a.points.back().t, 2) + " seconds";
+            double lo = a.points.front().freq, hi = lo;
+            for (const auto& p : a.points)
+            {
+                lo = juce::jmin (lo, p.freq);
+                hi = juce::jmax (hi, p.freq);
+            }
+            s += hi - lo < 0.5 ? ", at " + juce::String (lo, 1) + " Hz"
+                               : ", " + juce::String (lo, 1) + " to "
+                                   + juce::String (hi, 1) + " Hz";
+            s += ", " + juce::String ((int) a.points.size()) + " points";
+        }
+        s += ", envelope " + juce::String (a.envelopeId);
+        s += ", " + juce::String (upic::dynamics::reading (a.intensity).c_str());
+        s += ", channel " + juce::String (a.channelId);
+        if (a.muted) s += ", muted";
+        return s;
+    }
 }
 
 //==============================================================================
@@ -137,6 +169,26 @@ public:
     void setCurrentVoice(int wid, int eid, float inten,
                          int matMode = 0, int sampleId = 1, double refFreq = upic::kDefaultRefFreq);
 
+    // U10: the dynamic the NEXT stroke is drawn under. The UPIC's label -
+    // wave, envelope, dynamic - was chosen before the line existed (Médigue
+    // :129, 134), so the name is pending state like the step and the space,
+    // and a stroke carries the named level rather than a dial reading.
+    // kContinuous leaves the level to the dial.
+    void setCurrentDynamic(int index);
+    int getCurrentDynamic() const { return curDyn; }
+
+    // U11: what the canvas says about the object under the pointer. Blind
+    // workshops ran at CEMAMu on a tactile screen with a spoken readout
+    // (Médigue :122; Simon-2020 :5-10); to a screen reader the canvas is
+    // otherwise one silent image. mouseMove refreshes the reading and the
+    // accessibility handler repeats it, so the voice follows the hand.
+    juce::String accessibilityReading() const { return cursorReading; }
+    // U11: step the selection by `dir` arcs in start-time order and say the one
+    // that lands; false when there is nowhere to go.
+    bool stepSelection (int dir);
+    int getArcCount() const { return page != nullptr ? (int) page->arcs.size() : 0; }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+
     // v1.32: the discrete frequency space. Like the PM controls it is
     // per-arc, but a new arc must be born with the value currently shown in
     // the toolbar (the same "what you see is what gets drawn" rule).
@@ -153,6 +205,13 @@ public:
     // gets drawn" rule as wave / env / intensity / Ref).
     void setCurrentPmVoice(double ratio, double index, int indexEnv,
                            double feedback, int ops);
+
+    // U9g: the bank a new arc is born with. Same rule as the PM voice above: a
+    // bank arc drawn while the card shows eight partials must sound eight
+    // partials, not the Arc.h default of none - an empty bank is silent, so a
+    // stroke that ignored the card would look drawn and play nothing.
+    void setCurrentBankVoice(int count, double ratioBase, double rolloff,
+                             bool oddOnly, bool normalise);
 
     // --- selection ---
     // selection is layer-aware: in the live tab only live arcs are selectable
@@ -264,6 +323,49 @@ public:
     void setLiveAudition (bool on);
     std::function<void (double hz, float intensity)> onDrawingTone;
     void setRecordPressure(bool on);
+
+    // U7: the pen *was* the instrument. The machine's third generation drove
+    // everything from a calibrated drawing field - drawing, menus, value entry,
+    // the start of playback - and a pen parked on an arc sustained it
+    // (McCormack :129-131). JUCE reports a stylus as its own pointer source, so
+    // the canvas can tell a pen from a mouse and from a finger and do the two
+    // cheap halves of that: hover to hear, and a page that is the whole field.
+    enum class PointerKind { mouse, pen, touch };
+
+    // The decision the handlers make, apart from any device: a pen is a pen
+    // even when it is also direct, and a finger never outranks a mouse.
+    static PointerKind classifyPointer (bool isPenSource, bool isTouchSource);
+
+    // What a hovering pen does at this place: the arc under it, and that arc's
+    // own read-out at the pen's time - its pitch as drawn, stepped by the page's
+    // grain (U9), and its pressure curve grained and multiplied by its level.
+    struct PenHover
+    {
+        bool sounds = false;
+        int arcId = -1;
+        double hz = 0.0;
+        float level = 0.0f;
+    };
+
+    PenHover penHoverAt (juce::Point<float> pos);
+
+    // The behaviour behind the move handler, so it can be driven without a
+    // tablet. The pen's tone rides the channel the stroke already uses, so
+    // leaving the canvas, losing focus or switching live audition off stops it
+    // the same way. Returns whether a tone is sounding afterwards, and never
+    // touches the transport.
+    bool penHover (PointerKind kind, juce::Point<float> pos);
+
+    // Where a pen press lands: the point itself inside the plot, the nearest
+    // point of it when the pen touched in the margin, or the point unchanged
+    // when the press is not on this canvas at all.
+    juce::Point<float> penLandingFor (juce::Point<float> pos) const;
+
+    void setPenInstrument (bool on);
+    bool getPenInstrument() const { return penInstrument; }
+
+    // The pointer this canvas last saw, which is what the reading says.
+    PointerKind pointerKind() const { return lastPointer; }
 
     bool getRecordPressure() const;
 
@@ -502,10 +604,18 @@ private:
     Tool tool = Draw;
     int curWave = 0, curEnv = 0;
     float curInten = 0.8f;
+    int curDyn = upic::dynamics::kContinuous;   // U10: the pending dynamic name
+    juce::String cursorReading;  // U11: the sentence the canvas is told to say
     int curMatMode = 0, curSampleId = 1;
     double curRef = upic::kDefaultRefFreq;
     double curPmRatio = 2.0, curPmIndex = 1.5, curPmFeedback = 0.0;
     int curPmIndexEnv = 0, curPmOps = 2;
+    // U9g: the bank the next stroke is drawn with. These mirror the Bank card's
+    // own starting values rather than Arc.h's, because the card is what the user
+    // sees and an arc born at Arc.h's addCount 0 would be silent.
+    int curAddCount = 8;
+    double curAddRatioBase = 1.0, curAddRolloff = 0.5;
+    bool curAddOddOnly = false, curAddNormalise = true;
     int curStep = 0;             // v1.32: the discrete frequency space (0 = continuum)
     int curSpace = 0;            // v1.33: the frequency space (0..3)
     std::vector<int> selArcs;   // multi-selection (sorted by insertion)
@@ -517,7 +627,7 @@ private:
     // D7: Shift's 0/45/90 lock on Line/Polyline owns the gesture's exact
     // angle, so geometry snapping is suppressed for that commit.
     bool angleLockedGesture = false;
-    int layer = 0;               // v1.8: 0 osc / 1 sample / 2 live - the tab is the material
+    int layer = 0;               // v1.8: the tab is the material (0 osc / 1 sample / 2 live / 3 PM / 5 bank)
     bool showHints = true;       // v1.7: instruction lines on/off
     bool showGuides = true;      // the sieve's pitches and the zones' time grids
     double timeZoom = 1.0, timeOffset = 0.0;
@@ -791,6 +901,9 @@ private:
     bool drawingToneActive = false;
     bool drawingToneCancelled = false;
     double drawingToneUpdateMs = 0.0;
+    bool penInstrument = true;        // U7: the pen draws, hovers and lands
+    PointerKind lastPointer { PointerKind::mouse };
+    int penToneArcId = -1;            // the arc a parked pen is sustaining
     bool commitUnderlay (std::optional<upic::Underlay> underlay, const juce::String& label);
     void cancelUnderlayBounds();
     void finishUnderlayBounds (juce::Point<float> end);

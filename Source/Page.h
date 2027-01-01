@@ -35,6 +35,9 @@ namespace upic
     {
         bool vertical = false;
         double value = 0.0;
+
+        bool operator== (const DrawGuide& other) const
+        { return vertical == other.vertical && value == other.value; }
     };
 
     struct Underlay
@@ -132,6 +135,30 @@ namespace upic
         // the way), a positive value starts slow and speeds up, a negative
         // one starts fast and slows down.
         double warp = 0.0;
+
+        //---------------- the page's grains (U9) ----------------
+        // The machine read a drawn curve through two system parameters,
+        // "pitch grain" (pg) and "amplitude grain" (ag), which governed how
+        // the curve stepped; its grain was about half a comma, which is 99
+        // steps to the octave (Médigue :132). The grain quantises the
+        // READ-OUT of the curve, so the staircase the page shows is the
+        // staircase that is heard. Both are off by default: an old piece
+        // carries neither key and renders exactly as it did.
+        int pitchGrain = 0;   // divisions per octave, 0 = continuous
+        int ampGrain = 0;     // levels across the drawn level, 0 = continuous
+
+        bool operator== (const Page& other) const
+        {
+            return id == other.id && durationSec == other.durationSec
+                && tempoBpm == other.tempoBpm && arcs == other.arcs
+                && nextArcId == other.nextArcId && zones == other.zones
+                && nextZoneId == other.nextZoneId && pitchLo == other.pitchLo
+                && pitchHi == other.pitchHi && spaces == other.spaces
+                && spaceDefs == other.spaceDefs && groups == other.groups
+                && nextGroupId == other.nextGroupId && guides == other.guides
+                && underlay == other.underlay && warp == other.warp
+                && pitchGrain == other.pitchGrain && ampGrain == other.ampGrain;
+        }
 
         // WP8: the page's own frame for the geometric transforms - the
         // normalised space the drawn curve is turned, mirrored and scaled in.
@@ -244,6 +271,10 @@ namespace upic
             const FreqSpaceDef* def = nullptr;
             const FreqLut* lut = nullptr;
             int stepDivisions = 0;   // the space's own staircase, if stepped
+            // U9: the page's grain travels with the map, because the grain
+            // belongs to the page's axis, not to the space drawn on it.
+            int pitchGrainDivisions = 0;
+            int ampGrainLevels = 0;
             // WP3: a group's transpose, in semitones, applied after the
             // space map and its temperament (the plan's documented order).
             double transposeSemis = 0.0;
@@ -278,6 +309,8 @@ namespace upic
             m.a0 = std::log2 (std::max (1.0, pitchLo));
             m.a1 = std::log2 (std::max (1.0, pitchHi));
             m.stepDivisions = (def.stepped && def.stepDivisions > 0) ? def.stepDivisions : 0;
+            m.pitchGrainDivisions = pitchGrain > 0 ? pitchGrain : 0;
+            m.ampGrainLevels = ampGrain > 0 ? ampGrain : 0;
 
             if (def.editable || def.inverted)
             {

@@ -64,7 +64,9 @@ void upic::runKnobChecks (upic::SelfTest& t)
                                 "scrubGrainSlider", "dragSmoothSlider",
                                 "refSlider", "levelSlider", "grainSlider", "inGainSlider",
                                 "liveGrainSlider", "pmRatioSlider", "pmIndexSlider",
-                                "pmFeedbackSlider", "modRateSlider", "modDepthSlider" };
+                                "pmFeedbackSlider", "modRateSlider", "modDepthSlider",
+                                "pitchGrainKnob", "ampGrainKnob",
+                                "addCountSlider", "addBaseSlider", "addRolloffSlider" };
         int knobs = 0, missing = 0;
         for (auto n : names)
         {
@@ -73,7 +75,7 @@ void upic::runKnobChecks (upic::SelfTest& t)
             else
                 ++missing;
         }
-        check (knobs == 22 && missing == 0,
+        check (knobs == 27 && missing == 0,
                "F11 every toolbar amount is a knob",
                juce::String (knobs) + " knobs, " + juce::String (missing) + " missing");
 

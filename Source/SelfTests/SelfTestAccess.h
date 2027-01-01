@@ -1144,6 +1144,29 @@ struct SelfTestAccess
         return ed.hitTester().pickArc (pos);
     }
 
+    // U9b: the arc whose endpoint is under pos, or -1. The endpoint index and
+    // distance are not part of the contract the rows ask about.
+    static int pickArcEndpoint (const ScoreEditor& ed, juce::Point<float> pos,
+                                float maxD = -1.0f)
+    {
+        return ed.hitTester().pickArcEndpoint (pos, maxD).arcId;
+    }
+
+    // U9b: the point the dot-grab finds, as "arc:index", or empty.
+    static juce::String pickPointRef (const ScoreEditor& ed, juce::Point<float> pos)
+    {
+        const auto ref = ed.hitTester().pickPoint (pos);
+        return ref ? juce::String (ref->arcId) + ":" + juce::String (ref->index) : juce::String();
+    }
+
+    // U9b: the arc the Cut tool is holding, without the click that would cut it.
+    // The highlight is the canvas's second drawing of an arc and only shows while
+    // the tool has one; -1 takes the mark off the page.
+    static void setCutArc (ScoreEditor& ed, int arcId)
+    {
+        ed.cutArcId = arcId;
+    }
+
     static int pickZone (const ScoreEditor& ed, juce::Point<float> pos)
     {
         return ed.hitTester().pickZone (pos);
@@ -1189,16 +1212,19 @@ struct SelfTestAccess
         return engine.guardGainOf (id);
     }
 
+    static int poolCapacity() { return UpicEngine::kPoolCapacity; }
+
     static int activeVoiceCount (const UpicEngine& engine)
     {
         // The oscillator phase slots are not counted: the phase is
         // free-running state that survives a reset on purpose (v1.15), so a
-        // stopped piece still has one. The sounding pools - sample, PM and
-        // live - are the ones a stuck voice would live in, and reset() empties
-        // them.
+        // stopped piece still has one. The sounding pools - sample, phase
+        // modulation, the additive bank and live - are the ones a stuck voice
+        // would live in, and reset() empties them.
         int count = 0;
         for (const auto& s : engine.sampleVoices) if (s.id >= 0) ++count;
         for (const auto& s : engine.pmVoices)     if (s.id >= 0) ++count;
+        for (const auto& s : engine.additiveVoices) if (s.id >= 0) ++count;
         for (const auto& s : engine.liveShift)    if (s.id >= 0) ++count;
         return count;
     }
@@ -1207,6 +1233,42 @@ struct SelfTestAccess
     {
         return activeVoiceCount (mc.engine);
     }
+
+    // How many ids the oscillator phase pool is holding. Counted separately from
+    // activeVoiceCount because reset() empties the sounding pools and deliberately
+    // leaves this one alone (v1.15), so its occupancy is what a whole performance
+    // accumulates rather than what a page is sounding.
+    static int phaseOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.phases) if (s.id >= 0) ++count;
+        return count;
+    }
+
+    // U31: a released pool keeps its size and its floats - releasePhaseSlots clears ids only
+    // (UpicEngine.cpp:974) - so occupancy alone cannot tell "destroyed" from "unreachable". These three
+    // read the pool's shape and the contents of one slot by index, which is the only way to name a slot
+    // whose id has been wiped.
+    static int phasePoolSize (const UpicEngine& engine)
+    {
+        return (int) engine.phases.size();
+    }
+
+    static int phaseIdAt (const UpicEngine& engine, int i)
+    {
+        return i >= 0 && (size_t) i < engine.phases.size() ? engine.phases[(size_t) i].id : -2;
+    }
+
+    static double phaseValueAt (const UpicEngine& engine, int i)
+    {
+        return i >= 0 && (size_t) i < engine.phases.size() ? engine.phases[(size_t) i].phase : -1.0;
+    }
+
+    // The two buffers prepare() sizes behind its `if (blockSize > 0)` guard (:34). Their sizes are what
+    // a render is judged against at :253 and :266, so a row that asks what an un-sized prepare leaves
+    // needs them rather than the engine's silence.
+    static int scratchSamples (const UpicEngine& engine) { return (int) engine.scratch.size(); }
+    static int chanBufSamples (const UpicEngine& engine) { return (int) engine.chanBuf.size(); }
 
     static void injectRaw (MidiHub& hub, int type, int channel, int number, int value)
     {
@@ -1381,6 +1443,16 @@ struct SelfTestAccess
     static juce::Rectangle<int> voiceLabelBounds (const MainComponent& mc)      { return mc.voiceLab.getBounds(); }
     static juce::Rectangle<int> arcListPanelBounds (const MainComponent& mc)    { return mc.arcListPanel.getBounds(); }
     static juce::Rectangle<int> workspaceBounds (const MainComponent& mc)       { return mc.workspace.getBounds(); }
+    // U8: the piece's band, which takes its room off the top of that area.
+    static juce::Rectangle<int> workspaceOverviewBounds (const MainComponent& mc)
+    {
+        return mc.workspace.getOverview().getBounds();
+    }
+    // U8: the band's voice, which the app asks for separately from its room.
+    static bool workspaceBandSpoken (const MainComponent& mc)
+    {
+        return mc.workspace.getBandSpoken();
+    }
     static juce::Rectangle<int> workspaceSplitterBounds (const MainComponent& mc)
     {
         return mc.workspaceSplitter.getBounds();
@@ -1399,6 +1471,15 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static void closeSeqPanel (MainComponent& mc)                 { mc.closeSequencePanel(); }
     static void openPerfView (MainComponent& mc)                  { mc.showPerformanceView(); }
     static void closePerfView (MainComponent& mc)                 { mc.closePerformanceView(); }
+
+    // The document session is not part of the Guerrero integration, and the rows
+    // that watch its revision (history signing, snapshot publishing) are not
+    // either - so the accessor stays outside the block below and the CI build,
+    // which configures without the define, keeps those rows instead of losing them.
+    static std::uint64_t documentRevision (const MainComponent& mc)
+    {
+        return mc.document.revision();
+    }
 
 #if GUERRERO_INTEGRATION
     // --- the workbench sidebar's splitter (W6) ----------------------------
@@ -1456,10 +1537,6 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         return (int) mc.generatorPreviewArcs.size();
     }
-    static std::uint64_t documentRevision (const MainComponent& mc)
-    {
-        return mc.document.revision();
-    }
     static void showGeneratorSidebar (MainComponent& mc, int kind = -1)
     {
         mc.showGeneratorSidebar (kind);
@@ -1492,10 +1569,357 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.setModOnSelection (modId, target, depth);
     }
+    // U7k: the procedural generators, driven the way the card's buttons drive them. kind 0 is
+    // the stochastic arborescence; the page's duration is what decides whether it yields arcs,
+    // because runGenerator sets gp.t1 from it (MainComponentModel.cpp:2071).
+    static void runGenerator (MainComponent& mc, int kind) { mc.runGenerator (kind); }
 
     // --- the page, the banks and the selection ----------------------------
     static int pageCount (const MainComponent& mc)                { return (int) mc.pages.size(); }
     static double pageDuration (const MainComponent& mc)          { return mc.curPage().durationSec; }
+    // U7a: the page's acceleration, read back where a command wrote it. The
+    // warp edit is the real-handler shape the command suite needs: it writes
+    // the piece and marks it, and unlike the loader it does not decide on the
+    // piece's behalf that it is saved.
+    static double pageWarp (const MainComponent& mc)              { return mc.curPage().warp; }
+    // U7b: the page's two axes, driven through the controls that own them -
+    // the ambitus combo's own onChange (which is pushAmbitus) and the duration
+    // knob's synchronous notification (which is the handler the card's drag
+    // runs). Neither reaches into the model behind the control's back.
+    static void editAmbitus (MainComponent& mc, int presetIndex)
+    {
+        mc.ambitusBox.setSelectedId (presetIndex + 1, juce::dontSendNotification);
+        mc.ambitusBox.onChange();
+    }
+    static void editPageDuration (MainComponent& mc, double seconds)
+    {
+        mc.durSlider.setValue (seconds, juce::sendNotificationSync);
+    }
+    // U7n: the duration knob's silent set and drag edges, the doors U7g built
+    // for the tempo. The equal-value tick cannot reach the handler any other
+    // way (juce_Slider.cpp:218-238), and the gesture owns the transaction.
+    static void setDurKnobSilently (MainComponent& mc, double seconds)
+    {
+        mc.durSlider.setValue (seconds, juce::dontSendNotification);
+    }
+    static void beginDurDrag (MainComponent& mc)
+    {
+        if (mc.durSlider.onDragStart) mc.durSlider.onDragStart();
+    }
+    static void endDurDrag (MainComponent& mc)
+    {
+        if (mc.durSlider.onDragEnd) mc.durSlider.onDragEnd();
+    }
+    // U7c: the acceleration knob, driven the way a drag drives it.
+    static void editPageWarp (MainComponent& mc, double warp)
+    {
+        mc.warpSlider.setValue (warp, juce::sendNotificationSync);
+    }
+    // U7d: the four controls that published before they marked, driven through
+    // their own handlers rather than behind the control's back. gate31 added the
+    // toggle: applyStepToSelection (MainComponentControls.cpp:527-528) writes
+    // zero divisions unless stepBtn is on, so a bare slider setValue measured the
+    // control's disabled state instead of its handover. The toggle is set without
+    // a notification so it cannot publish inside the row's own window.
+    static void editStepDivisions (MainComponent& mc, double divs)
+    {
+        mc.stepBtn.setToggleState (true, juce::dontSendNotification);
+        mc.stepDivSlider.setValue (divs, juce::sendNotificationSync);
+    }
+    static void chooseSpaceDef (MainComponent& mc, int i, int presetIndex)
+    {
+        mc.spaceDefBox[(size_t) i].setSelectedId (presetIndex + 1, juce::sendNotificationSync);
+    }
+    static void chooseArcSpace (MainComponent& mc, int s)
+    {
+        mc.spaceBox.setSelectedId (s + 1, juce::sendNotificationSync);
+    }
+    // One grain knob per call, not the pair. gate31 measured what a pair does:
+    // two handovers in one tick, the second stamped with the epoch the first
+    // tick's mark had already moved - which passes an epoch assertion for a
+    // reason that has nothing to do with the ordering being tested.
+    static void editPitchGrain (MainComponent& mc, int steps)
+    {
+        mc.pitchGrainKnob.setValue (steps, juce::sendNotificationSync);
+    }
+    static void editAmpGrain (MainComponent& mc, int steps)
+    {
+        mc.ampGrainKnob.setValue (steps, juce::sendNotificationSync);
+    }
+    // U7e: the phase modulation panel's doors, one control per call. The preset
+    // is the interesting one: it writes four arc fields and, as written, it also
+    // moves three sliders with notifications on, so a row counting its publishes
+    // measures the panel's re-entrancy rather than the suite's.
+    static void editPmRatio (MainComponent& mc, double ratio)
+    {
+        mc.pmRatioSlider.setValue (ratio, juce::sendNotificationSync);
+    }
+    static void choosePmOps (MainComponent& mc, int count)
+    {
+        mc.pmOpsBox.setSelectedId (upic::phase_modulation::opsItemId (count),
+                                   juce::sendNotificationSync);
+    }
+    // The sixth door, and the one the controls-file audit missed: the PM index
+    // envelope's box is wired in Source/MainComponent.cpp:1512, not in
+    // MainComponentControls.cpp. Item 2 is the first envelope in the list.
+    static void choosePmIndexEnv (MainComponent& mc, int i)
+    {
+        mc.pmIndexEnvBox.setSelectedId (i + 2, juce::sendNotificationSync);
+    }
+    static int pmIndexEnvSelected (const MainComponent& mc)
+    {
+        return mc.pmIndexEnvBox.getSelectedId();
+    }
+    static int pmIndexEnvItemId (const MainComponent& mc, int i)
+    {
+        const auto& envs = envelopes (mc);
+        if (i < 0 || i >= (int) envs.size()) return -1;
+        return envs[(size_t) i].id;
+    }
+    static int pmPresetItemId (int index)
+    {
+        const auto& presets = upic::phase_modulation::presets();
+        if (index < 0 || index >= (int) presets.size()) return -1;
+        return presets[(size_t) index].itemId;
+    }
+    static void choosePmPreset (MainComponent& mc, int index)
+    {
+        const int itemId = pmPresetItemId (index);
+        if (itemId < 0) return;
+        mc.pmPresetBox.setSelectedId (itemId, juce::sendNotificationSync);
+    }
+    // U7g: the tempo knob's doors. The first is the user turning it - a notification,
+    // which is the whole point of the row. The next two are a gesture's edges: a drag
+    // calls them once each with many value changes in between, and firing them here is
+    // how a row can show the drag lands as one step instead of one per tick. The last
+    // pair does the same on the performance overlay, whose knob drives the same
+    // handler. Reading the page back is left to mc.pageForTest(), which the WP8 rows
+    // already use - the widget's value is not the claim, the model's is.
+    static void editTempo (MainComponent& mc, double bpm)
+    {
+        mc.tempoSlider.setValue (bpm, juce::sendNotificationSync);
+    }
+    // The same door the loader uses on itself: Slider::setValue ignores a set to the
+    // value it already holds (juce_Slider.cpp:218-238), so a guard row that ticks to the
+    // model's current value never reaches the handler. Moving the knob without a
+    // notification is how the knob comes to disagree with the model in the real host,
+    // and it is what lets the row tick back through the handler.
+    static void setTempoKnobSilently (MainComponent& mc, double bpm)
+    {
+        mc.tempoSlider.setValue (bpm, juce::dontSendNotification);
+    }
+    static void beginTempoDrag (MainComponent& mc)
+    {
+        if (mc.tempoSlider.onDragStart) mc.tempoSlider.onDragStart();
+    }
+    static void endTempoDrag (MainComponent& mc)
+    {
+        if (mc.tempoSlider.onDragEnd) mc.tempoSlider.onDragEnd();
+    }
+    static double tempoKnobValue (const MainComponent& mc)
+    {
+        return mc.tempoSlider.getValue();
+    }
+    static void perfBeginTempoDrag (MainComponent& mc)
+    {
+        if (mc.perfView.onTempoDragBegin) mc.perfView.onTempoDragBegin();
+    }
+    static void perfEndTempoDrag (MainComponent& mc)
+    {
+        if (mc.perfView.onTempoDragEnd) mc.perfView.onTempoDragEnd();
+    }
+    // U7h: the Ref knob's doors, in the same four shapes as the tempo's above - the
+    // turn, the gesture's two edges, and the widget's own value. The model reads are
+    // what the rows argue against: the slot's ref is the Sample tab's target and an
+    // arc's ref is both the Live tab's target and the fan-out the slot branch does
+    // across every page, so a row that only watched the knob would pass on a handler
+    // that moved nothing.
+    static void editRef (MainComponent& mc, double hz)
+    {
+        mc.refSlider.setValue (hz, juce::sendNotificationSync);
+    }
+    static void beginRefDrag (MainComponent& mc)
+    {
+        if (mc.refSlider.onDragStart) mc.refSlider.onDragStart();
+    }
+    static void endRefDrag (MainComponent& mc)
+    {
+        if (mc.refSlider.onDragEnd) mc.refSlider.onDragEnd();
+    }
+    static double refKnobValue (MainComponent& mc)
+    {
+        return mc.refSlider.getValue();
+    }
+    // A guard row needs the knob to move without the handler hearing it, because
+    // Slider::setValue swallows a set to the value it already holds - the callback
+    // is inside the inequality test (juce_Slider.cpp:218-238). This is also what the
+    // loader itself does (MainComponentPiece.cpp:243-244), so it is not a rig-only
+    // trick: it is how the knob comes to sit at a value the slot does not hold.
+    static void setRefKnobSilently (MainComponent& mc, double hz)
+    {
+        mc.refSlider.setValue (hz, juce::dontSendNotification);
+    }
+    static double slotRefFreq (MainComponent& mc, int index)
+    {
+        if (index < 0 || index >= (int) mc.sampleSlots.size()) return -1.0;
+        const juce::ScopedLock sl (mc.dataLock);
+        return mc.sampleSlots[(size_t) index].refFreq;
+    }
+    static int slotId (MainComponent& mc, int index)
+    {
+        if (index < 0 || index >= (int) mc.sampleSlots.size()) return -1;
+        const juce::ScopedLock sl (mc.dataLock);
+        return mc.sampleSlots[(size_t) index].id;
+    }
+    static double arcRefFreq (MainComponent& mc, int page, int arcId)
+    {
+        if (page < 0 || page >= (int) mc.pages.size()) return -1.0;
+        const juce::ScopedLock sl (mc.dataLock);
+        for (const auto& a : mc.pages[(size_t) page].arcs)
+            if (a.id == arcId) return a.refFreq;
+        return -1.0;
+    }
+    static void selectSampleSlot (MainComponent& mc, int index)
+    {
+        if (index < 0 || index >= (int) mc.sampleSlots.size()) return;
+        mc.document.selection().sampleSlot = index;
+    }
+    // U7h: the Ref handler takes two different doors depending on which tab the
+    // pen is on, so a row has to be able to stand on either. This is the field the
+    // tab toggles write (setMaterial at MainComponentControls.cpp:2747-2750), not the
+    // toggle - the rows are about the handler, and a click here would test the shell.
+    static void setDrawMatMode (MainComponent& mc, int mode) { mc.drawMatMode = mode; }
+    // U7j: the tab strip itself. setMaterial writes the flag and the score's layer in one
+    // call (MainComponentInput.cpp:321-323), so a row that wants the Sample tab has to take
+    // the pairing with it. Setting the flag alone - what sampleMaterialMode does, and what
+    // the U7h rows had to correct on the next line - is a state the tabs cannot produce,
+    // and it is the state the U7j booking was read out of.
+    static void clickSampleTab (MainComponent& mc)
+    {
+        if (mc.matSampleTog.onClick) mc.matSampleTog.onClick();
+    }
+    static void clickOscTab (MainComponent& mc)
+    {
+        if (mc.matOscTog.onClick) mc.matOscTog.onClick();
+    }
+    // U9h-c: the fifth tab, added the same way - the click is what the strip
+    // offers, and setMaterial pairs the mode with the canvas's own layer.
+    static void clickBankTab (MainComponent& mc)
+    {
+        if (mc.matBankTog.onClick) mc.matBankTog.onClick();
+    }
+    static int scoreLayerOf (MainComponent& mc)         { return mc.score.getLayer(); }
+    static int drawMatModeOf (const MainComponent& mc)  { return mc.drawMatMode; }
+    // U9g: the Bank material had no tab button when this door was written, so a
+    // row that wanted it took the door the tabs use - setMaterial pairs the flag
+    // with the canvas's layer and the workspace's layers. U9h-a added the button,
+    // so a row that means the tab itself now uses clickBankTab above.
+    // setDrawMatMode is the flag alone, which is the state the U7j booking was
+    // read out of.
+    static void setMaterialMode (MainComponent& mc, int mode) { mc.setMaterial (mode); }
+    // U9g: the bank's dials and switches, driven the way a drag drives them.
+    // sendNotificationSync is what runs the slider's own handler on the spot
+    // (juce_Slider.cpp:351-361); a silent set plus a hand-call of the member would
+    // skip the range check the real drag passes through.
+    static void bankCount (MainComponent& mc, double value)
+    {
+        mc.addCountSlider.setValue (value, juce::sendNotificationSync);
+    }
+    static void bankBase (MainComponent& mc, double value)
+    {
+        mc.addBaseSlider.setValue (value, juce::sendNotificationSync);
+    }
+    static void bankRolloff (MainComponent& mc, double value)
+    {
+        mc.addRolloffSlider.setValue (value, juce::sendNotificationSync);
+    }
+    static void bankOdd (MainComponent& mc, bool on)
+    {
+        mc.addOddBtn.setToggleState (on, juce::dontSendNotification);
+        mc.addOddBtn.onClick();
+    }
+    static void bankNormalise (MainComponent& mc, bool on)
+    {
+        mc.addNormBtn.setToggleState (on, juce::dontSendNotification);
+        mc.addNormBtn.onClick();
+    }
+    // U9g: the partials dial's drag edges. A turn of a knob opens one transaction
+    // and every tick joins it (runEdit at MainComponentJobs.cpp:72-86), so a row
+    // that wants a drag has to take the gesture, not just the value.
+    static void bankDragBegin (MainComponent& mc)
+    {
+        if (mc.addCountSlider.onDragStart) mc.addCountSlider.onDragStart();
+    }
+    static void bankDragEnd (MainComponent& mc)
+    {
+        if (mc.addCountSlider.onDragEnd) mc.addCountSlider.onDragEnd();
+    }
+    // U9g: the arc on the current page, read back where a dial wrote it. A copy,
+    // so the row cannot hold the model open past the lock.
+    static upic::Arc arcOnPage (const MainComponent& mc, int id)
+    {
+        const juce::ScopedLock l (mc.dataLock);
+        for (auto& a : mc.curPage().arcs)
+            if (a.id == id) return a;
+        return {};
+    }
+    // U9g: the three doors an arc reaches the bank layer through without the card
+    // being turned - a drawn stroke, a paste across layers, and an assign. Each runs
+    // the same member the mouse or the button runs. The stroke is given in score
+    // coordinates and mapped through the editor's own screen mapping, because the
+    // mapping is the editor's business and a hard-coded pixel would be a second
+    // answer to it.
+    static bool strokeOnScore (MainComponent& mc,
+                               const std::vector<std::pair<double, double>>& points)
+    {
+        std::vector<juce::Point<float>> screen;
+        for (const auto& p : points)
+            screen.push_back ({ mc.score.timeToX (p.first), mc.score.freqToY (p.second) });
+        return commitStroke (mc.score, screen);
+    }
+    static void copySelection (MainComponent& mc) { mc.copySelectedArcs(); }
+    static void pasteArcsNow (MainComponent& mc)  { mc.pasteArcs(); }
+    static void clickAssign (MainComponent& mc)   { mc.assignBtn.onClick(); }
+    // U9g: the score's own bank, pushed past the dial's range to show the clamp
+    // lives at the door and not only in the widget.
+    static void pushBankVoice (MainComponent& mc, int count, double ratioBase,
+                               double rolloff, bool oddOnly, bool normalise)
+    { mc.score.setCurrentBankVoice (count, ratioBase, rolloff, oddOnly, normalise); }
+    // U9g: the arc a birth door has just made, read off the page it landed on.
+    static upic::Arc lastArcOnPage (const MainComponent& mc)
+    {
+        const juce::ScopedLock l (mc.dataLock);
+        const auto& arcs = mc.curPage().arcs;
+        return arcs.empty() ? upic::Arc{} : arcs.back();
+    }
+    // The history's own door, for the row that asks whether a PM edit can be
+    // taken back at all.
+    static void undoPiece (MainComponent& mc)            { mc.undo(); }
+    static int  undoDepth (const MainComponent& mc)      { return document (mc).undoDepth(); }
+    static bool pieceDirty (const MainComponent& mc)     { return document (mc).isDirty(); }
+    // U42: the millisecond field's own door and what its rows read. editSelectionTime is private behind the friend,
+    // and the fixture writes the point times directly instead of going through the piece text, because the doubles
+    // under test are ulp-off by design and a setup that rounded them would answer the wrong question.
+    static void fieldEditTime (MainComponent& mc, double tSec)  { mc.editSelectionTime (tSec); }
+    static void setCurArcPoints (MainComponent& mc, const std::vector<std::pair<double, double>>& pts)
+    {
+        const juce::ScopedLock sl (mc.dataLock);
+        if (mc.curPage().arcs.empty()) return;
+        auto& arc = mc.curPage().arcs.back();
+        arc.points.clear();
+        for (const auto& p : pts) arc.points.push_back ({ p.first, p.second });
+    }
+    static std::vector<double> pointTimes (const MainComponent& mc)
+    {
+        const juce::ScopedLock sl (mc.dataLock);
+        std::vector<double> out;
+        const auto& arcs = mc.curPage().arcs;
+        if (! arcs.empty()) for (const auto& p : arcs.back().points) out.push_back (p.t);
+        return out;
+    }
+    static bool commandOpen (const MainComponent& mc)   { return document (mc).isCommandOpen(); }
+    static int  redoDepthOf (const MainComponent& mc)   { return document (mc).redoDepth(); }
+    static void redoPiece (MainComponent& mc)           { mc.redo(); }
     static int pageArcCount (const MainComponent& mc, int page)
     {
         if (page < 0 || page >= (int) mc.pages.size()) return -1;
@@ -1538,6 +1962,9 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     {
         mc.score.setSelectedArcs (ids);
     }
+    // U7e: the score filters its selection by layer, so an arc the layer does not
+    // show cannot be selected at all - a PM arc needs the PM layer.
+    static void setScoreLayer (MainComponent& mc, int layer) { mc.score.setLayer (layer); }
     static void selectArcsAndSync (MainComponent& mc, const std::vector<int>& ids)
     {
         mc.score.setSelectedArcs (ids);
@@ -2048,6 +2475,65 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static void clearFileLauncher()
     {
         upic::file_picker::detail::launcherOverride() = {};
+    }
+
+    // --- U23: the master fader's ramp --------------------------------------
+    // mixMasterGain itself is public (MainComponent.h:220); the state it ramps
+    // is not (:1478). The store writes the same atomic the master knob writes
+    // (MainComponent.cpp:1625), and the rows read the target back so that the
+    // bypass is visible rather than assumed.
+    static float masterSmoothed (const MainComponent& mc) { return mc.masterSmoothed; }
+    static float masterTarget (const MainComponent& mc)   { return mc.masterGain.load (std::memory_order_relaxed); }
+    static void setMasterTarget (MainComponent& mc, float v) { mc.masterGain.store (v); }
+
+    // --- U24: the master's other roads, and the input fader -----------------
+    // mixMonitorInput is public (MainComponent.h:216) so a row can call it, but the buffer it reads and the
+    // atomic and the member it chases are all private. With no device the scratch is empty, so the fixture
+    // has to fill it itself.
+    static float inGainSmoothed (const MainComponent& mc) { return mc.inGainSmoothed; }
+    static float inputTarget (const MainComponent& mc)    { return mc.inputGain.load (std::memory_order_relaxed); }
+    static void setInputTarget (MainComponent& mc, float v) { mc.inputGain.store (v); }
+    static void fillInScratch (MainComponent& mc, int samples, float v)
+    {
+        mc.inScratch.setSize (2, samples, false, false, true);
+        for (int c = 0; c < mc.inScratch.getNumChannels(); ++c)
+            for (int i = 0; i < samples; ++i)
+                mc.inScratch.setSample (c, i, v);
+    }
+
+    // --- U25: the sample pool, counted the way phaseOccupancy counts the phase pool ---
+    // The write needs no helper: UpicEngine::setSamplePitchMode is public (UpicEngine.cpp:227). The pool it
+    // clears is private, and the existing activeVoiceCount sums four pools into one number, which is too
+    // coarse for a row that is about one pool surviving while another is emptied.
+    static int sampleOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.sampleVoices) if (s.id >= 0) ++count;
+        return count;
+    }
+
+    // --- U44: the other id-keyed pools, counted the way sampleOccupancy counts the sample pool ---
+    // Each render loop takes its sounding pool's slot by arc.id alone (UpicEngine.cpp:928-950), so a
+    // row about one pool needs that pool's own count; activeVoiceCount sums all four into one number.
+    static int pmOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.pmVoices) if (s.id >= 0) ++count;
+        return count;
+    }
+
+    static int additiveOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.additiveVoices) if (s.id >= 0) ++count;
+        return count;
+    }
+
+    static int liveOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.liveShift) if (s.id >= 0) ++count;
+        return count;
     }
 
 private:

@@ -191,14 +191,22 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
         return;
 
     // --- the cards -----------------------------------------------------------
-    // The page's frequency settings are a card of their own: its ambitus and
-    // its four frequency spaces.
+    // The page's frequency settings are a card of their own: its ambitus, its
+    // four frequency spaces and the table button. Its two grains (U9) are dials,
+    // so they sit with the toolbar's other dial cards instead.
     {
         const auto cells = cardCells (mc, "page");
         check (cardText (cells) == "ambitusBox|Combo, spaceDefBox0|Combo, "
                                    "spaceDefBox1|Combo, spaceDefBox2|Combo, "
                                    "spaceDefBox3|Combo, spaceTableBtn|Button",
-               "R5.7 the page card holds the ambitus, the four spaces and the table button",
+               "R5.7 the page card holds the ambitus, the four spaces and the "
+               "table button",
+               cardText (cells));
+    }
+    {
+        const auto cells = cardCells (mc, "grains");
+        check (cardText (cells) == "pitchGrainKnob|Knob, ampGrainKnob|Knob",
+               "U9 the grains have a card of their own beside the other dials",
                cardText (cells));
     }
     // The arc's own space sits in the pitch card (with the snap and the step).
@@ -348,6 +356,9 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
         check (sortedCardText (mc, "page") == expected (freq.page),
                "R5.7 the page card is the edge's cell list",
                sortedCardText (mc, "page"));
+        check (sortedCardText (mc, "grains") == expected (freq.grains),
+               "R5.7 the grains card is the edge's cell list",
+               sortedCardText (mc, "grains"));
         check (sortedCardText (mc, "accel") == expected (freq.accel),
                "R5.7 the acceleration card is the edge's cell list",
                sortedCardText (mc, "accel"));
@@ -366,6 +377,7 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
                 kindsOk = false;
         };
         for (auto& c : freq.page) checkCell (c);
+        for (auto& c : freq.grains) checkCell (c);
         for (auto& c : freq.pitch) checkCell (c);
         for (auto& c : freq.accel) checkCell (c);
         check (kindsOk, "R5.7 the frequency's cells and the app's widgets agree");

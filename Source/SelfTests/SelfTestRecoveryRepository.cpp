@@ -5,6 +5,7 @@
 #include "../SampleCodec.h"
 #include "SelfTest.h"
 
+#include <cmath>
 #include <vector>
 
 //==============================================================================
@@ -86,6 +87,45 @@ namespace
         return (*samples)[index];
     }
 
+    // U7i: the entry a snapshot carries for a slot of a given id (void when the
+    // bank has none). The sidecar has to find its slot through this, because since
+    // U7i an empty slot with settings of its own is written too and the array is no
+    // longer "the loaded slots, in order".
+    juce::var sampleEntryById (const juce::var& snapshot, int id)
+    {
+        auto* samples = snapshot.getProperty ("samples", juce::var()).getArray();
+        if (samples == nullptr) return {};
+        for (const auto& sv : *samples)
+            if ((int) sv.getProperty ("id", -1) == id)
+                return sv;
+        return {};
+    }
+
+    // A model whose first slot has a Ref of its own but no audio, and whose second
+    // slot is the one with the take in it. This is the shape the piece format wrote
+    // only the second entry of before U7i, and the shape a sidecar attached by
+    // place would attach to the wrong slot.
+    upic::PieceModel modelWithTunedEmptySlot (float phase = 0.0f)
+    {
+        auto model = modelWithAudio (phase);
+
+        upic::SampleSlot tuned;
+        tuned.id = 1;
+        tuned.refFreq = 700.0;
+
+        upic::SampleSlot take;
+        take.id = 2;
+        take.name = "take.wav";
+        take.sampleRate = 48000.0;
+        take.refFreq = 300.0;
+        take.data = model.sampleSlots[0].data;
+
+        model.sampleSlots.clear();
+        model.sampleSlots.push_back (tuned);
+        model.sampleSlots.push_back (take);
+        return model;
+    }
+
     // The name of the sidecar a snapshot points at (empty when there is
     // none).
     juce::String sidecarName (const juce::File& dir)
@@ -151,6 +191,58 @@ void upic::runRecoveryRepositoryChecks (SelfTest& t)
         const auto data = obj != nullptr ? obj->getProperty ("data").toString() : juce::String ("?");
         check (obj != nullptr && data.isEmpty(),
                "R4.3 the piece file does not embed the audio", data);
+    }
+
+    // --- U7i: the bank is no longer only the loaded slots ----------------------
+    // An empty slot that carries a Ref of its own is written now (the rule is at
+    // SampleCodec.h:50-78), which puts an entry in front of the one that has audio.
+    // The sidecar therefore has to attach to the entry the slot IS - through the id
+    // the entry carries - because a writer that went on counting places would put
+    // the take's file on the tuned empty slot, and the recovery would open the piece
+    // with no audio where there was audio. Both rows fail on the tree before this
+    // unit as well, and for the codec's reason: there the tuned slot has no entry to
+    // read at all. What makes them the writer's guard is the shape they refuse - the
+    // bank fixed and the sidecar still attached by place fails these two rows while
+    // every other row passes, which is why the writer moved in this unit rather than
+    // being left alone.
+    {
+        const auto dir = workFolder ("tuned_empty_slot");
+        juce::String error;
+        const bool written = upic::writeRecoverySnapshot (dir, modelWithTunedEmptySlot(), error);
+        const auto snapshot = juce::JSON::parse (dir.getChildFile ("piece.json").loadFileAsString());
+        const auto shell = sampleEntryById (snapshot, 1);
+        const auto take  = sampleEntryById (snapshot, 2);
+        check (written && ! shell.isVoid() && ! take.isVoid()
+                   && shell.getProperty ("recoveryFile", juce::var()).toString().isEmpty()
+                   && take.getProperty ("recoveryFile", juce::var()).toString().startsWith ("sample-2-"),
+               "U7i a tuned empty slot does not move the sidecar off its material",
+               (written ? juce::String() : "write refused: " + error + ", ")
+                   + (shell.isVoid() ? juce::String ("slot 1 unwritten")
+                                     : "slot 1 -> "
+                                           + shell.getProperty ("recoveryFile", juce::var()).toString())
+                   + ", " + (take.isVoid() ? juce::String ("slot 2 unwritten")
+                                           : "slot 2 -> "
+                                                 + take.getProperty ("recoveryFile", juce::var()).toString()));
+
+        // And the snapshot hands the loader back what it promised: the audio on the
+        // slot that had it, none on the slot that never did, and the tuned Ref still
+        // tuned. The recovery is one of the round trips this unit is about, and this
+        // is the one that runs without the user asking for a save.
+        juce::var recovered;
+        const bool read = upic::readRecoverySnapshot (dir, recovered, error);
+        const auto backShell = sampleEntryById (recovered, 1);
+        const auto backTake  = sampleEntryById (recovered, 2);
+        check (read
+                   && std::abs ((double) backShell.getProperty ("ref", 0.0) - 700.0) < 1e-3
+                   && backShell.getProperty ("data", juce::var()).toString().isEmpty()
+                   && backTake.getProperty ("data", juce::var()).toString().isNotEmpty()
+                   && backTake.getProperty ("recoveryFile", juce::var()).toString().isEmpty(),
+               "U7i the recovered snapshot keeps the tuned slot empty and its Ref its own",
+               read ? ("slot 1 ref " + juce::String ((double) backShell.getProperty ("ref", 0.0), 2)
+                            + (backShell.getProperty ("data", juce::var()).toString().isEmpty()
+                                   ? ", no audio; slot 2 audio back"
+                                   : ", audio the slot never had"))
+                    : ("read refused: " + error));
     }
 
     // --- the sidecars that are not used any more are removed -----------------

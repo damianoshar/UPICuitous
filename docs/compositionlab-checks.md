@@ -16,6 +16,7 @@ count and the colours in both Work matrix and See source.
 
 | Flag | Required argument |
 | --- | --- |
+| `--a11y-check` | None |
 | `--check` | `<fixture.json>` |
 | `--chord-projection-check` | None |
 | `--colour-check` | None |

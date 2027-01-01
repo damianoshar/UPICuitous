@@ -51,9 +51,13 @@ namespace upic::layout
     /** The row of view toggles under the toolbar. */
     struct TabStripLayout
     {
-        Rect osc, sample, live, pm;
+        Rect osc, sample, live, pm, bank;
         bool oscVisible = true, sampleVisible = true, liveVisible = true;
         bool pmVisible = false;
+        // U9h: the bank tab is placed like PM's - it is shown only when its own
+        // cell still fits what the higher-priority cells left, and it is the
+        // first material tab the strip gives up when the row gets narrow.
+        bool bankVisible = false;
         Rect scoreFocus;
         bool scoreFocusVisible = false;
         bool scoreFocusIconOnly = false;
@@ -80,6 +84,7 @@ namespace upic::layout
         int sample = 76;
         int live = 56;
         int pm = 64;
+        int bank = 58;     // U9h: the additive bank's tab
         int hints = 56;
         int env = 46;
         int wave = 52;

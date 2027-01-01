@@ -306,14 +306,26 @@ $colourValueRule = @{
             "0xff5ac8fa", "0xff9a7ad0", "0xff6ac08a",   # the group's palette
             "0xffd0a050", "0xffd07272", "0xff50b8b8",   # the channel's palette
             "0xff3a4a6a", "0xff6a4a2a", "0xff6a2a6a",   # the material tabs' own faces
+            "0xff2a5a4a",                               # U9h: the bank tab's face - the strip's green
             "0xff2a6a3a", "0xff6a2a2a"                 # the capture button's faces
         )
         "Source/MainComponentModel.cpp" = @(
             "0xffa07fd8", "0xff5ac8fa",               # a library item's own colour
             "0xff64d2ff", "0xffd2a664",               # the arc-list groups' accents
-            "0xffd26464", "0xffa664d2"
+            "0xffd26464", "0xffa664d2",
+            "0xff64d2a6"                              # U9h-b: the bank group's accent
         )
         "Source/MainComponentSampleExtract.cpp" = @("Colours::white")  # a flat envelope
+
+        # --- the printed sheet: paper and ink, whatever the app is themed ---
+        # U12: a hard copy is read on a desk, not on the screen the workshop
+        # runs on, so its ground is white and its ink black by definition.
+        "Source/MainComponentExport.cpp" = @(
+            "Colours::white", "Colours::black",
+            "0xff191922",                     # the drawing's own dark ground
+            "0xff22252b"                      # a bank table's trace, so the sheet's
+                                              # ink is not its type
+        )
 
         # --- the buttons' own on-colours: what the button means ---
         "Source/MainComponent.cpp" = @(

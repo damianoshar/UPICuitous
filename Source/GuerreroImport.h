@@ -55,6 +55,22 @@ namespace upic
         double pmFeedback = 0.0;
         int pmOps = 2;
         int pmIndexEnvId = 0;    // the envelope shaping the index (0 = the amp envelope)
+
+        // U7a: the piece carries a map of these (PieceModel::guerreroVoiceMaterials),
+        // and that map is part of what an undo step restores. A field left out here
+        // is an edit that books no undo step: the dispatcher compares the captures
+        // at the close of a command, and an invisible change is a change undone by
+        // nothing. Every field above is listed for that reason.
+        bool operator== (const GuerreroHostMaterial& other) const
+        {
+            return waveformId == other.waveformId && envelopeId == other.envelopeId
+                && mode == other.mode && sampleId == other.sampleId
+                && refFreq == other.refFreq && pmRatio == other.pmRatio
+                && pmIndex == other.pmIndex && pmR2 == other.pmR2 && pmR3 == other.pmR3
+                && pmI2 == other.pmI2 && pmI3 == other.pmI3
+                && pmFeedback == other.pmFeedback && pmOps == other.pmOps
+                && pmIndexEnvId == other.pmIndexEnvId;
+        }
     };
 
     struct GuerreroImportPoint
@@ -62,6 +78,9 @@ namespace upic
         double t = 0.0;      // score seconds
         double freq = 440.0; // Hz
         float  i = 1.0f;     // 0..1 pressure
+
+        bool operator== (const GuerreroImportPoint& other) const
+        { return t == other.t && freq == other.freq && i == other.i; }
     };
 
     //---- generation recipe -------------------------------------------------
@@ -77,12 +96,23 @@ namespace upic
         double timeStart = 0.0;
         double timeEnd = 0.0;
         bool   allowDegenerateRangeExpansion = false;
+
+        bool operator== (const GuerreroEnvelopeRecipe& other) const
+        {
+            return roughness == other.roughness && depth == other.depth
+                && freqLo == other.freqLo && freqHi == other.freqHi
+                && timeStart == other.timeStart && timeEnd == other.timeEnd
+                && allowDegenerateRangeExpansion == other.allowDegenerateRangeExpansion;
+        }
     };
 
     struct GuerreroSeedRecipe
     {
         double roughness = 0.0;
         int    depth = 0;
+
+        bool operator== (const GuerreroSeedRecipe& other) const
+        { return roughness == other.roughness && depth == other.depth; }
     };
 
     enum class GuerreroOutOfRange { Reject = 0, Compress = 1 };
@@ -105,6 +135,17 @@ namespace upic
         GuerreroOutOfRange frequencyPolicy = GuerreroOutOfRange::Reject;
         GuerreroPointPolicy pointsPolicy = GuerreroPointPolicy::Reject;
         int      maxPoints = 1000;
+
+        bool operator== (const GuerreroRecipe& other) const
+        {
+            return generatorVersion == other.generatorVersion
+                && generator == other.generator && lower == other.lower
+                && upper == other.upper && seed == other.seed
+                && lowerSeed == other.lowerSeed && upperSeed == other.upperSeed
+                && seedSeed == other.seedSeed && bpm == other.bpm
+                && frequencyPolicy == other.frequencyPolicy
+                && pointsPolicy == other.pointsPolicy && maxPoints == other.maxPoints;
+        }
     };
 
     // The single executable-recipe contract. Both the dialog and the
@@ -197,6 +238,21 @@ namespace upic
         // True when a present field could not be parsed. The record must not be
         // trusted for regeneration.
         bool malformed = false;
+
+        bool operator== (const GuerreroProvenance& other) const
+        {
+            return version == other.version
+                && compositionSeed == other.compositionSeed
+                && sourceSeedId == other.sourceSeedId
+                && sourceCurveId == other.sourceCurveId
+                && randomSeed == other.randomSeed && recipe == other.recipe
+                && lossy == other.lossy && omittedPoints == other.omittedPoints
+                && revision == other.revision && geometryEdited == other.geometryEdited
+                && geometryHash == other.geometryHash && pointCount == other.pointCount
+                && hasFingerprint == other.hasFingerprint
+                && fingerprintAlgorithm == other.fingerprintAlgorithm
+                && recipeValid == other.recipeValid && malformed == other.malformed;
+        }
     };
 
     //---- the canonical document a projection was baked from ------------------
@@ -223,6 +279,20 @@ namespace upic
         bool     sourceIsSecondLayer = false;
         int      pageId = 0;            // absent in legacy bindings
         double   pageDurationSec = 0.0; // the time range used for the projection
+
+        // U7a: a binding is compared field by field so a command can tell whether
+        // the piece moved. The four above arrived with the merge from origin/main
+        // (874150d) and are part of that comparison - a field left out is an edit
+        // that books no undo step, which is the fault U7a exists to prevent.
+        bool operator== (const GuerreroDocumentBinding& other) const
+        {
+            return bound == other.bound && documentIdentity == other.documentIdentity
+                && documentRevision == other.documentRevision
+                && projection == other.projection && frozen == other.frozen
+                && sourceEventId == other.sourceEventId
+                && sourceIsSecondLayer == other.sourceIsSecondLayer
+                && pageId == other.pageId && pageDurationSec == other.pageDurationSec;
+        }
     };
 
     // Which projection made an arc. The kind is what lets a stale projection

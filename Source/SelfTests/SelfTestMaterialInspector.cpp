@@ -14,6 +14,8 @@
 //
 // The material inspector is the tab strip above the canvas (Osc | Sample |
 // Live | PM) and the material card under it: the current tab's own controls.
+// The Bank (U9g) is the fifth material on the card and the canvas, and it has
+// no tab button yet - that is U9h.
 // The review asks for the inspector to be decomposed:
 //
 //   "| `buildMaterialControls()`                                | MaterialInspector          |"
@@ -25,7 +27,7 @@
 // This suite is the inspector's contract, and it comes before the move, as
 // every phase in this wave does. It pins what the inspector does today:
 //
-// - the four tabs: exactly one is on, and the tab follows the material;
+// - the tabs: exactly one is on, and the tab follows the material;
 // - the hint: each material explains itself in the sidebar;
 // - the canvas: the material is the canvas's layer;
 // - the material card: each material's own controls, in the card's order;
@@ -226,31 +228,38 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         t.check (ok, name, detail);
     };
 
-    // The four materials, their tabs, their hints and their cards.
+    // The materials, their tabs, their hints and their cards.
     //
     // The card's cells are in the card's reading order, and the layout puts
     // the plain controls first and the knobs after them (the card engine
     // keeps the rows even that way).
+    //
+    // The table is keyed by the mode, not by its position: the modes run
+    // 0,1,2,3,5, and the gap at 4 is GENDYN on the host material, never a
+    // canvas mode - so no material here has a tab-less entry.
     struct Material
     {
-        const char* tab;
+        int mode;
+        const char* tab;   // the button's caption, which is the edge's name
         const char* hint;
         const char* card;
     };
 
     const Material materials[] =
     {
-        { "Osc", "Osc: draw arcs on the wavetable\nWave = carrier, Env = amplitude",
+        { 0, "Osc", "Osc: draw arcs on the wavetable\nWave = carrier, Env = amplitude",
           "Wave as|Combo, Rate|Knob, Depth|Knob" },
-        { "Sample", "Sample: Pitch sets how arcs transpose the slot\nRef = unison",
-          "Slot|Combo, Load sample|Button, Rev|Button, Pitch|Combo, Norm|Button, Fade|Button, "
-          "Reset|Button, Mon|Toggle, Capture|Button, Slot -> Wave|Button, Extract|Button, "
-          "Ref|Knob, Level|Knob, Grain|Knob, In|Knob" },
-        { "Live", "Live: arcs multiply the input pitch\n1x = input, 2x = octave up",
-          "Pitch|Combo, Rev len|Combo, Rev|Button, Ref|Knob, Grain|Knob" },
-        { "PM", "PM: Ratio x Index into the carrier phase\nIdxEnv shapes the modulation index",
-          "Ops|Combo, Preset|Combo, IdxEnv|Combo, Import|Button, Export|Button, "
-          "Ratio|Knob, Index|Knob, Fdbk|Knob" }
+        { 1, "Sample", "Sample: Pitch sets how arcs transpose the slot\nReference = unison",
+          "Slot|Combo, Load sample|Button, Reverse|Button, Pitch|Combo, Normalise|Button, "
+          "Fade|Button, Reset|Button, Monitor|Toggle, Capture|Button, Slot -> Wave|Button, "
+          "Extract|Button, Reference|Knob, Level|Knob, Grain|Knob, Input|Knob" },
+        { 2, "Live", "Live: arcs multiply the input pitch\n1x = input, 2x = octave up",
+          "Pitch|Combo, Reverse length|Combo, Reverse|Button, Reference|Knob, Grain|Knob" },
+        { 3, "PM", "PM: Ratio x Index into the carrier phase\nIndex env shapes the modulation index",
+          "Operators|Combo, Preset|Combo, Index env|Combo, Import|Button, Export|Button, "
+          "Ratio|Knob, Index|Knob, Feedback|Knob" },
+        { 5, "Bank", "Bank: every partial rides the arc's pitch\nCount = voices, Rolloff tilts them down",
+          "Odd only|Button, Normalise|Button, Partials|Knob, Base|Knob, Rolloff|Knob" }
     };
 
     auto mcHolder = std::make_unique<MainComponent>();
@@ -264,30 +273,47 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     check (hintLab != nullptr, "R5.6 the material's hint is there");
     check (waveBox != nullptr, "R5.6 the carrier wave is there");
 
-    for (int m = 0; m < 4; ++m)
+    // The table finds the buttons by their captions, so a caption the app
+    // renames without the edge renaming would read as "the tab is there"
+    // failing for a material that has one. This row says which of the two
+    // names disagree.
     {
-        const auto& material = materials[m];
+        juce::String disagree;
+        for (const auto& material : materials)
+        {
+            const auto& edge = upic::material_inspector::describe (material.mode);
+            if (juce::String (edge.name) != material.tab)
+                disagree << " " << material.mode << ":" << edge.name << "/" << material.tab;
+        }
+        check (disagree.isEmpty(), "U9h a tab's caption is the edge's name", disagree.trimStart());
+    }
 
+    for (const auto& material : materials)
+    {
         // --- the tab ---------------------------------------------------------
+        //
+        // Every material is entered by the click a user makes: the tab is the
+        // door, and the door is the button below it.
         auto* tab = findButton (mc, material.tab);
         check (tab != nullptr, "R5.6 the material's tab is there", material.tab);
         if (tab == nullptr)
             continue;
-
         tab->onClick();   // the tab asks the app for the material
 
-        // exactly one tab is on, and it is this one
+        // exactly one tab is on, and it is this one. The row is written from
+        // the table, so a fifth material adds an instance instead of renaming
+        // the row.
         {
             juce::String on;
             int count = 0;
-            for (int i = 0; i < 4; ++i)
+            for (const auto& other : materials)
             {
-                auto* other = findButton (mc, materials[i].tab);
-                if (other == nullptr) continue;
-                if (other->getToggleState())
+                auto* otherTab = findButton (mc, other.tab);
+                if (otherTab == nullptr) continue;
+                if (otherTab->getToggleState())
                 {
                     ++count;
-                    on = materials[i].tab;
+                    on = other.tab;
                 }
             }
             check (count == 1 && on == material.tab,
@@ -301,7 +327,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                hintLab != nullptr ? hintLab->getText() : juce::String ("no label"));
 
         // --- the canvas ------------------------------------------------------
-        check (SelfTestAccess::scoreEditor (mc).getLayer() == m,
+        check (SelfTestAccess::scoreEditor (mc).getLayer() == material.mode,
                "R5.6 the material is the canvas's layer",
                juce::String (SelfTestAccess::scoreEditor (mc).getLayer()));
 
@@ -314,10 +340,10 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         }
 
         // --- the shared controls ---------------------------------------------
-        // The Ref belongs to the Sample and the Live tab, the carrier wave to
-        // the Osc and the PM tab.
+        // The Ref belongs to the Sample and the Live tab, the carrier wave to the
+        // Osc and the PM tab.
         {
-            const bool wantsWave = (m == 0 || m == 3);
+            const bool wantsWave = (material.mode == 0 || material.mode == 3);
             check (waveBox != nullptr && waveBox->isVisible() == wantsWave,
                    "R5.6 the carrier wave belongs to the Osc and the PM tab",
                    waveBox != nullptr ? (waveBox->isVisible() ? "shown" : "hidden")
@@ -330,7 +356,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         // its widgets; the layout asks the edge what to draw. These three
         // checks pin the three against each other.
         {
-            const auto& edge = upic::material_inspector::describe (m);
+            const auto& edge = upic::material_inspector::describe (material.mode);
 
             // the app shows exactly what the edge says
             int wrong = 0;
@@ -349,7 +375,12 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                    edgeCardText (mc, edge));
 
             // the tab and the hint are the edge's words
-            check (tab->getButtonText() == edge.name && tab->getTooltip() == edge.tooltip,
+            //
+            // The button's own caption and tooltip are compared with the edge's,
+            // not with the table - the table is what finds the button, so a
+            // literal that drifted from the edge is caught by the row above.
+            check (tab->getButtonText() == edge.name
+                   && tab->getTooltip() == edge.tooltip,
                    "R5.6 the material's tab is the edge's tab",
                    tab->getButtonText());
             check (hintLab != nullptr && hintLab->getText() == edge.hint,
@@ -361,10 +392,10 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     // --- v1.35: the Sample card is two rows --------------------------------
     //
     // The user asked for the Sample card to follow the Pitch card's layout:
-    // the slot row (Slot, Load sample, Rev, Pitch) and the edits row (Norm,
-    // Fade, Reset, Mon, Capture, Slot -> Wave, Extract). The card's rows are
-    // read from the layout itself: the cells that share a row share its
-    // bottom.
+    // the slot row (Slot, Load sample, Reverse, Pitch) and the edits row
+    // (Normalise, Fade, Reset, Monitor, Capture, Slot -> Wave, Extract). The
+    // card's rows are read from the layout itself: the cells that share a row
+    // share its bottom.
     //
     // v1.36: the card's four knobs are the right column and span both rows
     // (the Pitch card's layout), so the two rows are neighbours instead of
@@ -377,13 +408,13 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         const auto rows = cardRows (cells);
 
         const char* const firstRow[] = { "Slot|Combo", "Load sample|Button",
-                                         "Rev|Button", "Pitch|Combo" };
-        const char* const secondRow[] = { "Norm|Button", "Fade|Button",
-                                          "Reset|Button", "Mon|Toggle",
+                                         "Reverse|Button", "Pitch|Combo" };
+        const char* const secondRow[] = { "Normalise|Button", "Fade|Button",
+                                          "Reset|Button", "Monitor|Toggle",
                                           "Capture|Button", "Slot -> Wave|Button",
                                           "Extract|Button" };
-        const char* const knobColumn[] = { "Ref|Knob", "Level|Knob",
-                                           "Grain|Knob", "In|Knob" };
+        const char* const knobColumn[] = { "Reference|Knob", "Level|Knob",
+                                           "Grain|Knob", "Input|Knob" };
 
         const auto rowText = [] (const std::vector<Cell>& row) -> juce::String
         {
@@ -444,8 +475,8 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         const auto cells = materialCard (mc);
         const auto rows = cardRows (cells);
         const auto& slotRow   = rowWith (rows, "Slot|Combo");
-        const auto& editsRow  = rowWith (rows, "Norm|Button");
-        const auto& knobCells = rowWith (rows, "Ref|Knob");
+        const auto& editsRow  = rowWith (rows, "Normalise|Button");
+        const auto& knobCells = rowWith (rows, "Reference|Knob");
 
         bool ok = slotRow.size() == 4 && editsRow.size() == 7 && knobCells.size() == 4;
         juce::String detail;
@@ -511,12 +542,17 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
     }
 
     // --- the tab strip ------------------------------------------------------
-    // The four tabs are radio buttons: one is on at a time.
+    // The tabs are radio buttons: one is on at a time. The walk ends on the Bank
+    // material, which lights none of them, so the strip is stood on a material
+    // that has a button before it is counted.
     {
+        if (auto* firstTab = findButton (mc, materials[0].tab)) firstTab->onClick();
+
         int on = 0;
-        for (int i = 0; i < 4; ++i)
+        for (const auto& material : materials)
         {
-            auto* tab = findButton (mc, materials[i].tab);
+            if (material.tab == nullptr) continue;
+            auto* tab = findButton (mc, material.tab);
             if (tab != nullptr && tab->getToggleState()) ++on;
         }
         check (on == 1, "R5.6 the material's tabs are one at a time", juce::String (on));
@@ -535,29 +571,131 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         check (unbound == 0, "R5.6 every material control is bound",
                juce::String (unbound));
 
-        // the four materials are named, and each of them says something
+        // The modes the edge describes, in order - read from the edge itself rather
+        // than restated here, so this block asks the same question a caller does.
+        // 4 is not one of them: GENDYN is mode 4 on the host material and never on an
+        // arc, so the set skips the gap and describe() routes it onto the material
+        // beside it.
+        const auto& modes = mi::canvasModes();
+
+        // the five materials are named, and each of them says something
         {
-            const char* const names[] = { "Osc", "Sample", "Live", "PM" };
+            const char* const names[] = { "Osc", "Sample", "Live", "PM", "Bank" };
             bool ok = true;
             juce::String detail;
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < (int) modes.size(); ++i)
             {
-                const auto& d = mi::describe (i);
+                // The list below is what this row expects the edge to say, so a
+                // material the edge has and the expectation does not is a disagreement,
+                // not a shorter loop.
+                if (i >= (int) juce::numElementsInArray (names))
+                { ok = false; detail = "the edge carries a material this row does not name"; break; }
+                const auto& d = mi::describe (modes[i]);
                 if (juce::String (d.name) != names[i]) { ok = false; detail = d.name; }
+                if (d.material != (mi::Material) modes[i])
+                { ok = false; detail = "the description is not the mode it answers"; }
                 if (d.hint == nullptr || *d.hint == '\0') { ok = false; detail = "no hint"; }
                 if (d.tooltip == nullptr || *d.tooltip == '\0') { ok = false; detail = "no tooltip"; }
                 if (d.card.empty()) { ok = false; detail = "an empty card"; }
             }
-            check (ok, "R5.6 the edge names its four materials", detail);
+            check (ok, "R5.6 the edge names its five materials", detail);
+        }
+
+        // The set is a set. It ascends, so no mode appears twice; 4 is absent, because
+        // GENDYN is a host material and never an arc; and every mode in it is its own
+        // canvas mode, which is what makes this a claim about the edge rather than a
+        // list of numbers checked against another list of numbers.
+        {
+            bool ascending = true, ownDoor = true;
+            for (size_t i = 0; i < modes.size(); ++i)
+            {
+                const int m = modes[i];
+                if (mi::canvasModeFor (m) != m || mi::describe (m).material != (mi::Material) m)
+                    ownDoor = false;
+                if (i > 0 && m <= modes[i - 1]) ascending = false;
+            }
+            juce::String detail;
+            for (const int m : modes) detail << m << " ";
+            check (ascending && ownDoor && ! modes.empty()
+                       && std::find (modes.begin(), modes.end(), 4) == modes.end(),
+                   "R5.6 the canvas's material set ascends and every mode is its own",
+                   detail.trim());
+        }
+
+        // the gap below the bank keeps the card it had before the bank existed
+        check (&mi::describe (4) == &mi::describe (3)
+               && mi::canvasModeFor (4) == 3,
+               "R5.6 a caller holding the gap keeps the PM description");
+
+        // the door every canvas goes through: the mode is clamped into the
+        // materials that exist, and the gap closes onto the material beside it
+        {
+            const int given[]  = { -3, 0, 1, 2, 3, 4, 5, 6, 9 };
+            const int wanted[] = {  0, 0, 1, 2, 3, 3, 5, 5, 5 };
+            bool ok = true;
+            juce::String detail;
+            for (int i = 0; i < (int) juce::numElementsInArray (given); ++i)
+            {
+                const int got = mi::canvasModeFor (given[i]);
+                if (got != wanted[i])
+                {
+                    ok = false;
+                    detail << given[i] << " -> " << got << "  ";
+                }
+            }
+            check (ok, "R5.6 every mode enters through one door", detail.trim());
+        }
+
+        // The host's material is a smaller domain than the canvas's, and the door
+        // between them is here rather than at each caller: the piece format refuses a
+        // stored voice material outside 0..3 outright - Source/PieceCodec.h:507 drops
+        // the row instead of clamping it - so naming the bank to the host would lose
+        // the material on the next load. The bank is mixed into the oscillator it
+        // rides, which is what the host is told.
+        {
+            const int given[]  = { -3, 0, 1, 2, 3, 4, 5, 6, 9 };
+            const int wanted[] = {  0, 0, 1, 2, 3, 3, 0, 0, 0 };
+            bool ok = true;
+            juce::String detail;
+            for (int i = 0; i < (int) juce::numElementsInArray (given); ++i)
+            {
+                const int got = mi::hostMaterialModeFor (given[i]);
+                if (got != wanted[i])
+                {
+                    ok = false;
+                    detail << given[i] << " -> " << got << "  ";
+                }
+            }
+            check (ok, "U9g the bank is named to the host as a material it can hold",
+                   detail.trim());
+        }
+
+        // The invariant the codec needs, taken over every mode a caller can hold:
+        // nothing the canvas can be on ever answers with a material the piece would
+        // drop on read.
+        {
+            bool fits = true;
+            juce::String detail;
+            for (int mode = -4; mode <= 12; ++mode)
+            {
+                const int host = mi::hostMaterialModeFor (mode);
+                if (host < 0 || host > 3)
+                {
+                    fits = false;
+                    detail << mode << " -> " << host << "  ";
+                }
+            }
+            check (fits, "U9g no canvas mode names the host a material the piece would lose",
+                   detail.trim());
         }
 
         // the shared controls: the Ref belongs to the Sample and the Live
         // tab, the carrier wave to the Osc and the PM tab
         {
             int refShown = 0, waveShown = 0;
-            for (int i = 0; i < 4; ++i)
+            for (int mode : modes)
             {
-                const auto& d = mi::describe (i);
+                const auto& d = mi::describe (mode);
                 if (d.shows (mi::Control::Ref)) ++refShown;
                 if (d.shows (mi::Control::Wave)) ++waveShown;
             }
@@ -570,9 +708,9 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
         // a card only holds controls the material shows
         {
             int wrong = 0;
-            for (int i = 0; i < 4; ++i)
+            for (int mode : modes)
             {
-                const auto& d = mi::describe (i);
+                const auto& d = mi::describe (mode);
                 for (auto& cell : d.card)
                     if (! d.shows (cell.control)) ++wrong;
             }
@@ -588,9 +726,9 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
             for (auto role : mi::allControls())
             {
                 bool shown = false, carded = false;
-                for (int i = 0; i < 4; ++i)
+                for (int mode : modes)
                 {
-                    const auto& d = mi::describe (i);
+                    const auto& d = mi::describe (mode);
                     if (! d.shows (role)) continue;
                     shown = true;
                     for (auto& cell : d.card)

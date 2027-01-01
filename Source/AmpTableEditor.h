@@ -112,6 +112,8 @@ public:
         addAndMakeVisible (library);
         library.setPieceCommandsVisible (false);
         library.setSelector (libraryBox);
+        // U11: the bank list has no caption of its own inside the manager.
+        libraryBox.setTooltip ("Amp table in this piece\nthe amplitude table to load");
 
         setVisible (false);
     }
@@ -311,16 +313,16 @@ public:
         auto bottom = inner.removeFromBottom (bottomH).reduced (0, 4);
         inner.removeFromLeft (listW + upic::ui_metrics::listDetailGutter);
 
-        // The New / Dup / Del row sits at the BOTTOM of the bank column, so
-        // it stays put however many tables the bank has. It used to follow
-        // the last row, and `setBank()` only repaints: after New the fresh
-        // row was painted where the buttons were.
+        // The New / Duplicate / Delete row sits at the BOTTOM of the bank
+        // column, so it stays put however many tables the bank has. It used
+        // to follow the last row, and `setBank()` only repaints: after New
+        // the fresh row was painted where the buttons were.
         auto listBtns = listColumn().removeFromBottom (listButtonH);
         newBtn.setBounds (listBtns.removeFromLeft (58));
         listBtns.removeFromLeft (4);
-        dupBtn.setBounds (listBtns.removeFromLeft (52));
+        dupBtn.setBounds (listBtns.removeFromLeft (78));
         listBtns.removeFromLeft (4);
-        delBtn.setBounds (listBtns.removeFromLeft (54));
+        delBtn.setBounds (listBtns.removeFromLeft (52));
 
         // bottom row: rename field + command, close at the right
         closeBtn.setBounds (bottom.removeFromRight (upic::ui_metrics::closeButton));
@@ -482,8 +484,8 @@ private:
     std::vector<upic::EnvPoint> dragPts;
     bool dragging = false;
 
-    juce::TextButton newBtn { "New" }, dupBtn { "Dup" }, delBtn { "Del" },
-                     renameBtn { "Rename" }, assignBtn { "Use on sel." },
+    juce::TextButton newBtn { "New" }, dupBtn { "Duplicate" }, delBtn { "Delete" },
+                     renameBtn { "Rename" }, assignBtn { "Use on selected" },
                      closeBtn { "Close" };
     juce::TextEditor nameEd;
     juce::TextButton presetBtn[5];

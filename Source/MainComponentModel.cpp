@@ -261,6 +261,12 @@ void MainComponent::refreshBoxes()
         pageBox.addItem("Page " + juce::String((int)i + 1) + "  (" + juce::String(pages[i].arcs.size()) + " arcs)", (int)i + 1);
     pageBox.setSelectedId(currentPage + 1, juce::dontSendNotification);
     durSlider.setValue(curPage().durationSec, juce::dontSendNotification);
+    // U7g: the tempo knob joins the duration knob's read-back. It is a per-page field
+    // that only the page selector used to sync (MainComponent.cpp:1456), so loading a
+    // piece or undoing a tempo step left the knob showing a tempo the page did not
+    // hold - and after this unit's mark, that stale value is one click away from being
+    // taken as an edit. Silent like the line above it: a read-back is not the user.
+    tempoSlider.setValue(curPage().tempoBpm, juce::dontSendNotification);
 
     // v1.33: the page's four frequency spaces
     for (int i = 0; i < 4; ++i)
@@ -292,6 +298,9 @@ void MainComponent::refreshBoxes()
     }
     // v1.33: the acceleration
     warpSlider.setValue (curPage().warp, juce::dontSendNotification);
+    // U9: the grains (a page with none reads back as continuous, 0).
+    pitchGrainKnob.setValue (curPage().pitchGrain, juce::dontSendNotification);
+    ampGrainKnob.setValue (curPage().ampGrain, juce::dontSendNotification);
 
     waveBox.clear(juce::dontSendNotification);
     for (size_t i = 0; i < waveforms.size(); ++i)
@@ -1811,6 +1820,32 @@ void MainComponent::pushVoice()
     score.setCurrentPmVoice(pmRatioSlider.getValue(), pmIndexSlider.getValue(),
                             pmEnvId, pmFeedbackSlider.getValue(),
                             upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId()));
+    // U9g: and with the bank on show, so a stroke drawn on the bank layer is born
+    // audible rather than as an empty bank.
+    score.setCurrentBankVoice ((int) addCountSlider.getValue(),
+                               addBaseSlider.getValue(), addRolloffSlider.getValue(),
+                               addOddBtn.getToggleState(), addNormBtn.getToggleState());
+    updateStrokeLabel();
+}
+
+// U10: the label the NEXT stroke is drawn under, in words. The UPIC's order of
+// operations was the other way round from the clone's: the label was chosen,
+// then the line was drawn under it (Médigue :129, 134). The reading rides on
+// the view bar under the canvas, beside the pointer's time and pitch - and it
+// is the same sentence the arc listing prints for a line already drawn (U12).
+void MainComponent::updateStrokeLabel()
+{
+    const auto selected = [] (juce::ComboBox& box)
+    {
+        const int i = box.getSelectedId() - 1;
+        return i >= 0 ? box.getItemText (i).toStdString() : std::string();
+    };
+    const int dyn = score.getCurrentDynamic();
+    const double level = dyn >= 0 ? upic::dynamics::level (dyn)
+                                  : (double) intenSlider.getValue();
+    dynBox.setSelectedId (dyn >= 0 ? dyn + 1 : 0, juce::dontSendNotification);
+    viewBar.setPendingMaterial (juce::String (upic::materialLabel (selected (waveBox),
+                                                                   selected (envBox), level)));
 }
 
 // Load one arc into the toolbar. The canvas calls this when an arc is clicked;
@@ -1849,8 +1884,24 @@ void MainComponent::syncControlsToArc(int arcId)
             pmIndexSlider.setValue (a.pmIndex, juce::dontSendNotification);
             pmFeedbackSlider.setValue (a.pmFeedback, juce::dontSendNotification);
             pmOpsBox.setSelectedId (upic::phase_modulation::opsItemId (a.pmOps), juce::dontSendNotification);
+            // U9g: the bank's card reads the arc's own bank back, so selecting a
+            // bank arc shows what it plays instead of the last one's settings. An
+            // empty bank (count 0, which sounds nothing) reads as the dial's floor
+            // because the dial has no lower stop - the arc keeps its 0 until the
+            // dial is touched, which is the honest direction of the disagreement.
+            addCountSlider.setValue ((double) juce::jlimit (1, upic::additive::kMaxPartials,
+                                       a.addCount), juce::dontSendNotification);
+            addBaseSlider.setValue (a.addRatioBase, juce::dontSendNotification);
+            addRolloffSlider.setValue (a.addRolloff, juce::dontSendNotification);
+            addOddBtn.setToggleState (a.addOddOnly, juce::dontSendNotification);
+            addNormBtn.setToggleState (a.addNormalise, juce::dontSendNotification);
             intenSlider.setValue(a.intensity, juce::dontSendNotification);
             drawIntensity = a.intensity; // keep new strokes in sync with the slider
+            // U10: the toolbar reads the arc's own label back, so selecting an
+            // arc shows the name it was drawn under - and the next stroke,
+            // drawn now, is drawn under it too.
+            score.setCurrentDynamic (upic::dynamics::indexOf (a.intensity));
+            updateStrokeLabel();
             // v1.31 (U1): the polyagogy controls follow the selected arc
             modUseBox.setSelectedId (juce::jlimit (0, 2, a.waveUse) + 1, juce::dontSendNotification);
             modRateSlider.setValue (a.modRate, juce::dontSendNotification);
@@ -1865,7 +1916,8 @@ void MainComponent::syncControlsToArc(int arcId)
             score.setCurrentSpace (juce::jlimit (0, 3, a.space));
             refreshSpaceBox();
             // reflect material in the tabs (the arc is in this tab's layer)
-            drawMatMode = juce::jlimit(0, 3, a.mode);
+            // U9g: a bank arc's selection now follows its own tab.
+            drawMatMode = upic::material_inspector::canvasModeFor (a.mode);
             syncMaterialTabs();
             for (size_t i = 0; i < sampleSlots.size(); ++i)
                 if (sampleSlots[i].id == a.sampleId) { document.selection().sampleSlot = (int) i; break; }
@@ -1909,7 +1961,7 @@ void MainComponent::updateRevButton()
     const bool on = document.selection().sampleSlot >= 0 && document.selection().sampleSlot < (int) sampleSlots.size()
                     && sampleSlots[(size_t) document.selection().sampleSlot].reversed;
     revBtn.setToggleState(on, juce::dontSendNotification);
-    revBtn.setButtonText(on ? "Rev ON" : "Rev");
+    revBtn.setButtonText(on ? "Reverse ON" : "Reverse");
     revBtn.setTooltip(on ? "The slot plays backwards (click to play it forward)"
                           : "Play the selected slot backwards");
 }
@@ -2024,7 +2076,7 @@ void MainComponent::pushSieve()
 // Generated arcs are stamped with the current voice and selected afterwards.
 void MainComponent::runGenerator(int kind)
 {
-    juce::Random rng((int) juce::Time::getMillisecondCounter());
+    juce::Random rng ((juce::int64) upic::generatorDefaultSeed);
     upic::GenParams gp;
     std::vector<upic::Arc> gen;
     juce::String name = "generator";
@@ -2071,6 +2123,8 @@ void MainComponent::runGenerator(int kind)
                 a.pmFeedback = pmFeedbackSlider.getValue();
                 a.pmOps = upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
             }
+            else if (a.mode == 5)
+                applyBankVoice (a);   // U9g: the bank on show, not the silent default
             created.push_back(a.id);
             pg.arcs.push_back(std::move(a));
             ++added;
@@ -2084,9 +2138,18 @@ void MainComponent::runGenerator(int kind)
     // they must be marked as changed (the audio thread sees them right away
     // instead of at the next safety-net publish) - and the undo keeps the
     // state from before them.
-    markModelChanged();
-    publishModelSnapshot();
-    endEdit();
+    // U7k: added is the number of arcs this run really put on the page, and the sibling path
+    // below (MainComponentModel.cpp:2392) already reads its own. An empty run marked anyway,
+    // which booked a step called "Generate arcs" whose before-state is the current state - and
+    // the sentence one line later is the handler admitting that nothing was generated.
+    if (added > 0)
+    {
+        markModelChanged();
+        publishModelSnapshot();
+        endEdit();
+    }
+    else
+        cancelEdit();
     juce::String msg = gen.empty() ? ("Generator produced no arcs (" + name + ")")
                                    : ("Generated " + juce::String(added) + " arcs -- " + name);
     if (skipped > 0)
@@ -2349,6 +2412,8 @@ bool MainComponent::applyGeneratorSidebar()
                 a.pmOps = upic::phase_modulation::opsCountForItemId (
                     pmOpsBox.getSelectedId());
             }
+            else if (a.mode == 5)
+                applyBankVoice (a);   // U9g: the sidebar's own arc is born on the bank layer too
             created.push_back (a.id);
             pg.arcs.push_back (std::move (a));
             ++added;
@@ -2473,6 +2538,8 @@ int MainComponent::insertGuerreroArcsInCommand (upic::Page& pg,
                 a.pmFeedback = pmFeedbackSlider.getValue();
                 a.pmOps = upic::phase_modulation::opsCountForItemId (pmOpsBox.getSelectedId());
             }
+            else if (a.mode == 5)
+                applyBankVoice (a);   // U9g: same reasoning as the PM branch above, for the bank
 
             a.points.reserve(in.points.size());
             bool bad = false;
@@ -3186,25 +3253,41 @@ void MainComponent::rebuildArcList()
 
     std::vector<ArcListPanel::Row> rows;
 
-    struct Group { int kind; const char* name; juce::Colour colour; };
-    const Group groups[] = { { 0, "OSC",    juce::Colour (0xff64d2ff) },
-                              { 1, "SAMPLE", juce::Colour (0xffd2a664) },
-                              { 2, "LIVE",   juce::Colour (0xffd26464) },
-                              { 3, "PM",     juce::Colour (0xffa664d2) } };
-    for (const auto& g : groups)
+    // One head per material the canvas can hold. Which materials those are, and in
+    // what order, is the edge's answer (material_inspector::canvasModes()) rather
+    // than a list restated here: 4 is absent because that number is GENDYN on a host
+    // voice and never an arc, and a group for it would count arcs that cannot exist.
+    // The word is the edge's own too, so a head cannot disagree with the tab it shares
+    // a material with. Only the colour stays here - it is this surface's presentation,
+    // not the material's - and it is keyed by mode, so it cannot shift when the set
+    // grows. A mode with no entry keeps the row's own fallback colour, which the suite
+    // reads as a material the palette has not been asked about yet.
+    struct HeadColour { int mode; juce::uint32 argb; };
+    const HeadColour palette[] = { { 0, 0xff64d2ff },   // Osc
+                                   { 1, 0xffd2a664 },   // Sample
+                                   { 2, 0xffd26464 },   // Live
+                                   { 3, 0xffa664d2 },   // PM
+                                   { 5, 0xff64d2a6 } }; // Bank: the tab's lit face
+                                                        // (Controls) raised to this
+                                                        // table's brightness
+    for (const int kind : upic::material_inspector::canvasModes())
     {
+        const juce::String headName
+            = juce::String (upic::material_inspector::describe (kind).name).toUpperCase();
+
         // the arcs of this kind, over every page
         std::vector<std::pair<int, const upic::Arc*>> found;
         for (size_t p = 0; p < pages.size(); ++p)
             for (const auto& a : pages[p].arcs)
-                if (a.mode == g.kind) found.push_back ({ (int) p, &a });
+                if (a.mode == kind) found.push_back ({ (int) p, &a });
 
         if (found.empty()) continue;
 
         ArcListPanel::Row head;
         head.kind = ArcListPanel::Row::group;
-        head.title = juce::String (g.name) + "  (" + juce::String ((int) found.size()) + ")";
-        head.colour = g.colour;
+        head.title = headName + "  (" + juce::String ((int) found.size()) + ")";
+        for (const auto& pc : palette)
+            if (pc.mode == kind) { head.colour = juce::Colour (pc.argb); break; }
         rows.push_back (head);
 
         for (const auto& f : found)

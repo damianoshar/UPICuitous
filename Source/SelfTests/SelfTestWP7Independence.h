@@ -325,8 +325,12 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // Undo and redo restore through the same model loader. Both
             // boundaries must cancel a route armed against the old model.
+            // The step is made by a real change (the page's acceleration,
+            // through the knob's own handler): a bare mark moves the epoch
+            // but writes no piece, and a command whose undo would restore
+            // the piece to itself books no step to undo (U7a).
             mc.beginEdit ("Route ownership");
-            mc.markModelChanged();
+            SelfTestAccess::editPageWarp (mc, SelfTestAccess::pageWarp (mc) + 0.2);
             mc.endEdit();
             check (mc.undoDepth() > 0,
                    "wp7 routes: the route-ownership fixture creates an undo step");
@@ -589,28 +593,81 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 destroyFinished.store (true, std::memory_order_release);
             });
 
-            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
-            while (! destroyFinished.load (std::memory_order_acquire)
-                   && juce::Time::getMillisecondCounterHiRes() < deadline)
+            const auto pumpStart = juce::Time::getMillisecondCounterHiRes();
+            // The queued cancellation is dispatched only once the destructor
+            // has begun, so the callback observes the gate the derived
+            // destructor closed while the object is still in progress. The
+            // destructor's MessageManager::Lock is granted by a message this
+            // thread must dispatch (juce_MessageManager.cpp:299-345), so the
+            // pump may not stop while the destruction is outstanding: a loop
+            // that quits at its deadline starves the destructor and the join
+            // after it then waits for a thread this one has stopped serving.
+            // The budget below therefore reports, it does not release.
+            const double starveAfter = 15000.0;
+            const double reportAfter = 240000.0;
+            bool reported = false;
+            juce::int64 pumpTurns = 0, pumpMsgs = 0, budgetHits = 0, topId = 0, topRun = 0;
+            double nextNoteAt = 5000.0;
+            while (! destroyFinished.load (std::memory_order_acquire))
             {
+                const double elapsed = juce::Time::getMillisecondCounterHiRes() - pumpStart;
+                if (elapsed >= nextNoteAt && nextNoteAt < reportAfter)
+                {
+                    t.note ("wp7 6b-3 pump: destruction outstanding at " + juce::String (elapsed, 0)
+                            + " ms - " + juce::String (pumpTurns) + " turns, " + juce::String (pumpMsgs)
+                            + " messages dispatched, " + juce::String (budgetHits)
+                            + " turns hit the 64/25ms budget, busiest message id " + juce::String (topId)
+                            + " x" + juce::String (topRun));
+                    nextNoteAt = elapsed < 30000.0 ? 30000.0 : (elapsed < 120000.0 ? 120000.0 : reportAfter);
+                }
+                if (elapsed > reportAfter && ! reported)
+                {
+                    reported = true;
+                    check (false, "wp7 teardown: an off-thread release and destruction complete safely",
+                           "still outstanding after " + juce::String (elapsed, 0) + " ms of pumping, "
+                               + juce::String (pumpTurns) + " turns and " + juce::String (pumpMsgs)
+                               + " messages; the pump keeps running because the destructor this row"
+                                 " waits on is dispatched by this thread, and no second row is"
+                                 " printed for this check");
+                }
 #if JUCE_WINDOWS
-                // Wait until the destructor has closed the callback gate
-                // before dispatching the queued cancellation. The callback
-                // must observe the closed gate while the derived destructor
-                // is still in progress.
-                if (gateAlive != nullptr
-                    && ! gateAlive->load (std::memory_order_acquire)
-                    && pumpMessageManagerQueueOnce())
+                PumpTurn turn;
+                if (destroyStarted.load (std::memory_order_acquire) && pumpMessageManagerQueueOnce (&turn))
+                {
+                    ++pumpTurns;
+                    pumpMsgs += turn.messages;
+                    if (turn.hitBudget)
+                        ++budgetHits;
+                    if (turn.topCount > topRun)
+                    {
+                        topRun = turn.topCount;
+                        topId = turn.topId;
+                    }
                     continue;
-                juce::Thread::sleep (1);
-#else
-                juce::Thread::sleep (1);
+                }
 #endif
+                juce::Thread::sleep (1);
             }
             destroyer.join();
+            const double pumpMs = juce::Time::getMillisecondCounterHiRes() - pumpStart;
 
-            check (destroyFinished.load (std::memory_order_acquire),
-                   "wp7 teardown: an off-thread release and destruction complete safely");
+            // A stalled teardown has already been spoken for by the report above. Emitting a
+            // second row under the same name would move the booked row count and the count of
+            // distinct names, so the FAIL stays the only row this check prints.
+            if (! reported)
+            {
+                t.note ("wp7 6b-3 pump: destruction took " + juce::String (pumpMs, 0) + " ms over "
+                        + juce::String (pumpTurns) + " turns and " + juce::String (pumpMsgs)
+                        + " dispatched messages, " + juce::String (budgetHits)
+                        + " of them budget-bound, busiest message id " + juce::String (topId)
+                        + " x" + juce::String (topRun));
+
+                check (destroyFinished.load (std::memory_order_acquire),
+                       "wp7 teardown: an off-thread release and destruction complete safely",
+                       juce::String (pumpMs, 1) + " ms of pump over " + juce::String (pumpTurns)
+                           + " turns and " + juce::String (pumpMsgs) + " messages"
+                           + (pumpMs > starveAfter ? " past the 15 s the loop used to quit at" : ""));
+            }
         }
 
         //======================================================================

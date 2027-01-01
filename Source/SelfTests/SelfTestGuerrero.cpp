@@ -3148,6 +3148,43 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero material: the deeper stages come from the selected arc");
     }
 
+    // U9g: the bank layer names the host a material the piece can hold.
+    //
+    // The canvas has five materials, the host's own domain has four: a stored
+    // guerreroVoiceMaterials row outside 0..3 is not clamped on the way back in, it
+    // is dropped outright (Source/PieceCodec.h:507), so a voice captured while the
+    // Bank layer was current used to lose its row at the next load - the piece
+    // remembered the notes and forgot what they were played with. The door is
+    // material_inspector::hostMaterialModeFor; this is the row that says the bank
+    // goes to the host as the oscillator the bank is mixed into, while the canvas
+    // stays where the arc is.
+    {
+        auto mcOwner = std::make_unique<MainComponent>();
+        auto& mc = *mcOwner;
+        mc.setSize (1280, 800);
+
+        t.check (mc.loadFromVar (juce::JSON::parse (
+                     "{\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
+                     "{\"id\":1,\"mode\":5,\"addCount\":8,\"addRatioBase\":1.0,"
+                     "\"points\":[{\"t\":0,\"f\":220},{\"t\":2,\"f\":440}]}]}]}")),
+                 "U9g the piece the host material is read from loads");
+
+        // Selecting the arc pulls the host onto its layer (MainComponentModel.cpp:1920),
+        // which is the route that has no tab to click yet: the card reading the arc's
+        // own eight partials back is the witness that the layer really is the bank one.
+        SelfTestAccess::selectArcsAndSync (mc, { 1 });
+        auto* bankDial = dynamic_cast<juce::Slider*> (
+            SelfTestAccess::materialControl (mc, (int) upic::material_inspector::Control::BankCount));
+        const auto host = mc.guerreroMaterialForTest();
+        t.check (host.mode == 0 && SelfTestAccess::arcOnPage (mc, 1).mode == 5
+                     && bankDial != nullptr && std::abs (bankDial->getValue() - 8.0) < 1.0e-9,
+                 "Guerrero material: the bank layer names the host a stored material",
+                 juce::String (host.mode) + " / "
+                     + juce::String (SelfTestAccess::arcOnPage (mc, 1).mode) + " / "
+                     + (bankDial != nullptr ? juce::String ((int) bankDial->getValue())
+                                            : juce::String ("no dial")));
+    }
+
     // P0.2d: seeking re-positions the composition timeline. The first note runs
     // at samples 0-250; a seek back to zero retriggers it, while a seek to
     // 0.5 s (sample 500) lands after the note and before the next one.
@@ -4920,6 +4957,59 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero workbench: the derived threads keep their seed");
         t.check (workbench.undoEdit (polishError),
                  "Guerrero workbench: the send undoes", polishError);
+
+        // U11 on the real picker rather than on a synthetic one: the thread box is
+        // named by its own tooltip, and it is *choosing* a thread that gives the
+        // preview button its words. That choice is also the one line the branch
+        // and upstream both assign, so these rows are what makes a merge that
+        // drops this side fail here instead of passing quietly.
+        auto& threadBox = workbench.threadBoxForTest();
+        auto& previewButton = workbench.previewButtonForTest();
+        t.check (upic::a11y::nameFor (threadBox) == "Thread"
+                     && threadBox.getTooltip().containsIgnoreCase ("grid")
+                     && threadBox.getTooltip().containsIgnoreCase ("yacente"),
+                 "Guerrero workbench: the thread picker is named by what it picks",
+                 upic::a11y::nameFor (threadBox) + " / "
+                     + threadBox.getTooltip().fromFirstOccurrenceOf ("\n", false, false));
+
+        const int lastThread = threadBox.getNumItems() - 1;
+        const auto previewBefore = previewButton.getTooltip();
+        threadBox.setSelectedItemIndex (lastThread, juce::sendNotificationSync);
+        const auto previewAfter = previewButton.getTooltip();
+        t.check (lastThread > 0 && previewAfter.isNotEmpty()
+                     && previewAfter != previewBefore
+                     && previewAfter.containsIgnoreCase ("thread"),
+                 "Guerrero workbench: choosing a thread re-titles the preview",
+                 previewBefore + " -> " + previewAfter);
+        threadBox.setSelectedItemIndex (0, juce::dontSendNotification);
+
+        // U11 asked whether the naming pass ever reached this region. It was only
+        // ever counted on the performance page, and countAnonymous ignores hidden
+        // controls, so a zero here has to be told apart from the zero a tree nobody
+        // made visible returns - hence the count of what is interactive at all.
+        std::vector<juce::Component*> wbTree;
+        upic::a11y::collect (workbench, wbTree);
+        int interactive = 0, nameless = 0;
+        juce::String namelessList;
+        for (auto* c : wbTree)
+        {
+            if (c == nullptr || ! upic::a11y::isInteractive (*c)) continue;
+            ++interactive;
+            if (c->getTitle().isNotEmpty() || ! c->isVisible()) continue;
+            ++nameless;
+            if (namelessList.isNotEmpty()) namelessList += ", ";
+            namelessList += (c->getName().isNotEmpty() ? c->getName()
+                             : (dynamic_cast<juce::Slider*> (c) != nullptr ? "a slider"
+                                : dynamic_cast<juce::ComboBox*> (c) != nullptr ? "a combo"
+                                                                               : "a button"))
+                          + " @" + juce::String (c->getX()) + "," + juce::String (c->getY());
+        }
+        t.note ("guerrero workbench: " + juce::String (interactive)
+                + " interactive controls under its own root, "
+                + juce::String (nameless) + " of them anonymous");
+        t.check (interactive > 0 && nameless == 0,
+                 "Guerrero workbench: the naming pass reaches its controls",
+                 juce::String (interactive) + " interactive / " + namelessList);
 
         workbench.setTab (0);
         t.check (workbench.curvePreviewBounds().getWidth() > 0

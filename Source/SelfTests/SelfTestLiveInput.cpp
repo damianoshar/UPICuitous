@@ -74,7 +74,7 @@ void upic::runLiveInputChecks (upic::SelfTest& t)
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
 
-    auto* mon       = findButtonByText (mc, "Mon");
+    auto* mon       = findButtonByText (mc, "Monitor");
     auto* cap       = dynamic_cast<juce::TextButton*> (findByName (mc, "capBtn"));
     auto* gain      = dynamic_cast<juce::Slider*>    (findByName (mc, "inGainSlider"));
     auto* waveBtn   = dynamic_cast<juce::TextButton*> (findByName (mc, "waveFromSlotBtn"));
@@ -91,7 +91,7 @@ void upic::runLiveInputChecks (upic::SelfTest& t)
         return;
 
     // --- the input ------------------------------------------------------------
-    check (mon->getButtonText() == "Mon",
+    check (mon->getButtonText() == "Monitor",
            "R5.10 the monitor says Mon", mon->getButtonText());
 
     check (cap->getButtonText() == "Capture",
@@ -189,7 +189,7 @@ void upic::runLiveInputChecks (upic::SelfTest& t)
                "R5.10 the reverse's buffer says what it does", tooltipOf (revLen));
     }
 
-    check (liveRev != nullptr && liveRev->getButtonText() == "Rev"
+    check (liveRev != nullptr && liveRev->getButtonText() == "Reverse"
            && tooltipOf (liveRev) == "Play the microphone's last seconds backwards",
            "R5.10 the live reverse says what it does",
            liveRev != nullptr ? tooltipOf (liveRev) : juce::String());

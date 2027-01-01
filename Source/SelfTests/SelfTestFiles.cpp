@@ -754,6 +754,35 @@ void upic::runExportChecks (upic::SelfTest& t)
             dirPm.deleteRecursively();
         }
 
+        // U9e: the additive bank joins the stem grouping. Two arcs on one bank are
+        // one voice, so they share a file; a third arc with a different bank is a
+        // second voice. Without this branch a page of banks exported no stems at all,
+        // which is exactly the failure M23 was about for the PM mode.
+        {
+            upic::Page banks; banks.durationSec = 1.0;
+            auto mkBank = [&] (int id, int count, double base) {
+                upic::Arc a; a.id = id; a.mode = 5; a.intensity = 1.0f;
+                a.addCount = count; a.addRatioBase = base; a.addRolloff = 0.5;
+                a.points = { {0.0, 440.0}, {1.0, 440.0} };
+                return a;
+            };
+            banks.arcs.push_back (mkBank (1, 8, 1.0));   // voice 1
+            banks.arcs.push_back (mkBank (2, 8, 1.0));   // the same bank again
+            banks.arcs.push_back (mkBank (3, 16, 2.0));  // voice 2
+            auto dirBank = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                              .getChildFile ("upic_stems_bank_test");
+            dirBank.deleteRecursively();
+            auto res = renderStems (banks, waves, envs, noSlots, dirBank, "stem", 44100.0, 0.8f);
+            check (res.written.size () == 2 && res.failed == 0,
+                   "stems: an additive page exports one file per bank",
+                   juce::String ((int) res.written.size()) + " files (expect 2)");
+            bool bankOk = res.written.size() == 2;
+            for (auto& f : res.written)
+                bankOk = bankOk && f.getFileName().contains ("bank") && f.existsAsFile() && f.getSize() > 4096;
+            check (bankOk, "stems: the bank files exist and are named stem_bank1/2");
+            dirBank.deleteRecursively();
+        }
+
         // v1.33.4 (M23): a page that holds only live material says so
         // instead of quietly producing nothing.
         {
@@ -909,18 +938,23 @@ void upic::runExportChecks (upic::SelfTest& t)
                     + " MB (buffering the page would need 230 MB)");
 #if defined(UPIC_ASAN)
             // AddressSanitizer keeps its own shadow memory and redzones in
-            // the process, so the working-set ceilings below measure the
+            // the process, so the working-set ceiling below measures the
             // sanitizer, not the export. The streaming invariant is recorded.
             t.note ("BENCH  ASan build: the working-set ceilings are not checked");
 #else
             check (grewMb < 40.0,
                    "WP10 the export streams the page instead of buffering it",
                    juce::String (grewMb, 1) + " MB (allowed 40)");
-            // the plan's ceiling for the export: the whole process must stay
-            // under 300 MB, hour-long page or not
-            check (peakMb < 300.0,
-                   "WP10 the export's peak working set stays under the ceiling",
-                   juce::String (peakMb, 0) + " MB (allowed 300)");
+            // The plan's second ceiling - the whole process under 300 MB -
+            // was reviewed and retired as an assertion, exactly as the
+            // booking asked ("restate it as a delta or as a load condition").
+            // PeakWorkingSetSize is a lifetime high-water mark: late in a
+            // one-process suite the number measures every check that ran
+            // before this export plus the machine's pressure on shared
+            // pages, and five gates on one binary family read 298.9 to
+            // 304.4 MB with a single competitor deciding the verdict. The
+            // export's own budget is the delta above; the absolute number
+            // stays in the BENCH line above it, recorded and not judged.
 #endif
         }
 #endif
@@ -957,6 +991,103 @@ void upic::runExportChecks (upic::SelfTest& t)
                && wavLengthFits (upic::kMaxPageSeconds * 48000.0, 2, 16),
                "WP10 the WAV length check tells an hour at 48 kHz from one at 192 kHz",
                juce::String (framesWarped / 1.0e6, 0) + " M frames");
+    }
+
+    // U34: UpicConstants.h:47-50 and UpicEngine.h:625-629 both say a file that cannot fit in a WAV's 4 GB is
+    // "refused before the render starts". WP10's two rows above (SelfTestFiles.cpp:964-993) stand on a warp of
+    // 0.99 (:970), which PageCodec.h:232 clamps to 0.9 and FrequencyInspector.h:133-135 cannot reach, so the
+    // corpus has never asked whether a page the app can actually hold gets there, which of the function's two
+    // ceilings decides, or whether the answer is the same for the two kinds of file one export writes.
+    {
+        constexpr double kDataBound = 4294967295.0 - 65536.0; // the byte clause, UpicEngine.h:634
+        constexpr double kFrameClause = 2147483647.0;         // the frame clause, :633
+        const double stereoBound = (double) (juce::int64) (kDataBound / 4.0); // 16-bit stereo -> 4 bytes/frame
+        const double monoBound = (double) (juce::int64) (kDataBound / 2.0);
+        check (wavLengthFits (stereoBound, 2, 16) && ! wavLengthFits (stereoBound + 1.0, 2, 16)
+                   && wavLengthFits (monoBound, 1, 16) && ! wavLengthFits (monoBound + 1.0, 1, 16)
+                   && stereoBound < kFrameClause && monoBound < kFrameClause
+                   && ! wavLengthFits (kFrameClause + 1.0, 1, 8) && wavLengthFits (kFrameClause, 1, 8),
+              "U34 the WAV ceiling that decides is the byte one, not the frame one the cast needs",
+              "16-bit " + juce::String ((juce::int64) stereoBound) + " frames is the last stereo file the guard "
+                  + "accepts (" + juce::String ((juce::int64) (stereoBound * 4.0)) + " of "
+                  + juce::String ((juce::int64) kDataBound) + " bytes) and mono " + juce::String ((juce::int64) monoBound)
+                  + ", both under the frame clause's " + juce::String ((juce::int64) kFrameClause) + " by "
+                  + juce::String ((juce::int64) (kFrameClause - stereoBound)) + " and "
+                  + juce::String ((juce::int64) (kFrameClause - monoBound)) + " frames, so the clause that keeps the "
+                  + "(int) at UpicEngine.cpp:1497 in range never binds as the app writes; it binds only at 8-bit "
+                  + "mono, a file the app does not make.");
+
+        upic::Page pg;
+        pg.durationSec = upic::kMaxPageSeconds;
+        pg.warp = 0.9; // the ceiling the app can reach: FrequencyInspector.h:133-135, PageCodec.h:232
+        upic::Arc a;
+        a.id = 1; a.waveformId = 0; a.envelopeId = 0; a.intensity = 0.5f;
+        a.points = { { 0.0, 220.0 }, { upic::kMaxPageSeconds, 220.0 } };
+        pg.arcs.push_back (a);
+        const double audio = pg.audioDurationSec();
+        const double audioNeg = [&] { upic::Page q = pg; q.warp = -0.9; return q.audioDurationSec(); }();
+        const double f92 = std::ceil (audio * 192000.0);
+        const double maxDur92 = (stereoBound / 192000.0) / (audio / upic::kMaxPageSeconds);
+        check (audio > 5888.8 && audio < 5888.9 && std::abs (audio - audioNeg) < 1.0e-9
+                   && wavLengthFits (std::ceil (audio * 44100.0), 2, 16)
+                   && wavLengthFits (std::ceil (audio * 48000.0), 2, 16)
+                   && wavLengthFits (std::ceil (audio * 96000.0), 2, 16)
+                   && ! wavLengthFits (f92, 2, 16) && maxDur92 < upic::kMaxPageSeconds,
+              "U34 the hour fits a WAV at every rate the app runs but the top one, and the warp's sign is no help",
+              juce::String (upic::kMaxPageSeconds, 0) + " s of score at warp 0.9 is " + juce::String (audio, 6)
+                  + " s of audio - the same at -0.9 to " + juce::String (std::abs (audio - audioNeg), 18)
+                  + " - which is " + juce::String ((juce::int64) std::ceil (audio * 96000.0)) + " frames at 96 kHz "
+                  + "(fits), " + juce::String ((juce::int64) std::ceil (audio * 48000.0)) + " at 48 kHz (fits) and "
+                  + juce::String ((juce::int64) f92) + " at 192 kHz (" + juce::String ((juce::int64) (f92 * 4.0))
+                  + " bytes, refused); at 192 kHz the longest page that still exports as a stereo file is "
+                  + juce::String (maxDur92, 3) + " s, " + juce::String (upic::kMaxPageSeconds - maxDur92, 3)
+                  + " s short of the cap the duration box allows.");
+
+        const bool stereoFits = wavLengthFits (f92, 2, 16);
+        const bool monoFits = wavLengthFits (f92, 1, 16);
+        const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory);
+        const auto stTarget = dir.getChildFile ("upic_u34_voice.wav");
+        // juce::TemporaryFile decorates the stem, so deleting the target alone cannot clear what an earlier
+        // attempt left; the sweep runs before the call and the leftover count is taken after it.
+        for (const auto& f : dir.findChildFiles (juce::File::findFiles, false, "upic_u34_voice*")) f.deleteFile();
+        const auto waves = upic::defaultWaveforms();
+        const auto envs = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlots;
+        // The writer is asked only in the case the arithmetic says cannot fit. If wavLengthFits ever starts
+        // accepting this frame count the row goes red instead of asking the export for a 4.5 GB render, which is the
+        // one failure mode a fidelity row must not have.
+        const bool wroteStereo = ! stereoFits && writePageToWavFile (stTarget, pg, waves, envs, noSlots, 192000.0,
+                                                                    0.5f, 0, 0, 0, nullptr, nullptr, -1, {}, false);
+        const int leftovers = dir.findChildFiles (juce::File::findFiles, false, "upic_u34_voice*").size();
+        check (! stereoFits && monoFits && ! wroteStereo && ! stTarget.existsAsFile() && leftovers == 0
+                   && f92 * 4.0 > 4294901759.0 && f92 * 2.0 <= 4294901759.0,
+              "U34 one page at one rate is a file the export may make as a channel stem and may not as a voice stem",
+              juce::String ((juce::int64) f92) + " frames is " + juce::String ((juce::int64) (f92 * 4.0))
+                  + " bytes as the stereo stems the export writes at UpicEngine.cpp:1717, :1725, :1735 and :1745 and "
+                  + juce::String ((juce::int64) (f92 * 2.0)) + " as the mono channel stem it writes at :1756 - refused "
+                  + "and accepted by the same guard, from the same page, at the rate the session runs at "
+                  + "(MainComponent.h:514 takes it from the device); the refusal returns at :1496 before the "
+                  + "TemporaryFile at :1499, so " + juce::String (leftovers) + " files are left behind.");
+
+        const auto hdrTarget = dir.getChildFile ("upic_u34_header.wav");
+        hdrTarget.deleteFile();
+        juce::AudioBuffer<float> buf (2, 1000);
+        const bool wroteHdr = writeWavFile (hdrTarget, buf, 44100.0);
+        const juce::int64 data = 1000 * 2 * 2;
+        const juce::int64 overhead = wroteHdr ? (hdrTarget.getSize() - data) : -1;
+        hdrTarget.deleteFile();
+        check (wroteHdr && overhead >= 44 && overhead < 4096 && stereoBound * 4.0 + overhead < 4294967296.0
+                   && 4294967296.0 - (stereoBound * 4.0 + overhead) < 65536.0 + 4096.0,
+              "U34 the 64 KiB the guard keeps back is the header the RIFF size field has to share its 32 bits with",
+              "a 1,000 frame stereo file the app's own writer made is " + juce::String (data) + " bytes of samples "
+                  + "under " + juce::String (hdrTarget.getFileName()) + " at " + juce::String (overhead)
+                  + " bytes of chunks; the guard allows " + juce::String ((juce::int64) (stereoBound * 4.0))
+                  + " data bytes, which with that header is " + juce::String ((juce::int64) (stereoBound * 4.0 + overhead))
+                  + " of file against the 4,294,967,295 the RIFF field can name - " + juce::String ((juce::int64) (4294967296.0 - (stereoBound * 4.0 + overhead)))
+                  + " left, so the 65,536 at UpicEngine.h:634 is not a rounding, it is what keeps the size field from "
+                  + "wrapping on the file the data field still says fits.");
+
+        stTarget.deleteFile();
     }
 
 }
@@ -1534,5 +1665,87 @@ void upic::runScoreExportChecks (upic::SelfTest& t)
         check (MainComponent::exportInspectorText (onlyLive, 0.125, noLines, nr)
                    .contains ("No playable arc"),
                "Export inspector: a page with nothing to export says so");
+    }
+
+    // U9h-b: a line is named for the material it is. Both labels were a ternary
+    // that stopped at Sample, so everything past it was written out as "PM" -
+    // the phase arcs by accident and the additive banks outright. The names now
+    // come from the edge that names the tab, so an export cannot use a word the
+    // interface has given up, and a material the interface has gained cannot
+    // arrive nameless.
+    {
+        upic::Page banked;
+        banked.durationSec = 4.0;
+        banked.tempoBpm = 120.0;
+        upic::Arc bank;
+        bank.id = 1;
+        bank.mode = 5;
+        bank.intensity = 1.0f;
+        bank.addCount = 4;
+        bank.points = { { 0.0, 220.0, 1.0f }, { 1.0, 440.0, 1.0f } };
+        banked.arcs = { bank };
+
+        juce::MidiFile mf;
+        MainComponent::ExportReport mr;
+        // The report is written by the call, so the sequence comes first: the
+        // two arguments of `check` are unsequenced against each other, and a
+        // detail read beside the call prints a report that has not been filled.
+        const bool bankBuilt = MainComponent::buildMidiFile (banked, 0.25, mf, mr);
+        check (bankBuilt, "U9h-b a bank arc exports a MIDI track", mr.summary());
+
+        juce::String trackName;
+        if (mf.getNumTracks() > 1)
+        {
+            const auto& track = *mf.getTrack (1);
+            for (int i = 0; i < track.getNumEvents(); ++i)
+            {
+                const auto& m = track.getEventPointer (i)->message;
+                if (m.isTrackNameEvent ()) trackName = m.getTextFromTextMetaEvent();
+            }
+        }
+        check (trackName.contains ("Bank"),
+               "U9h-b a bank arc's MIDI track names the material it is", trackName);
+
+        // The same rule for every material the exporter can be handed. The set is not
+        // restated here: it is the canvas's own set (material_inspector::canvasModes())
+        // with the single material the exporter refuses taken out - a Live arc is a
+        // microphone, not a contour, and "MIDI export: a Live arc is not exported"
+        // books that skip above. So a mode that joins the edge without a projection
+        // arrives here as ":no line" instead of being absent from a hand-written list,
+        // and the row's name says what it walks rather than more than it does.
+        juce::Array<int> exported;
+        for (const int m : upic::material_inspector::canvasModes())
+            if (m != 2) exported.add (m);   // 2 = Live
+
+        juce::String disagree;
+        for (const int mode : exported)
+        {
+            upic::Page one;
+            one.durationSec = 4.0;
+            one.tempoBpm = 120.0;
+            upic::Arc arc;
+            arc.id = 7;
+            arc.mode = mode;
+            arc.intensity = 1.0f;
+            arc.addCount = 3;
+            arc.points = { { 0.0, 330.0, 1.0f }, { 1.0, 330.0, 1.0f } };
+            one.arcs = { arc };
+
+            std::vector<MainComponent::ExportLine> lines;
+            MainComponent::ExportReport r;
+            MainComponent::projectPageToLines (one, 0.25, lines, r);
+            const auto text = MainComponent::exportInspectorText (one, 0.25, lines, r);
+            const juce::String wants
+                = "Arc 7 ("
+                  + juce::String (upic::material_inspector::describe (mode).name) + ")";
+            if (lines.empty())
+                disagree << " " << mode << ":no line";
+            else if (! text.contains (wants))
+                disagree << " " << mode << ":" << wants;
+        }
+        check (disagree.isEmpty(),
+               "U9h-e the export names each material it accepts a contour from",
+               disagree.isEmpty() ? juce::String (exported.size()) + " materials named"
+                                  : disagree.trimStart());
     }
 }

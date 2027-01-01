@@ -29,7 +29,7 @@
 //
 //   UPICuitous.exe --screenshot <piece.upic.json> <out.png> [tab] [scale] [hints] [playhead]
 //
-// `tab` names the material tab to open (Osc, Sample, Live or PM), `scale` is
+// `tab` names the material tab to open (Osc, Sample, Live, PM or Bank), `scale` is
 // the pixel density of the image (1.25 = the 125% display the README images
 // use, so a 1280x800 window is written as 1600x1000), `hints` is "on" or
 // "off" for the hints sidebar, and `playhead` is the time the playhead is

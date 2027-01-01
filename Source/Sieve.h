@@ -63,6 +63,14 @@ namespace upic
                 && f >= juce::jmin(f0, f1) && f <= juce::jmax(f0, f1);
         }
 
+        bool operator== (const SieveZone& other) const
+        {
+            return id == other.id && t0 == other.t0 && t1 == other.t1
+                && f0 == other.f0 && f1 == other.f1 && m == other.m
+                && remainders == other.remainders && timeGrid == other.timeGrid
+                && stickiness == other.stickiness;
+        }
+
         // R2.11: the file format of a sieve zone is a different thing from
         // what a zone is. It lives at the edge (Source/SieveCodec.h), where
         // the JUCE value types are kept.

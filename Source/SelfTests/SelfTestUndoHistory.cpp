@@ -66,12 +66,15 @@ namespace
         mc.endEdit();
     }
 
-    // One edit that changes the document without replacing the piece: the
-    // revision moves, so the transaction counts it as a change.
+    // One edit that changes the piece without replacing it: the page's
+    // acceleration, through the knob's own handler. The transaction counts it
+    // as a change because the piece moved - a bare mark, reporting a change
+    // the piece does not carry, is no step at all (SelfTestCommands keeps that
+    // row).
     void touch (MainComponent& mc, const juce::String& label)
     {
         mc.beginEdit (label);
-        mc.markModelChanged();
+        SelfTestAccess::editPageWarp (mc, SelfTestAccess::pageWarp (mc) + 0.2);
         mc.endEdit();
     }
 }
@@ -244,7 +247,7 @@ void upic::runUndoHistoryChecks (SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         mc.beginEdit ("The open gesture");
-        mc.markModelChanged();
+        mc.loadFromVar (juce::JSON::parse (pieceWithArcs (3)));
         mc.undo();
         check (! mc.canUndo(), "an undo with nothing to undo pushes no step");
         mc.endEdit();
@@ -285,19 +288,20 @@ void upic::runUndoHistoryChecks (SelfTest& t)
     {
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
-        // the document is small: the piece is loaded before the first edit, so
-        // every snapshot is the same small piece
+        // the document is small: the piece is loaded before the first edit and
+        // the edits only move the page's acceleration, so every snapshot is
+        // the same small piece
         mc.loadFromVar (juce::JSON::parse (oneWavePiece));
 
-        edit (mc, "Edit 1", oneWavePiece);
+        touch (mc, "Edit 1");
         const juce::int64 stepBytes = SelfTestAccess::document (mc).undoStepBytes();
         check (stepBytes > 0, "a step has a size", juce::String (stepBytes));
 
         // the budget holds two steps: the third one pushes the oldest out
         SelfTestAccess::document (mc).setLimits ({ 50, stepBytes * 2 });
-        edit (mc, "Edit 2", oneWavePiece);
-        edit (mc, "Edit 3", oneWavePiece);
-        edit (mc, "Edit 4", oneWavePiece);
+        touch (mc, "Edit 2");
+        touch (mc, "Edit 3");
+        touch (mc, "Edit 4");
         check (mc.undoDepth() == 2,
                "the memory bound keeps only the steps that fit",
                juce::String (mc.undoDepth()) + " steps");

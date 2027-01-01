@@ -126,11 +126,23 @@ public:
         resized();
     }
 
-    // the live readout (time in ms, frequency in Hz)
+    // the live readout (time in ms, frequency in Hz), and - U10 - the label
+    // the next stroke is drawn under
     void setReadout (double tSec, double fHz)
     {
-        readoutLab.setText ("t " + juce::String (tSec * 1000.0, 1) + " ms    f "
-                            + juce::String (fHz, 1) + " Hz", juce::dontSendNotification);
+        lastReadoutT = tSec;
+        lastReadoutF = fHz;
+        renderReadout();
+    }
+
+    // U10: the material in words, in the one sentence the printed listing uses
+    // (upic::materialLabel). It rides on the readout rather than on a card so
+    // the label-before-drawing costs the top band no extra row.
+    void setPendingMaterial (const juce::String& m)
+    {
+        if (pendingMaterial == m) return;
+        pendingMaterial = m;
+        renderReadout();
     }
 
     // the numeric fields follow the selection
@@ -294,6 +306,18 @@ public:
     }
 
 private:
+    void renderReadout()
+    {
+        readoutLab.setText ("t " + juce::String (lastReadoutT * 1000.0, 1) + " ms    f "
+                            + juce::String (lastReadoutF, 1) + " Hz"
+                            + (pendingMaterial.isEmpty() ? juce::String()
+                                                         : "    " + pendingMaterial),
+                            juce::dontSendNotification);
+    }
+
+    double lastReadoutT = 0.0, lastReadoutF = 0.0;
+    juce::String pendingMaterial;   // U10: the label the next stroke is under
+
     juce::Label timeLab, freqLab;
     float layoutScale = 1.0f;
     bool snapMode = false;

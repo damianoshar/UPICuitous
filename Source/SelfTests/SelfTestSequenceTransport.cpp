@@ -190,7 +190,7 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
         || seqPlayBtn == nullptr || seqLoopBtn == nullptr || seqEditBtn == nullptr)
         return;
 
-    check (seqLab->getText() == "Seq",
+    check (seqLab->getText() == "Sequence",
            "R5.8 the sequence card is captioned", seqLab->getText());
 
     check (cardText (cardCells (mc, "seq"))
@@ -346,7 +346,7 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
 
     // --- the performance view ----------------------------------------------
     auto* perfBtn = dynamic_cast<juce::TextButton*> (findByName (mc, "perfBtn"));
-    check (perfBtn != nullptr && perfBtn->getButtonText() == "Perf",
+    check (perfBtn != nullptr && perfBtn->getButtonText() == "Performance",
            "R5.8 the performance entry is there");
 
     if (perfBtn == nullptr)

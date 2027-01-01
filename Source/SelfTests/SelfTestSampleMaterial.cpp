@@ -160,8 +160,8 @@ void upic::runSampleMaterialChecks (upic::SelfTest& t)
            juce::String (SelfTestAccess::samplePitchMode (mc)));
 
     // --- the material's edits -------------------------------------------------
-    check (rev->getButtonText() == "Rev"
-           && norm->getButtonText() == "Norm"
+    check (rev->getButtonText() == "Reverse"
+           && norm->getButtonText() == "Normalise"
            && fade->getButtonText() == "Fade"
            && reset->getButtonText() == "Reset"
            && extract->getButtonText() == "Extract",

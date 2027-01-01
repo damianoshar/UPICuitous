@@ -763,6 +763,7 @@ CompositionLabComponent::CompositionLabComponent()
     voiceFilterBox.addItem ("All voices", 1);
     voiceFilterBox.setTooltip ("Show one voice or filter by peak simultaneous pitches across the displayed layers.");
     voiceFilterBox.setSelectedId (1, juce::dontSendNotification);
+    voiceFilterBox.setTooltip ("Which voices the score shows");
     voiceFilterBox.onChange = [this]
     {
         const int id = voiceFilterBox.getSelectedId();
@@ -1100,6 +1101,10 @@ CompositionLabComponent::CompositionLabComponent()
             onCompositionTreeSelection (events);
     };
     addLab (tabs);
+    // The first addTab above has already made the Generate page current, so
+    // this hook never fires during construction - only when a page arrives
+    // later, from a click on the bar or from selectTab.
+    tabs.onPageShown = [this] (int index) { pageBecameCurrent (index); };
 
     addLab (startScreen);
     startScreen.onCreate = [this] (const compositionlab::StarterOptions& options)
@@ -1425,10 +1430,14 @@ CompositionLabComponent::CompositionLabComponent()
     slotBox.addItem ("16 slots (working)", guerrero::limits::kEncapsulationSlotLimit);
     slotBox.addItem ("32 slots (extension)", guerrero::limits::kMaxSegmentationSlots);
     slotBox.setSelectedId (guerrero::limits::kEncapsulationSlotLimit, juce::dontSendNotification);
+    slotBox.setTooltip ("Slot limit a segmentation may use (16 is the working limit)");
 
     relationshipBox.addItem ("Proportional", 1);
     relationshipBox.addItem ("Equal mesh", 2);
     relationshipBox.setSelectedId (1, juce::dontSendNotification);
+    relationshipBox.setTooltip ("How the poured second layer's mesh relates to the first layer's");
+    startMeasureBox.setTooltip ("First measure of the range the encapsulation reads");
+    endMeasureBox.setTooltip ("Last measure of the range the encapsulation reads");
 
     sampleVoicesEditor.setText ("all", juce::dontSendNotification);
     sampleVoicesEditor.setTooltip (
@@ -1640,6 +1649,14 @@ CompositionLabComponent::CompositionLabComponent()
     addLab (copyScoreButton);
     addLab (pasteScoreButton);
     addLab (pasteModifyButton);
+
+    // U11's lab half: this tree is never named by anything else. In the
+    // unified application the laboratory is built after the shell's
+    // constructor pass has run, and the standalone window has no shell at
+    // all - so the laboratory names itself by the same rule: a name comes
+    // from the wording the control already carries, and nothing is invented
+    // for the reader.
+    upic::a11y::nameEverything (*this);
 }
 
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
@@ -1766,6 +1783,9 @@ void CompositionLabComponent::showStartScreen()
     startScreen.setVisible (true);
     resized();
     startScreen.toFront (false);
+    // The recent list may have rebuilt the screen's rows while it was
+    // hidden; name the screen's tree again once it is dressed and laid out.
+    upic::a11y::nameEverything (startScreen);
 }
 
 void CompositionLabComponent::hideStartScreen()
@@ -1990,9 +2010,22 @@ void CompositionLabComponent::selectTab (int index)
     // A preview belongs to the tab that made it; leaving that tab hides it
     // so an unrelated tab never shows a stale outline over the document.
     scoreView.setPreviewEvents (nullptr);
-    layoutTabPages();
+    pageBecameCurrent (tabs.getCurrentTabIndex());
     tabs.repaint();
     scoreView.repaint();
+}
+
+void CompositionLabComponent::pageBecameCurrent (int index)
+{
+    // A page arrives detached from the tree - the tab component re-attaches
+    // only the page it shows - so the naming pass that ran in the constructor
+    // has never seen it. Name the page when it becomes current, the same rule
+    // as the shell's naming of its lazily-built panels, and lay the page out
+    // first, so a label beside its control is found by geometry and not only
+    // by build order.
+    layoutTabPages();
+    if (auto* page = tabs.getTabContentComponent (index))
+        upic::a11y::nameEverything (*page);
 }
 
 void CompositionLabComponent::setTabsView (bool showTabsFullScreen)

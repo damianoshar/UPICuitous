@@ -361,6 +361,121 @@ void upic::runPanelChecks (upic::SelfTest& t)
         }
     }
 
+    // 21a-2. U9h-b: the arc list groups the fifth material. U9h-a put the bank
+    // on the strip; the list's own table still stopped at PM, so a bank arc was
+    // drawn, sounded, and appeared nowhere among the arcs it belongs with.
+    {
+        std::function<juce::Component*(juce::Component&, const juce::String&)> findByName =
+            [&findByName](juce::Component& c, const juce::String& n) -> juce::Component* {
+                if (c.getName() == n) return &c;
+                for (int i = 0; i < c.getNumChildComponents(); ++i)
+                    if (auto* r = findByName(*c.getChildComponent(i), n)) return r;
+                return nullptr;
+            };
+
+        auto mcHolder = std::make_unique<MainComponent>();
+        auto& mc = *mcHolder;
+        mc.setSize(1280, 800);
+        mc.loadFromVar(juce::JSON::parse(
+            "{\"pages\":[{\"duration\":4,\"nextArcId\":6,\"arcs\":["
+            "{\"id\":1,\"mode\":0,\"points\":[{\"t\":0,\"f\":220},{\"t\":1,\"f\":220}]},"
+            "{\"id\":2,\"mode\":1,\"points\":[{\"t\":0,\"f\":330},{\"t\":1,\"f\":330}]},"
+            "{\"id\":3,\"mode\":2,\"points\":[{\"t\":0,\"f\":440},{\"t\":1,\"f\":440}]},"
+            "{\"id\":4,\"mode\":3,\"points\":[{\"t\":0,\"f\":550},{\"t\":1,\"f\":550}]},"
+            "{\"id\":5,\"mode\":5,\"addCount\":4,"
+            "\"points\":[{\"t\":0,\"f\":660},{\"t\":1,\"f\":660}]}]}]}"));
+
+        ArcListPanel* panel = nullptr;
+        for (int i = 0; i < mc.getNumChildComponents() && panel == nullptr; ++i)
+            panel = dynamic_cast<ArcListPanel*>(mc.getChildComponent(i));
+        auto* listBtn = dynamic_cast<juce::TextButton*>(findByName(mc, "arcListBtn"));
+        check(panel != nullptr && listBtn != nullptr,
+              "U9h-b the arc list is reachable for the bank");
+        if (panel != nullptr && listBtn != nullptr)
+        {
+            listBtn->setToggleState(true, juce::dontSendNotification);
+            listBtn->onClick();
+            mc.timerCallback();               // the list is built on the tick
+
+            const auto& rows = panel->getRows();
+            int headAt = -1, under = 0;
+            for (int i = 0; i < (int) rows.size(); ++i)
+            {
+                if (rows[(size_t) i].kind != ArcListPanel::Row::group) continue;
+                if (! rows[(size_t) i].title.startsWith("BANK")) continue;
+                headAt = i;
+                for (int j = i + 1; j < (int) rows.size()
+                     && rows[(size_t) j].kind == ArcListPanel::Row::arc; ++j)
+                    ++under;
+            }
+            const bool firstIsBankArc = headAt >= 0 && under == 1
+                && rows[(size_t) (headAt + 1)].arcId == 5;
+            check(firstIsBankArc,
+                  "U9h-b the arc list gives a bank arc its own group head",
+                  headAt < 0 ? juce::String("no BANK head")
+                             : rows[(size_t) headAt].title + ", "
+                                 + juce::String(under) + " row(s) under it");
+
+            // Every material the canvas can hold gets a head, and the heads run
+            // in the strip's order: the list read as a column is the row read
+            // left to right. The set and its names are both read from the edge,
+            // so this row cannot pass by agreeing with a copy of itself - a
+            // material added to either side shows up as a pair that disagreed.
+            const auto& canvasModes = upic::material_inspector::canvasModes();
+            juce::Array<juce::String> wanted, got;
+            for (const int m : canvasModes)
+                wanted.add(juce::String(upic::material_inspector::describe(m).name).toUpperCase());
+            for (const auto& r : rows)
+                if (r.kind == ArcListPanel::Row::group)
+                    got.add(r.title.upToFirstOccurrenceOf(" ", false, false));
+            juce::String gotText, wantText;
+            for (const auto& n : got)   gotText  << "/" << n;
+            for (const auto& n : wanted) wantText << "/" << n;
+            check(got == wanted,
+                  "U9h-b the arc list's heads are the materials the canvas can hold, in the strip's order",
+                  gotText.substring(1) + " vs " + wantText.substring(1));
+
+            // The palette is keyed by mode, so the failure this row watches for is a
+            // material the edge gained and the palette was never asked about: its head
+            // would arrive wearing the row's own fallback colour. The fallback is read
+            // from a fresh Row rather than written down here, so this row cannot drift
+            // from the panel the way a duplicated literal did.
+            const juce::Colour fallback = ArcListPanel::Row().colour;
+            juce::Array<juce::Colour> seen;
+            juce::String unregistered, shared;
+            int heads = 0;
+            for (const auto& r : rows)
+            {
+                if (r.kind != ArcListPanel::Row::group) continue;
+                ++heads;
+                const juce::String word = r.title.upToFirstOccurrenceOf(" ", false, false);
+                if (r.colour == fallback) unregistered << "/" << word;
+                for (const auto& c : seen)
+                    if (c == r.colour) shared << "/" << word;
+                seen.add(r.colour);
+            }
+            check(heads == (int) canvasModes.size()
+                      && unregistered.isEmpty() && shared.isEmpty(),
+                  "U9h-e every material the arc list heads has a colour of its own",
+                  juce::String(heads) + " head(s)"
+                      + (unregistered.isEmpty() ? juce::String() : ", fallback " + unregistered.substring(1))
+                      + (shared.isEmpty() ? juce::String() : ", shared " + shared.substring(1)));
+
+            // A bank row carries neither the sample/live menu nor the direction
+            // badge: the first would offer to turn the bank into another
+            // material, the second belongs to a microphone or a tape.
+            bool bankRow = false, bankMenu = false, bankReverse = false;
+            for (const auto& r : rows)
+                if (r.kind == ArcListPanel::Row::arc && r.arcId == 5)
+                { bankRow = true; bankMenu = r.showMode; bankReverse = r.showReverse; }
+            check(bankRow && !bankMenu && !bankReverse,
+                  "U9h-b a bank arc has no sample/live mode menu",
+                  bankRow ? juce::String(bankMenu ? "menu shown" : "no menu")
+                            + ", " + juce::String(bankReverse ? "reversed badge" : "no badge")
+                          : juce::String("no bank row"));
+        }
+    }
+
     // 21b. v1.26: the toolbar is a live editor for the selected arcs.
     // Wave / intensity changes apply immediately, Ref retunes the selected
     // arc, and the Ref control is also present on the Live tab.
@@ -523,6 +638,9 @@ void upic::runPanelChecks (upic::SelfTest& t)
 
     // 21c. v1.26: a generated PM arc is born with the current PM toolbar
     // values (the generator used to leave the per-arc defaults).
+    // The preview is committed through the generator sidebar, a panel the build
+    // without the integration has no door to, so these rows exist only with it.
+#if GUERRERO_INTEGRATION
     {
         auto mcHolder = std::make_unique<MainComponent>();
         auto& mc = *mcHolder;
@@ -582,6 +700,7 @@ void upic::runPanelChecks (upic::SelfTest& t)
                       + juce::String(feedback) + "/" + juce::String(pmOps));
         }
     }
+#endif
 
 }
 
@@ -2040,7 +2159,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
         static const char* const expected[] = {
             "transport", "seq", "pages", "drawing", "voice", "amp", "mod", "ch",
             "sieve", "tools", "tempo", "accel", "levels", "material", "magnets",
-            "scrub", "drag", "pitch", "page", "clock", "status"
+            "scrub", "drag", "pitch", "grains", "page", "clock", "status"
         };
 
         juce::String detail;
@@ -2231,14 +2350,21 @@ void upic::runFocusChecks (upic::SelfTest& t)
         auto* matOsc = findButton (mc, "Osc");
         auto* matSample = findButton (mc, "Sample");
         auto* matLive = findButton (mc, "Live");
+        auto* matPm = findButton (mc, "PM");
+        auto* matBank = findButton (mc, "Bank");
         check (hints != nullptr && isShown (*hints),
                "P1 score focus keeps Hints");
         check (waveTog != nullptr && ! isShown (*waveTog)
                && envTog != nullptr && ! isShown (*envTog),
                "P1 score focus hides Wave and Env");
+        // U9h-c: the row says "the material tabs", so it shows the strip's five.
+        // A focus that dropped the bank's button would leave the layer reachable
+        // only by a click that is no longer on the screen.
         check (matOsc != nullptr && isShown (*matOsc)
                && matSample != nullptr && isShown (*matSample)
-               && matLive != nullptr && isShown (*matLive),
+               && matLive != nullptr && isShown (*matLive)
+               && matPm != nullptr && isShown (*matPm)
+               && matBank != nullptr && isShown (*matBank),
                "P1 score focus keeps the material tabs");
         check (SelfTestAccess::viewBarVisible (mc),
                "P1 score focus keeps the view bar");
@@ -3695,7 +3821,7 @@ void upic::runUiSnapChecks (upic::SelfTest& t)
             { "transport", "seq", "pages", "drawing", "voice" },
             { "amp", "mod", "ch", "sieve", "tools" },
             { "tempo", "accel", "levels", "material", "magnets",
-              "scrub", "drag", "pitch" },
+              "scrub", "drag", "pitch", "grains" },
             { "page", "clock", "status" } };
 
         bool oneRow = true;

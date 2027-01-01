@@ -6348,6 +6348,8 @@ GeneratorLabPanel::GeneratorLabPanel()
         generatorField.addOption (id, (int) generatorField.getComboBox().getNumItems() + 1);
     if (generatorField.getComboBox().getNumItems() > 0)
         generatorField.setSelectedId (1);
+    generatorField.setTooltip ("The generator that shapes the passage; "
+                               "its parameters fill the rows below");
     generatorField.onChange = [this] { rebuildForGenerator(); };
     addAndMakeVisible (generatorField);
 

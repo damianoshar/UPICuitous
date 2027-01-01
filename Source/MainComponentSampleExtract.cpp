@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "PitchContour.h"
+#include "UpicButtonIcons.h"   // U11: the pass that names a panel built on demand
 
 #include <algorithm>
 #include <cmath>
@@ -326,6 +327,9 @@ void MainComponent::openSampleExtractPanel()
         // window must not show a frozen panel while it runs.
         addChildComponent (*sampleExtractPanel);
         sampleExtractPanel->setBounds (getLocalBounds());
+        // U11: the panel is built when it is opened, after the shell's naming
+        // pass, so its own controls are named here.
+        upic::a11y::nameEverything (*sampleExtractPanel);
 
         sampleExtractPanel->onDetect = [this]
         {
