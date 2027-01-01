@@ -31,7 +31,10 @@ public:
     void setShowSealed (bool on) { showSealed = on; refreshHoveredEvent(); }
     bool showsSealed() const noexcept { return showSealed; }
     void setModulationTint (const std::vector<guerrero::EventId>& ids);
-    void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events, bool useMaterials = false);
+    void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events, bool useMaterials = false,
+                           const guerrero::generator::GeneratorProvenance* recipe = nullptr);
+    void setShowBrownianPoints (bool on);
+    bool showsBrownianPoints() const noexcept { return showBrownianPoints; }
     int previewEventCountForTest() const noexcept
     {
         return previewEvents != nullptr ? (int) previewEvents->size() : 0;
@@ -346,6 +349,9 @@ private:
     std::vector<guerrero::EventId> modulationTint;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
     bool usePreviewMaterials = false;
+    bool showBrownianPoints = false;
+    std::vector<size_t> modelPoints, previewModelPoints;
+    void cacheBrownianPoints();
 
     bool showPitch = true;
     bool measureBarBelowScore = false;

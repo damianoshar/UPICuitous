@@ -759,6 +759,57 @@ public:
                     recalled->setComposition (&loaded.composition);
                     captureOk = saved.success && loaded.success && loaded.composition.events.size() == 10
                         && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == directHash;
+                    // Compare actual pixels with the analytical overlay on and off.
+                    auto guides = std::make_unique<ScoreView>();
+                    guides->setSize (900, 380);
+                    guides->setComposition (&loaded.composition);
+                    const auto markerCount = [&]
+                    {
+                        guides->setShowBrownianPoints (false);
+                        const auto plain = guides->createComponentSnapshot (guides->getLocalBounds());
+                        guides->setShowBrownianPoints (true);
+                        const auto marked = guides->createComponentSnapshot (guides->getLocalBounds());
+                        int count = 0;
+                        bool last = false;
+                        for (int x = 0; x < marked.getWidth(); ++x)
+                        {
+                            bool changed = false;
+                            for (int y = 0; y < marked.getHeight() && ! changed; ++y)
+                                changed = plain.getPixelAt (x, y) != marked.getPixelAt (x, y);
+                            if (changed && ! last)
+                                ++count;
+                            last = changed;
+                        }
+                        return count;
+                    };
+                    bool markers = markerCount() == 3;
+                    std::reverse (loaded.composition.events.begin(), loaded.composition.events.end());
+                    guides->setComposition (&loaded.composition);
+                    markers = markers && markerCount() == 3;
+                    loaded.composition.events.front().pitch->value += 1;
+                    guides->setComposition (&loaded.composition);
+                    markers = markers && markerCount() == 0;
+                    guides->setComposition (&sourceNotes);
+                    guides->setPreviewEvents (recalled->previewEvents(), false, recalled->previewRecipe());
+                    markers = markers && markerCount() == 3;
+                    guides->setPreviewEvents (&pulseEvents, false, &pulse.provenance);
+                    guides->setVoiceFilter (1);
+                    markers = markers && markerCount() == 3;
+                    guides->setVoiceFilter (2);
+                    markers = markers && markerCount() == 2;
+                    auto separate = pulseParams;
+                    separate["brownianIndependentSegments"] = GeneratorParam::makeBoolean (true);
+                    const auto split = brownian (separate);
+                    guides->setPreviewEvents (&split.material.events, false, &split.provenance);
+                    guides->setVoiceFilter (1);
+                    markers = markers && split.success && markerCount() == 4;
+                    guides->setPreviewEvents (&spatial.material.events, false, &spatial.provenance);
+                    markers = markers && markerCount() == 0;
+                    guides->setPreviewEvents (nullptr);
+                    markers = markers && markerCount() == 0;
+                    if (! markers)
+                        std::cout << "FAIL Brownian model markers, reordered IDs, stale passage or preview\n";
+                    captureOk = captureOk && markers;
                     lab->undoDocument();
                     captureOk = captureOk && brownianDocument.identity() == priorScore;
                 }

@@ -1,5 +1,7 @@
 #include "ScoreView.h"
 #include "guerrero/core/DynamicMark.h"
+#include "guerrero/core/EventHash.h"
+#include "guerrero/generator/Generator.h"
 #include "guerrero/core/PieceLimits.h"
 
 #include "guerrero/geometry/Station3D.h"
@@ -229,6 +231,7 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition, boo
     const bool changed = newComposition != composition;
     durationTarget.reset();
     composition = newComposition;
+    cacheBrownianPoints();
     cachedSelectionRange.reset();
     hoveredEvent = -1;
     if (changed && ! keepView)
@@ -1024,10 +1027,89 @@ void ScoreView::setModulationTint (const std::vector<guerrero::EventId>& ids)
     refreshHoveredEvent();
 }
 
+// One-dimensional Brownian readings emit one event per point. Voices
+// interleave in onset order, so count positions separately within each voice.
+static void findBrownianPoints (const guerrero::generator::GeneratorProvenance& recipe,
+                                const std::vector<guerrero::MusicalEvent>& events,
+                                const std::vector<size_t>* indices, std::vector<size_t>& result)
+{
+    if (recipe.generatorId != "brownian-3d")
+        return;
+    const auto reading = recipe.params.find ("brownianReading");
+    if (reading == recipe.params.end() || (reading->second.text != "x" && reading->second.text != "y"
+                                           && reading->second.text != "z"))
+        return;
+    const auto passes = recipe.params.find ("iterations");
+    const auto depth = passes == recipe.params.end() ? 5.0
+        : passes->second.kind == guerrero::generator::GeneratorParam::Kind::Integer
+            ? (double) passes->second.integer : passes->second.number;
+    if (! (depth >= 0 && depth <= 10) || std::floor (depth) != depth)
+        return;
+    const size_t divisions = size_t {1} << (int) depth;
+    const auto setting = recipe.params.find ("brownianIndependentSegments");
+    const bool independent = setting != recipe.params.end() && setting->second.boolean;
+    std::map<guerrero::VoiceId, size_t> next;
+    const auto count = indices ? indices->size() : events.size();
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto index = indices ? (*indices)[i] : i;
+        const auto offset = next[events[index].voiceId]++ % (divisions + (independent ? 1 : 0));
+        if (offset == 0 || offset == divisions)
+            result.push_back (index);
+    }
+}
+
+void ScoreView::setShowBrownianPoints (bool on)
+{
+    showBrownianPoints = on;
+    cacheBrownianPoints();
+    repaint();
+}
+
+void ScoreView::cacheBrownianPoints()
+{
+    modelPoints.clear();
+    if (! showBrownianPoints || ! composition || composition->generatorPassages.empty())
+        return;
+    const auto& events = composition->events;
+    std::map<guerrero::EventId, size_t> byId;
+    for (size_t i = 0; i < events.size(); ++i)
+        byId.emplace (events[i].id, i);
+    size_t remaining = events.size();
+    for (const auto& passage : composition->generatorPassages)
+    {
+        if (passage.recipe.generatorId != "brownian-3d" || passage.eventCount > remaining
+            || guerrero::generator::hashRecipe (passage.recipe) != passage.recipeHash)
+            continue;
+        // Score order can change on save. Reassemble the original ID range
+        // and suppress annotations when a deletion or edit invalidates it.
+        std::vector<size_t> indices;
+        std::vector<guerrero::MusicalEvent> original;
+        auto found = byId.lower_bound (passage.firstEventId);
+        for (size_t i = 0; i < passage.eventCount && found != byId.end(); ++i, ++found)
+        {
+            if (found->first != passage.firstEventId + i)
+                break;
+            indices.push_back (found->second);
+            original.push_back (events[found->second]);
+        }
+        if (indices.size() == passage.eventCount)
+        {
+            remaining -= indices.size();
+            if (guerrero::hashEventList (original) == passage.eventHash)
+                findBrownianPoints (passage.recipe, events, &indices, modelPoints);
+        }
+    }
+}
+
 void ScoreView::setPreviewEvents (
-    const std::vector<guerrero::MusicalEvent>* events, bool useMaterials)
+    const std::vector<guerrero::MusicalEvent>* events, bool useMaterials,
+    const guerrero::generator::GeneratorProvenance* recipe)
 {
     previewEvents = events;
+    previewModelPoints.clear();
+    if (events && recipe)
+        findBrownianPoints (*recipe, *events, nullptr, previewModelPoints);
     usePreviewMaterials = useMaterials;
     computeExtents();
     repaint();
@@ -3100,6 +3182,29 @@ void ScoreView::paint (juce::Graphics& g)
                                 1.0f);
             drawPitchLabels (g, event, r, previewColour);
         }
+    }
+
+    if (showBrownianPoints)
+    {
+        const auto mark = [&] (const auto& events, const auto& indices)
+        {
+            g.setColour (juce::Colour (0xffffd060));
+            for (const auto index : indices)
+            {
+                if (index >= events.size() || ! eventIsVisible (events[index], false))
+                    continue;
+                const auto box = eventRect (events[index]);
+                if (! box.intersects (plot))
+                    continue;
+                const float x = box.getX() + 2.0f;
+                const float y = box.getY() >= plot.getY() + 9.0f ? box.getY() - 5.0f : box.getBottom() + 5.0f;
+                g.drawLine (x + 6, y - 2.5f, x, y, 1.5f);
+                g.drawLine (x, y, x + 6, y + 2.5f, 1.5f);
+            }
+        };
+        mark (composition->events, modelPoints);
+        if (previewEvents && treeFilter.empty())
+            mark (*previewEvents, previewModelPoints);
     }
 
     if (editCursor)

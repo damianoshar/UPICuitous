@@ -82,6 +82,10 @@ public:
     const guerrero::generator::GeneratedMaterial* preview() const;
     const std::vector<guerrero::MusicalEvent>* previewEvents() const;
     bool previewUsesPassColours() const;
+    const guerrero::generator::GeneratorProvenance* previewRecipe() const
+    {
+        return previewActive && ! showingMosaic ? &previewResult.provenance : nullptr;
+    }
     bool hasPreview() const noexcept { return previewActive; }
     bool isPreviewPendingForTest() const { return previewScheduler.isPending(); }
     void flushPreviewForTest() { previewScheduler.flush(); }

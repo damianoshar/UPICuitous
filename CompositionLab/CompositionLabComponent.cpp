@@ -849,6 +849,7 @@ CompositionLabComponent::CompositionLabComponent()
         menu.addItem (37, "Dynamics and articulations palette...", hasComposition());
         menu.addItem (12, "Duration overview", hasComposition(), scoreView.showsDurationOverview());
         menu.addItem (38, "Thin pitch lines", hasComposition(), scoreView.showsPitchLines());
+        menu.addItem (40, "Mark Brownian model points", hasComposition(), scoreView.showsBrownianPoints());
         menu.addItem (36, "Duration lines with end ticks", hasComposition(), scoreView.showsDurationLines());
         menu.addItem (13, "Measure bar below score", hasComposition(), scoreView.isMeasureBarBelowScore());
         menu.addItem (14, "Pointer time", hasComposition(), scoreView.showsPointerTime());
@@ -952,6 +953,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setCompletePitchInformation (! safe->scoreView.hasCompletePitchInformation());
             else if (item == 7)
                 safe->scoreView.setDynamicsBesideNotes (! safe->scoreView.showsDynamicsBesideNotes());
+            else if (item == 40)
+                safe->scoreView.setShowBrownianPoints (! safe->scoreView.showsBrownianPoints());
             else if (item == 38)
                 safe->scoreView.setPitchLines (! safe->scoreView.showsPitchLines());
             else if (item == 36)
@@ -1115,7 +1118,8 @@ CompositionLabComponent::CompositionLabComponent()
 
     generatorPanel.onPreviewChanged = [this]
     {
-        scoreView.setPreviewEvents (generatorPanel.previewEvents(), generatorPanel.previewUsesPassColours());
+        scoreView.setPreviewEvents (generatorPanel.previewEvents(), generatorPanel.previewUsesPassColours(),
+                                    generatorPanel.previewRecipe());
     };
     generatorPanel.getSelectedScoreEvents = [this] { return selectedScoreEvents(); };
     generatorPanel.onAuditionRequested = [this] (const guerrero::Composition& audition,
