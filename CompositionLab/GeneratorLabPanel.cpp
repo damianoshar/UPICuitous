@@ -2993,6 +2993,134 @@ private:
     juce::Label stage {"Cantor iteration", {}}, status {"Cantor curve status", {}};
 };
 
+class SectionVoiceChart final : public juce::Component
+{
+public:
+    using Entry = guerrero::generator::LSystemGenerator::SectionPlanEntry;
+    std::function<void (int)> onSelect;
+
+    SectionVoiceChart()
+    {
+        setTitle ("Section voice chart");
+        setWantsKeyboardFocus (true);
+    }
+
+    void setPlan (const std::vector<Entry>& entries)
+    {
+        boundaries.assign (1, 0.0);
+        symbols.clear();
+        rows.clear();
+        for (const auto& entry : entries)
+        {
+            const auto index = symbols.size();
+            symbols.push_back (entry.symbol);
+            boundaries.push_back (boundaries.back() + entry.duration.toDouble());
+            for (auto voice : entry.voices)
+                rows[voice].push_back (index);
+        }
+        const auto total = boundaries.back();
+        if (total > 0)
+            for (auto& edge : boundaries)
+                edge /= total;
+        repaint();
+    }
+
+    int requiredHeight() const { return header + rowHeight * (int) rows.size(); }
+
+    void select (int section)
+    {
+        selected = section - 1;
+        repaint();
+    }
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        if (symbols.empty() || event.x < left || getWidth() <= left)
+            return;
+        const double x = (event.position.x - left) / (getWidth() - left);
+        const auto it = std::upper_bound (boundaries.begin(), boundaries.end(), x);
+        if (onSelect)
+            onSelect (juce::jlimit (1, (int) symbols.size(), (int) (it - boundaries.begin())));
+    }
+
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        const int offset = key == juce::KeyPress::leftKey ? -1 : key == juce::KeyPress::rightKey ? 1 : 0;
+        if (offset == 0 || ! onSelect || symbols.empty())
+            return false;
+        onSelect (juce::jlimit (1, (int) symbols.size(), selected + 1 + offset));
+        return true;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace compositionlab::ui;
+        g.fillAll (labFieldColour());
+        g.setFont (labFont (12.0f));
+        g.setColour (labTextColour());
+        if (symbols.empty() || rows.empty())
+        {
+            g.drawText (symbols.empty() ? "Set duration weights to build a section plan."
+                                        : "Assign instruments by symbol or section voice groups.",
+                        getLocalBounds(), juce::Justification::centred);
+            return;
+        }
+        const auto xAt = [&] (size_t i)
+        {
+            return left + (float) (boundaries[i] * (getWidth() - left));
+        };
+        g.drawText ("Voice", 6, 0, left - 8, header, juce::Justification::centredLeft);
+        for (size_t i = 0; i < symbols.size(); ++i)
+        {
+            const float x = xAt (i), width = xAt (i + 1) - x;
+            if ((int) i == selected)
+            {
+                g.setColour (labSelectionColour());
+                g.fillRect (x, 0.0f, std::max (1.0f, width), (float) requiredHeight());
+            }
+            g.setColour (labOutlineColour());
+            g.drawVerticalLine ((int) x, 0.0f, (float) requiredHeight());
+            if (width >= 14)
+            {
+                g.setColour (labTextColour());
+                auto name = juce::String::charToString (symbols[i]);
+                if (width >= 48)
+                    name = juce::String ((int) i + 1) + " " + name;
+                g.drawText (name, (int) x, 0, (int) width, header, juce::Justification::centred);
+            }
+        }
+        int y = header;
+        for (const auto& [voice, indices] : rows)
+        {
+            if (g.clipRegionIntersects ({0, y, getWidth(), rowHeight}))
+            {
+                g.setColour (labTextColour());
+                g.drawText (juce::String (voice), 6, y, left - 12, rowHeight, juce::Justification::centredRight);
+                g.setColour (labOutlineColour());
+                g.drawHorizontalLine (y, 0.0f, (float) getWidth());
+                g.setColour (juce::Colour (0xffff789b));
+                const auto centre = (float) (y + rowHeight / 2);
+                for (auto i : indices)
+                {
+                    const auto a = xAt (i), b = xAt (i + 1);
+                    const auto inset = std::min (2.0f, (b - a) * 0.25f);
+                    g.fillRect (a + inset, centre - 1, std::max (1.0f, b - a - 2 * inset), 2.0f);
+                    g.drawVerticalLine ((int) (a + inset), centre - 5, centre + 5);
+                    g.drawVerticalLine ((int) (b - inset), centre - 5, centre + 5);
+                }
+            }
+            y += rowHeight;
+        }
+    }
+
+private:
+    static constexpr int left = 64, header = 24, rowHeight = 24;
+    std::vector<double> boundaries;
+    std::vector<char> symbols;
+    std::map<guerrero::VoiceId, std::vector<size_t>> rows;
+    int selected = 0;
+};
+
 class LSystemWorkView final : public juce::Component, private juce::ListBoxModel
 {
 public:
@@ -3201,6 +3329,13 @@ public:
         viewChoice.addItem ("Instrument sequence", 4);
         viewChoice.addItem ("Branch palette", 5);
         viewChoice.addItem ("Section plan", 6);
+        viewChoice.addItem ("Voice chart", 7);
+        chartViewport.setTitle ("Section voices");
+        chartViewport.setScrollBarsShown (true, false);
+        chartViewport.setViewedComponent (&chart, false);
+        addChildComponent (chartViewport);
+        chart.onSelect = [this] (int number) { sectionNumber.setValue (number, true); };
+        sectionNumber.onValueChanged = [this] { updateChartSelection(); };
         massChoice.setTitle ("Section sound mass");
         massChoice.setTextWhenNothingSelected ("Choose a sound mass");
         if (score != nullptr)
@@ -3263,6 +3398,7 @@ public:
             addAndMakeVisible (drawingSource);
         generationLabel.setTitle ("L-system rewrite generation");
         addAndMakeVisible (generationLabel);
+        summary.setTitle ("L-system work summary");
         addAndMakeVisible (summary);
         showStage (std::move (initial), initialBranch);
     }
@@ -3331,6 +3467,10 @@ public:
         shape.setBounds (bounds);
         expandedText.setBounds (bounds.reduced (0, 4));
         branchPalette.setBounds (bounds.reduced (0, 4));
+        chartViewport.setBounds (bounds.reduced (0, 4));
+        const int scroll = chart.requiredHeight() > chartViewport.getHeight() ? chartViewport.getScrollBarThickness() : 0;
+        chart.setSize (std::max (0, chartViewport.getWidth() - scroll),
+                       std::max (chart.requiredHeight(), chartViewport.getHeight()));
     }
 
 private:
@@ -3479,6 +3619,7 @@ private:
         materialText = std::move (stage.materialText);
         instrumentText = std::move (stage.instrumentText);
         plan = std::move (stage.plan);
+        chart.setPlan (plan);
         sectionNumber.setRange (1.0, std::max (1.0, (double) plan.size()));
         planError = std::move (stage.planError);
         viewChoice.setItemEnabled (1, ! model.points.empty());
@@ -3523,9 +3664,41 @@ private:
         coordinates.setText ({}, juce::dontSendNotification);
     }
 
+    static juce::String beat (const guerrero::RationalBeatTime& t)
+    {
+        return juce::String (t.numerator) + (t.denominator == 1 ? juce::String()
+            : "/" + juce::String (t.denominator));
+    }
+
+    void updateChartSelection()
+    {
+        if (viewChoice.getSelectedId() != 7)
+            return;
+        const int number = (int) sectionNumber.getValue();
+        chart.select (number);
+        if (number < 1 || number > (int) plan.size())
+        {
+            summary.setText (planError, juce::dontSendNotification);
+            return;
+        }
+        const auto& entry = plan[(size_t) number - 1];
+        juce::StringArray ids;
+        for (auto voice : entry.voices)
+            ids.add (juce::String (voice));
+        juce::String label;
+        label << "Section " << number << "   " << juce::String::charToString (entry.symbol)
+              << "   Start " << beat (entry.start) << "   Duration " << beat (entry.duration)
+              << "   Voices " << (ids.isEmpty() ? juce::String ("none") : ids.joinIntoString (", "));
+        summary.setText (label, juce::dontSendNotification);
+        summary.setTooltip (label);
+    }
+
     void updateView()
     {
         const auto mode = viewChoice.getSelectedId();
+        summary.setTooltip ({});
+        const bool planning = mode == 6 || mode == 7;
+        chartViewport.setVisible (mode == 7);
         const auto drawing = mode == 1;
         const auto palette = mode == 5;
         shape.setVisible (drawing);
@@ -3540,11 +3713,11 @@ private:
         zoomLevel.setVisible (drawing);
         coordinates.setVisible (drawing);
         coordinates.setText ({}, juce::dontSendNotification);
-        expandedText.setVisible (! drawing && ! palette);
+        expandedText.setVisible (! drawing && ! palette && mode != 7);
         branchPalette.setVisible (palette);
-        sectionNumber.setVisible (mode == 6 && graftSlot < 0);
-        subdivide.setVisible (mode == 6 && graftSlot < 0);
-        undoSplit.setVisible (mode == 6 && graftSlot < 0);
+        sectionNumber.setVisible (planning && graftSlot < 0);
+        subdivide.setVisible (planning && graftSlot < 0);
+        undoSplit.setVisible (planning && graftSlot < 0);
         sectionNumber.setEnabled (plan.size() >= 2);
         subdivide.setEnabled (plan.size() >= 2);
         undoSplit.setEnabled (lastSplit() >= 0);
@@ -3554,19 +3727,15 @@ private:
         massChoice.setEnabled (! massIds.empty());
         addSections.setVisible (mode == 6);
         addSections.setEnabled (! plan.empty() && massChoice.getSelectedId() > 0);
-        if (mode != 6)
+        if (! planning)
             updateBranch();
         switch (viewChoice.getSelectedId())
         {
+            case 7: updateChartSelection(); break;
             case 3: expandedText.setText (materialText, false); break;
             case 4: expandedText.setText (instrumentText, false); break;
             case 6:
             {
-                const auto beat = [] (const guerrero::RationalBeatTime& t)
-                {
-                    return juce::String (t.numerator) + (t.denominator == 1 ? juce::String()
-                        : "/" + juce::String (t.denominator));
-                };
                 juce::String report;
                 if (! plan.empty())
                     report << "Section\tSymbol\tWeight\tStart\tDuration\tMaterial\tVoices\n";
@@ -3627,6 +3796,8 @@ private:
     juce::TextEditor expandedText;
     std::vector<std::pair<std::int64_t, std::size_t>> paletteRows;
     juce::ListBox branchPalette;
+    SectionVoiceChart chart;
+    juce::Viewport chartViewport;
     juce::ComboBox viewChoice, plane, drawingSource;
     juce::TextButton resetView {"Reset view"};
     juce::TextButton panLeft {"Left"}, panRight {"Right"}, panUp {"Up"}, panDown {"Down"};

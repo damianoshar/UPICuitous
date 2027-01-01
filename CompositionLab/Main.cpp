@@ -4129,6 +4129,44 @@ public:
                             split->onClick();
                             stepsOk = stepsOk && expanded->getText().contains ("4\tF\t2\t3/4\t1/4\t7\t8,4")
                                 && expanded->getText().contains ("7\tF\t2\t3\t1\t7\t8,4") && undoSplit->isEnabled();
+                            mode->setSelectedId (7, juce::sendNotificationSync);
+                            juce::Viewport* viewport = nullptr;
+                            juce::Label* summary = nullptr;
+                            for (auto* child : view.getChildren())
+                            {
+                                if (child->getTitle() == "Section voices")
+                                    viewport = dynamic_cast<juce::Viewport*> (child);
+                                if (child->getTitle() == "L-system work summary")
+                                    summary = dynamic_cast<juce::Label*> (child);
+                            }
+                            auto* chart = viewport ? viewport->getViewedComponent() : nullptr;
+                            bool chartOk = chart && summary && viewport->isVisible() && ! expanded->isVisible()
+                                && chart->getWidth() > 64 && chart->getHeight() >= 96 && split->isVisible();
+                            if (chartOk)
+                            {
+                                const auto image = chart->createComponentSnapshot (chart->getLocalBounds());
+                                // The first four quarter-beats occupy one quarter of the chart.
+                                const juce::Point<float> point {64 + (chart->getWidth() - 64) * 0.625f, 60};
+                                const int x = (int) point.x;
+                                const juce::Colour sounding (0xffff789b);
+                                chartOk = image.getPixelAt (x, 36) == sounding && image.getPixelAt (x, 60) == sounding
+                                    && image.getPixelAt (x, 84) != sounding;
+                                const auto now = juce::Time::getCurrentTime();
+                                chart->mouseDown (juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(),
+                                    point, {}, 0, 0, 0, 0, 0, chart, chart, now, point, now, 1, false));
+                                chartOk = chartOk && summary->getText().startsWith ("Section 6 ")
+                                    && summary->getText().contains ("Start 2   Duration 1   Voices 4, 6");
+                                split->onClick();
+                                chartOk = chartOk && summary->getText().contains ("Start 2   Duration 1/4");
+                                undoSplit->onClick();
+                                for (int i = 0; i < 5; ++i)
+                                    chart->keyPressed (juce::KeyPress (juce::KeyPress::leftKey));
+                                chartOk = chartOk && summary->getText().startsWith ("Section 1 ");
+                            }
+                            if (! chartOk)
+                                std::cout << "FAIL L-system voice chart\n";
+                            stepsOk = stepsOk && chartOk;
+                            mode->setSelectedId (6, juce::sendNotificationSync);
                             split->onClick();
                             stepsOk = stepsOk && expanded->getText().contains ("1\tF\t2\t0\t1/16");
                             undoSplit->onClick();
