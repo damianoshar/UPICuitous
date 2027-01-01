@@ -13519,6 +13519,37 @@ private:
         const auto overview = lanes.durationOverviewBoundsForTest();
         bool lanesOk = checkLanes ((int) overview.getCentreY(), (int) overview.getBottom());
         lanes.setShowPitch (false);
+        // A shared five-pixel duration strip above the ruler text (Campos frame 171813).
+        lanes.setDynamicsBesideNotes (false);
+        lanes.setDurationLines (true);
+        const auto rulerBox = lanes.eventBounds (0);
+        const int rulerMid = (int) rulerBox.getCentreX();
+        const int rulerEnd = (int) rulerBox.getRight();
+        const int layerMid = (int) lanes.eventBounds (0, true).getCentreX();
+        const auto rulerInk = lanes.eventColourForTest (laneScore.events[0]);
+        const auto markedRuler = snapshot();
+        laneScore.events[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
+        const auto erasedRuler = snapshot();
+        laneScore.events[0].notationFlags = 0;
+        lanes.setShowSecondLayer (false);
+        const auto firstOnly = snapshot();
+        lanes.setShowSecondLayer (true);
+        lanes.setDurationLines (false);
+        const auto plainRuler = snapshot();
+        const bool stripOk = markedRuler.getPixelAt (rulerMid, 10) == rulerInk
+            && markedRuler.getPixelAt (rulerMid, 8) != rulerInk
+            && markedRuler.getPixelAt ((int) rulerBox.getX(), 8) == rulerInk
+            && markedRuler.getPixelAt (rulerEnd, 12) == rulerInk
+            && markedRuler.getPixelAt (rulerEnd + 2, 10) != rulerInk
+            && erasedRuler.getPixelAt (rulerMid, 10) == rulerInk
+            && plainRuler.getPixelAt (rulerMid, 10) != rulerInk
+            && markedRuler.getPixelAt (layerMid, 9) != firstOnly.getPixelAt (layerMid, 9)
+            && markedRuler.getPixelAt (layerMid, 11) != firstOnly.getPixelAt (layerMid, 11)
+            && markedRuler.getPixelAt (layerMid, 10) == firstOnly.getPixelAt (layerMid, 10);
+        if (! stripOk)
+            std::cout << "FAIL dynamics ruler duration lines, release ticks, erased mark or overlay\n";
+        ok = ok && stripOk;
+        lanes.setDynamicsBesideNotes (true);
         const auto firstBar = lanes.eventBounds (0);
         const auto secondBar = lanes.eventBounds (0, true);
         const auto laneHeight = secondBar.getY() - firstBar.getY();

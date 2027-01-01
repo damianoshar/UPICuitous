@@ -2033,20 +2033,11 @@ void ScoreView::drawPitchLines (juce::Graphics& g, const guerrero::MusicalEvent&
         stroke (tone.value);
 }
 
-void ScoreView::drawDurationLine (juce::Graphics& g, const guerrero::MusicalEvent& event,
-                                  juce::Rectangle<float> bounds, juce::Rectangle<float> area, bool overlay) const
+static void drawDurationStroke (juce::Graphics& g, juce::Rectangle<float> area, float start, float end,
+                                int y, int radius, bool overlay)
 {
-    // Selection bounds have a minimum width. Use the actual release here
-    // so adjacent short notes share a tick even at low zoom.
-    const float start = bounds.getX();
-    const float end = xForTime (event.startTime.toDouble() + event.duration.toDouble());
     if (end < area.getX() || start >= area.getRight())
         return;
-    const auto laneHeight = area.getHeight() / (float) std::max (size_t {1}, voices.size());
-    // Keep the original hit area while reserving the lower part of a dense lane for text.
-    const bool compact = showDynamics && dynamicsBesideNotes && compactLineLabels (laneHeight);
-    const int y = (int) std::floor (compact ? bounds.getY() : bounds.getCentreY());
-    const int radius = compact ? 2 : juce::jlimit (0, 3, (int) ((laneHeight - 1.0f) * 0.5f));
     const auto left = (int) std::floor (start);
     const auto right = (int) std::floor (end);
     const int x0 = std::max (left, (int) std::ceil (area.getX()));
@@ -2066,6 +2057,23 @@ void ScoreView::drawDurationLine (juce::Graphics& g, const guerrero::MusicalEven
     // pixel. A note continuing past the viewport has no release tick here.
     if (end <= area.getRight() && x1 != left)
         g.fillRect (x1, y - radius, 1, radius * 2 + 1);
+}
+
+void ScoreView::drawDurationLine (juce::Graphics& g, const guerrero::MusicalEvent& event,
+                                  juce::Rectangle<float> bounds, juce::Rectangle<float> area, bool overlay) const
+{
+    // Selection bounds have a minimum width. Use the actual release here
+    // so adjacent short notes share a tick even at low zoom.
+    const float start = bounds.getX();
+    const float end = xForTime (event.startTime.toDouble() + event.duration.toDouble());
+    if (end < area.getX() || start >= area.getRight())
+        return;
+    const auto laneHeight = area.getHeight() / (float) std::max (size_t {1}, voices.size());
+    // Keep the original hit area while reserving the lower part of a dense lane for text.
+    const bool compact = showDynamics && dynamicsBesideNotes && compactLineLabels (laneHeight);
+    const int y = (int) std::floor (compact ? bounds.getY() : bounds.getCentreY());
+    const int radius = compact ? 2 : juce::jlimit (0, 3, (int) ((laneHeight - 1.0f) * 0.5f));
+    drawDurationStroke (g, area, start, end, y, radius, overlay);
 }
 
 void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> area) const
@@ -2524,7 +2532,8 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     const bool lanes = placement == DynamicPlacement::Duration || placement == DynamicPlacement::Overview;
     const float laneHeight = area.getHeight() / (float) std::max (size_t {1}, voices.size());
     const bool compact = lanes && durationLines && compactLineLabels (laneHeight);
-    const int height = ruler ? clip.getHeight() - 3
+    const bool rulerLines = ruler && durationLines;
+    const int height = ruler ? clip.getHeight() - (rulerLines ? 5 : 3)
                      : compact ? std::min (kDynamicLabelHeight, (int) (laneHeight * 0.8f) - 1) : kDynamicLabelHeight;
     if (clip.isEmpty() || height <= 0)
         return;
@@ -2544,13 +2553,24 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     {
         for (const auto& event : events)
         {
-            if (! event.pitch || event.isGraceNote() || ! event.hasDynamicMark()
+            if (! event.pitch || event.isGraceNote() || (! rulerLines && ! event.hasDynamicMark())
                 || ! eventIsVisible (event, secondLayer))
                 continue;
-            const auto x = xForTime (event.startTime.toDouble());
-            if (x < area.getX() || x >= area.getRight())
+            const auto start = event.startTime.toDouble();
+            const auto x = xForTime (start);
+            if (rulerLines)
+            {
+                // A held note can enter from the left without a visible onset or written mark.
+                const auto end = xForTime (start + event.duration.toDouble());
+                if (end >= area.getX() && x < area.getRight())
+                {
+                    g.setColour (eventColour (event, juce::Colour (0xffd0d4de), secondLayer));
+                    drawDurationStroke (g, area, x, end, clip.getY() + 2, 2, secondLayer);
+                }
+            }
+            if (! event.hasDynamicMark() || x < area.getX() || x >= area.getRight())
                 continue;
-            int y = clip.getY();
+            int y = clip.getY() + (rulerLines ? 5 : 0);
             if (lanes)
             {
                 const auto bar = durationLaneBounds (event, area, placement == DynamicPlacement::Overview);
@@ -2594,6 +2614,7 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     if (showSecondLayer)
         collect (composition->secondLayer, true);
 
+    g.setColour (juce::Colour (0xffd0d4de));
     const juce::Font font (juce::FontOptions (compact ? std::min (12.0f, (float) height) : 12.0f, juce::Font::italic));
     g.setFont (font);
     std::vector<int> nextLabel ((size_t) clip.getHeight(), clip.getX());
@@ -2602,7 +2623,7 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     for (const auto& [position, mark] : marks)
     {
         const auto [x, y] = position;
-        if (ruler)
+        if (ruler && ! rulerLines)
             g.drawVerticalLine (x, area.getBottom() - 3.0f, area.getBottom());
         const auto label = mark.labels.joinIntoString (" / ");
         const int width = juce::GlyphArrangement::getStringWidthInt (font, label) + 2;
