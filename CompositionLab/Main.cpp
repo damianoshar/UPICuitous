@@ -858,13 +858,32 @@ public:
                                     && (position != 5 || note.startTime + note.duration == RationalBeatTime (6));
                             }
                         }
+                        threadsOk = threadsOk && panel.setParameterText ("brownianRhythmPattern", "3,1,2")
+                            && panel.setParameterChoice ("brownianExchange", "swap");
+                        const auto exchangeHash = panel.previewHashForTest();
+                        const auto* exchanged = panel.previewEvents();
+                        threadsOk = threadsOk && exchangeHash != threadHash && exchanged && exchanged->size() == 18;
+                        if (threadsOk)
+                        {
+                            size_t index[3] {};
+                            for (const auto& note : *exchanged)
+                            {
+                                const auto v = note.voiceId;
+                                const size_t line = v == 10 || v == 14 ? 0 : v == 11 ? 1 : 2;
+                                const auto position = index[line]++;
+                                const auto expected = position % 3 == 0 ? 74.0 - 4.0 * (position + 1) / 8.0
+                                    : position % 3 == 1 ? 50.0 + 5.0 * (position + 1) / 8.0 : -1.0;
+                                threadsOk = threadsOk && (expected < 0 || note.pitch->value == std::lround (expected))
+                                    && (position != 5 || note.startTime + note.duration == RationalBeatTime (6));
+                            }
+                        }
                         panel.sendToDocumentForTest();
                         const auto saved = guerrero::saveComposition (brownianDocument.composition());
                         auto loaded = guerrero::loadComposition (saved.text);
                         auto recalled = std::make_unique<GeneratorLabPanel>();
                         recalled->setComposition (&loaded.composition);
                         threadsOk = threadsOk && saved.success && loaded.success && loaded.composition.events.size() == 19
-                            && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == threadHash;
+                            && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == exchangeHash;
                         lab->undoDocument();
                         threadsOk = threadsOk && brownianDocument.identity() == priorScore;
                     }
