@@ -2512,6 +2512,30 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
         return count;
     }
 
+    // --- U44: the other id-keyed pools, counted the way sampleOccupancy counts the sample pool ---
+    // Each render loop takes its sounding pool's slot by arc.id alone (UpicEngine.cpp:928-950), so a
+    // row about one pool needs that pool's own count; activeVoiceCount sums all four into one number.
+    static int pmOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.pmVoices) if (s.id >= 0) ++count;
+        return count;
+    }
+
+    static int additiveOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.additiveVoices) if (s.id >= 0) ++count;
+        return count;
+    }
+
+    static int liveOccupancy (const UpicEngine& engine)
+    {
+        int count = 0;
+        for (const auto& s : engine.liveShift) if (s.id >= 0) ++count;
+        return count;
+    }
+
 private:
     static const upic::Waveform* previewWaveform (const MainComponent& mc)
     {

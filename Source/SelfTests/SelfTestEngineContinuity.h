@@ -3756,6 +3756,301 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      "loaded pieces; only a Page built directly in memory reaches the collision.");
     }
 
+    // --- U44: the other id-keyed pools (sample, PM, additive, live) ---------------
+    // U43 measured the oscillator phase pool's id key; the same lookup shape keys
+    // the four sounding pools (sampleSlotFor, pmSlotFor, additiveSlotFor, liveSlotFor,
+    // UpicEngine.cpp:928-950). Each render loop takes its slot by arc.id alone
+    // (:462-464 sample, :483-485 PM, :536-538 additive, :1375-1379 live), so two arcs
+    // on one page carrying the same id share one voice state: the second continues the
+    // first's instead of anchoring fresh. noteOffArc (arcId) calls all five releases
+    // by id (:117-124), so one release frees the shared id from every pool that holds
+    // it. The pools are separate containers, so arcs of different modes carrying one
+    // id do not collide with each other; R5 measures all four at once.
+    {
+        const double srU44 = 44100.0;
+        const int srIntU44 = 44100;
+        const int blkU44 = 1024;
+        auto wavesU44 = upic::defaultWaveforms();
+        auto envsU44 = upic::defaultEnvelopes();
+
+        // the 1-second ramp material U17's rows read; its Ref is 220, so the arc's
+        // own pitch is the playback ratio against it
+        upic::SampleSlot rampU44;
+        rampU44.id = 1; rampU44.name = "ramp1s";
+        rampU44.sampleRate = srU44; rampU44.refFreq = 220.0;
+        {
+            juce::AudioBuffer<float> bufU44 (1, srIntU44);
+            for (int i = 0; i < srIntU44; ++i)
+                bufU44.setSample (0, i, (float) i / (float) (srIntU44 - 1));
+            rampU44.data = std::make_shared<const juce::AudioBuffer<float>> (std::move (bufU44));
+        }
+        const std::vector<upic::SampleSlot> slotsU44 { rampU44 };
+
+        // 2 s of 100 Hz sine in a ring, published one second in as the live rows do
+        const int ringSizeU44 = 2 * srIntU44;
+        std::vector<float> ringU44 ((size_t) ringSizeU44, 0.0f);
+        for (int i = 0; i < ringSizeU44; ++i)
+            ringU44[(size_t) i] = (float) std::sin (
+                2.0 * juce::MathConstants<double>::pi * 100.0 * i / srU44);
+
+        auto prepU44 = [srU44] (UpicEngine& e)
+        {
+            e.prepare (srU44, 8192);
+            e.setOverloadGuardEnabled (false);
+        };
+        auto peakU44 = [] (const std::vector<float>& x)
+        {
+            double pk = 0.0;
+            for (float v : x) pk = juce::jmax (pk, (double) std::abs (v));
+            return pk;
+        };
+        auto maxDiffU44 = [] (const std::vector<float>& x, const std::vector<float>& y)
+        {
+            double m = 0.0;
+            const size_t nU44 = juce::jmin (x.size(), y.size());
+            for (size_t i = 0; i < nU44; ++i)
+                m = juce::jmax (m, std::abs ((double) x[i] - (double) y[i]));
+            return m;
+        };
+        auto publishLiveU44 = [&] (UpicEngine& e, const upic::Page& pg)
+        {
+            for (const auto& a : pg.arcs)
+                if (a.mode == 2)
+                {
+                    e.setLiveInput (ringU44.data(), nullptr, ringSizeU44,
+                                    (long long) srIntU44, true);
+                    return;
+                }
+        };
+
+        // one arc builder per pool: the pair differs only in pitch, so the shared-id
+        // pair and the distinct-id pair hold the same two voices either way
+        auto sampleArcU44 = [] (int id, double hz)
+        {
+            upic::Arc a;
+            a.id = id; a.mode = 1; a.sampleId = 1;
+            a.intensity = 1.0f; a.pitchMode = 0;
+            a.points = { { 0.0, hz }, { 1.0, hz } };
+            return a;
+        };
+        auto pmArcU44 = [] (int id, double hz)
+        {
+            upic::Arc a;
+            a.id = id; a.mode = 3; a.waveformId = 0; a.envelopeId = 0;
+            a.intensity = 0.5f;
+            a.pmRatio = 1.5; a.pmIndex = 0.4; a.pmFeedback = 0.1;
+            a.points = { { 0.0, hz }, { 1.0, hz } };
+            return a;
+        };
+        auto additiveArcU44 = [] (int id, double hz)
+        {
+            upic::Arc a;
+            a.id = id; a.mode = 5; a.waveformId = 0; a.envelopeId = 0;
+            a.intensity = 1.0f; a.addCount = 8;
+            a.points = { { 0.0, hz }, { 1.0, hz } };
+            return a;
+        };
+        auto liveArcU44 = [] (int id, double hz)
+        {
+            upic::Arc a;
+            a.id = id; a.mode = 2; a.pitchMode = 0; a.refFreq = 220.0;
+            a.intensity = 1.0f;
+            a.points = { { 0.0, hz }, { 1.0, hz } };
+            return a;
+        };
+
+        // R1: sample. The ramp's value is the read position, so the shared voice's
+        // second arc continues where the first stopped instead of starting at 0.
+        {
+            upic::Page pgSharedU44; pgSharedU44.durationSec = 1.0;
+            pgSharedU44.arcs = { sampleArcU44 (7, 220.0), sampleArcU44 (7, 440.0) };
+            upic::Page pgDistinctU44; pgDistinctU44.durationSec = 1.0;
+            pgDistinctU44.arcs = { sampleArcU44 (7, 220.0), sampleArcU44 (8, 440.0) };
+            UpicEngine eSharedU44, eDistinctU44;
+            prepU44 (eSharedU44); prepU44 (eDistinctU44);
+            std::vector<float> sharedU44 ((size_t) blkU44, 0.0f);
+            std::vector<float> distinctU44 ((size_t) blkU44, 0.0f);
+            eSharedU44.render (pgSharedU44, 0.0, wavesU44, envsU44, slotsU44,
+                               sharedU44.data(), nullptr, blkU44, 1.0f);
+            eDistinctU44.render (pgDistinctU44, 0.0, wavesU44, envsU44, slotsU44,
+                                 distinctU44.data(), nullptr, blkU44, 1.0f);
+            const int shOccU44 = SelfTestAccess::sampleOccupancy (eSharedU44);
+            const int dsOccU44 = SelfTestAccess::sampleOccupancy (eDistinctU44);
+            const double shPeakU44 = peakU44 (sharedU44);
+            const double dsPeakU44 = peakU44 (distinctU44);
+            const double diffU44 = maxDiffU44 (sharedU44, distinctU44);
+            check (shOccU44 == 1 && dsOccU44 == 2
+                       && shPeakU44 > 0.001 && dsPeakU44 > 0.001 && diffU44 > 0.001,
+                   "U44 two sample arcs carrying one id share one sample voice and render apart from distinct ids",
+                   "sample occupancy " + juce::String (shOccU44) + " for the shared id against "
+                       + juce::String (dsOccU44) + " for the distinct pair; peaks "
+                       + juce::String (shPeakU44, 4) + " / " + juce::String (dsPeakU44, 4)
+                       + ", max output difference " + juce::String (diffU44, 4));
+        }
+
+        // R2: PM. The voice's operator phases and feedback sample continue from the
+        // first arc; the distinct pair's second voice starts from zero.
+        {
+            upic::Page pgSharedU44; pgSharedU44.durationSec = 1.0;
+            pgSharedU44.arcs = { pmArcU44 (7, 233.0), pmArcU44 (7, 587.0) };
+            upic::Page pgDistinctU44; pgDistinctU44.durationSec = 1.0;
+            pgDistinctU44.arcs = { pmArcU44 (7, 233.0), pmArcU44 (8, 587.0) };
+            UpicEngine eSharedU44, eDistinctU44;
+            prepU44 (eSharedU44); prepU44 (eDistinctU44);
+            std::vector<float> sharedU44 ((size_t) blkU44, 0.0f);
+            std::vector<float> distinctU44 ((size_t) blkU44, 0.0f);
+            eSharedU44.render (pgSharedU44, 0.0, wavesU44, envsU44, slotsU44,
+                               sharedU44.data(), nullptr, blkU44, 1.0f);
+            eDistinctU44.render (pgDistinctU44, 0.0, wavesU44, envsU44, slotsU44,
+                                 distinctU44.data(), nullptr, blkU44, 1.0f);
+            const int shOccU44 = SelfTestAccess::pmOccupancy (eSharedU44);
+            const int dsOccU44 = SelfTestAccess::pmOccupancy (eDistinctU44);
+            const double shPeakU44 = peakU44 (sharedU44);
+            const double dsPeakU44 = peakU44 (distinctU44);
+            const double diffU44 = maxDiffU44 (sharedU44, distinctU44);
+            check (shOccU44 == 1 && dsOccU44 == 2
+                       && shPeakU44 > 0.001 && dsPeakU44 > 0.001 && diffU44 > 0.001,
+                   "U44 two PM arcs carrying one id share one PM voice and render apart from distinct ids",
+                   "PM occupancy " + juce::String (shOccU44) + " for the shared id against "
+                       + juce::String (dsOccU44) + " for the distinct pair; peaks "
+                       + juce::String (shPeakU44, 4) + " / " + juce::String (dsPeakU44, 4)
+                       + ", max output difference " + juce::String (diffU44, 4));
+        }
+
+        // R3: additive. The bank's partial phases continue from the first arc; the
+        // distinct pair's second bank starts from its own seeded phases.
+        {
+            upic::Page pgSharedU44; pgSharedU44.durationSec = 1.0;
+            pgSharedU44.arcs = { additiveArcU44 (7, 233.0), additiveArcU44 (7, 587.0) };
+            upic::Page pgDistinctU44; pgDistinctU44.durationSec = 1.0;
+            pgDistinctU44.arcs = { additiveArcU44 (7, 233.0), additiveArcU44 (8, 587.0) };
+            UpicEngine eSharedU44, eDistinctU44;
+            prepU44 (eSharedU44); prepU44 (eDistinctU44);
+            std::vector<float> sharedU44 ((size_t) blkU44, 0.0f);
+            std::vector<float> distinctU44 ((size_t) blkU44, 0.0f);
+            eSharedU44.render (pgSharedU44, 0.0, wavesU44, envsU44, slotsU44,
+                               sharedU44.data(), nullptr, blkU44, 1.0f);
+            eDistinctU44.render (pgDistinctU44, 0.0, wavesU44, envsU44, slotsU44,
+                                 distinctU44.data(), nullptr, blkU44, 1.0f);
+            const int shOccU44 = SelfTestAccess::additiveOccupancy (eSharedU44);
+            const int dsOccU44 = SelfTestAccess::additiveOccupancy (eDistinctU44);
+            const double shPeakU44 = peakU44 (sharedU44);
+            const double dsPeakU44 = peakU44 (distinctU44);
+            const double diffU44 = maxDiffU44 (sharedU44, distinctU44);
+            check (shOccU44 == 1 && dsOccU44 == 2
+                       && shPeakU44 > 0.001 && dsPeakU44 > 0.001 && diffU44 > 0.001,
+                   "U44 two additive arcs carrying one id share one bank and render apart from distinct ids",
+                   "additive occupancy " + juce::String (shOccU44) + " for the shared id against "
+                       + juce::String (dsOccU44) + " for the distinct pair; peaks "
+                       + juce::String (shPeakU44, 4) + " / " + juce::String (dsPeakU44, 4)
+                       + ", max output difference " + juce::String (diffU44, 4));
+        }
+
+        // R4: live. The shifter's grain state continues from the first arc; the
+        // distinct pair's second shifter re-anchors at the published write head.
+        {
+            upic::Page pgSharedU44; pgSharedU44.durationSec = 1.0;
+            pgSharedU44.arcs = { liveArcU44 (7, 220.0), liveArcU44 (7, 440.0) };
+            upic::Page pgDistinctU44; pgDistinctU44.durationSec = 1.0;
+            pgDistinctU44.arcs = { liveArcU44 (7, 220.0), liveArcU44 (8, 440.0) };
+            UpicEngine eSharedU44, eDistinctU44;
+            prepU44 (eSharedU44); prepU44 (eDistinctU44);
+            publishLiveU44 (eSharedU44, pgSharedU44);
+            publishLiveU44 (eDistinctU44, pgDistinctU44);
+            std::vector<float> sharedU44 ((size_t) blkU44, 0.0f);
+            std::vector<float> distinctU44 ((size_t) blkU44, 0.0f);
+            eSharedU44.render (pgSharedU44, 0.0, wavesU44, envsU44, slotsU44,
+                               sharedU44.data(), nullptr, blkU44, 1.0f);
+            eDistinctU44.render (pgDistinctU44, 0.0, wavesU44, envsU44, slotsU44,
+                                 distinctU44.data(), nullptr, blkU44, 1.0f);
+            const int shOccU44 = SelfTestAccess::liveOccupancy (eSharedU44);
+            const int dsOccU44 = SelfTestAccess::liveOccupancy (eDistinctU44);
+            const double shPeakU44 = peakU44 (sharedU44);
+            const double dsPeakU44 = peakU44 (distinctU44);
+            const double diffU44 = maxDiffU44 (sharedU44, distinctU44);
+            check (shOccU44 == 1 && dsOccU44 == 2
+                       && shPeakU44 > 0.001 && dsPeakU44 > 0.001 && diffU44 > 0.001,
+                   "U44 two live arcs carrying one id share one live voice and render apart from distinct ids",
+                   "live occupancy " + juce::String (shOccU44) + " for the shared id against "
+                       + juce::String (dsOccU44) + " for the distinct pair; peaks "
+                       + juce::String (shPeakU44, 4) + " / " + juce::String (dsPeakU44, 4)
+                       + ", max output difference " + juce::String (diffU44, 4));
+        }
+
+        // R5: all four pools at once, and what one noteOffArc does to them. The
+        // shared page's eight arcs (two per pool, all id 7) hold one slot per pool;
+        // the distinct control's eight arcs (ids 7 and 8 in every pool) hold two.
+        {
+            upic::Page pgSharedU44; pgSharedU44.durationSec = 1.0;
+            pgSharedU44.arcs = { sampleArcU44 (7, 220.0), sampleArcU44 (7, 440.0),
+                                 pmArcU44 (7, 233.0),     pmArcU44 (7, 587.0),
+                                 additiveArcU44 (7, 233.0), additiveArcU44 (7, 587.0),
+                                 liveArcU44 (7, 220.0),   liveArcU44 (7, 440.0) };
+            upic::Page pgDistinctU44; pgDistinctU44.durationSec = 1.0;
+            pgDistinctU44.arcs = { sampleArcU44 (7, 220.0), sampleArcU44 (8, 440.0),
+                                   pmArcU44 (7, 233.0),     pmArcU44 (8, 587.0),
+                                   additiveArcU44 (7, 233.0), additiveArcU44 (8, 587.0),
+                                   liveArcU44 (7, 220.0),   liveArcU44 (8, 440.0) };
+            UpicEngine eSharedU44, eDistinctU44;
+            prepU44 (eSharedU44); prepU44 (eDistinctU44);
+            publishLiveU44 (eSharedU44, pgSharedU44);
+            publishLiveU44 (eDistinctU44, pgDistinctU44);
+            std::vector<float> sharedU44 ((size_t) blkU44, 0.0f);
+            std::vector<float> distinctU44 ((size_t) blkU44, 0.0f);
+            eSharedU44.render (pgSharedU44, 0.0, wavesU44, envsU44, slotsU44,
+                               sharedU44.data(), nullptr, blkU44, 1.0f);
+            eDistinctU44.render (pgDistinctU44, 0.0, wavesU44, envsU44, slotsU44,
+                                 distinctU44.data(), nullptr, blkU44, 1.0f);
+            const int shSmpU44 = SelfTestAccess::sampleOccupancy (eSharedU44);
+            const int shPmU44  = SelfTestAccess::pmOccupancy (eSharedU44);
+            const int shAddU44 = SelfTestAccess::additiveOccupancy (eSharedU44);
+            const int shLivU44 = SelfTestAccess::liveOccupancy (eSharedU44);
+            const int shVoicesU44 = SelfTestAccess::activeVoiceCount (eSharedU44);
+            eSharedU44.noteOffArc (7);
+            const int shSmpAfterU44 = SelfTestAccess::sampleOccupancy (eSharedU44);
+            const int shPmAfterU44  = SelfTestAccess::pmOccupancy (eSharedU44);
+            const int shAddAfterU44 = SelfTestAccess::additiveOccupancy (eSharedU44);
+            const int shLivAfterU44 = SelfTestAccess::liveOccupancy (eSharedU44);
+            const int shVoicesAfterU44 = SelfTestAccess::activeVoiceCount (eSharedU44);
+
+            const int dsSmpU44 = SelfTestAccess::sampleOccupancy (eDistinctU44);
+            const int dsPmU44  = SelfTestAccess::pmOccupancy (eDistinctU44);
+            const int dsAddU44 = SelfTestAccess::additiveOccupancy (eDistinctU44);
+            const int dsLivU44 = SelfTestAccess::liveOccupancy (eDistinctU44);
+            const int dsVoicesU44 = SelfTestAccess::activeVoiceCount (eDistinctU44);
+            eDistinctU44.noteOffArc (7);
+            const int dsSmpAfterU44 = SelfTestAccess::sampleOccupancy (eDistinctU44);
+            const int dsPmAfterU44  = SelfTestAccess::pmOccupancy (eDistinctU44);
+            const int dsAddAfterU44 = SelfTestAccess::additiveOccupancy (eDistinctU44);
+            const int dsLivAfterU44 = SelfTestAccess::liveOccupancy (eDistinctU44);
+            const int dsVoicesAfterU44 = SelfTestAccess::activeVoiceCount (eDistinctU44);
+            const bool sharedAudibleU44 = peakU44 (sharedU44) > 0.001;
+            const bool distinctAudibleU44 = peakU44 (distinctU44) > 0.001;
+            check (shSmpU44 == 1 && shPmU44 == 1 && shAddU44 == 1 && shLivU44 == 1
+                       && shVoicesU44 == 4
+                       && shSmpAfterU44 == 0 && shPmAfterU44 == 0
+                       && shAddAfterU44 == 0 && shLivAfterU44 == 0
+                       && shVoicesAfterU44 == 0
+                       && dsSmpU44 == 2 && dsPmU44 == 2 && dsAddU44 == 2 && dsLivU44 == 2
+                       && dsVoicesU44 == 8
+                       && dsSmpAfterU44 == 1 && dsPmAfterU44 == 1
+                       && dsAddAfterU44 == 1 && dsLivAfterU44 == 1
+                       && dsVoicesAfterU44 == 4
+                       && sharedAudibleU44 && distinctAudibleU44,
+                   "U44 one noteOffArc frees the shared id from every pool it is holding, and leaves the distinct partner in each",
+                   "the shared page holds sample/PM/additive/live occupancy "
+                       + juce::String (shSmpU44) + "/" + juce::String (shPmU44) + "/"
+                       + juce::String (shAddU44) + "/" + juce::String (shLivU44)
+                       + ", activeVoiceCount " + juce::String (shVoicesU44)
+                       + "; noteOffArc(7) leaves every pool 0 and activeVoiceCount "
+                       + juce::String (shVoicesAfterU44) + "; the distinct control holds "
+                       + juce::String (dsSmpU44) + "/" + juce::String (dsPmU44) + "/"
+                       + juce::String (dsAddU44) + "/" + juce::String (dsLivU44)
+                       + ", activeVoiceCount " + juce::String (dsVoicesU44)
+                       + ", and noteOffArc(7) leaves every pool " + juce::String (dsSmpAfterU44)
+                       + " and activeVoiceCount " + juce::String (dsVoicesAfterU44));
+        }
+    }
     }
 
 }
