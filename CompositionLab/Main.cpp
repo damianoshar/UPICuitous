@@ -813,6 +813,44 @@ public:
                     lab->undoDocument();
                     captureOk = captureOk && brownianDocument.identity() == priorScore;
                 }
+                if (captureOk)
+                {
+                    bool threadsOk = panel.setParameterChoice ("brownianReading", "threads")
+                        && panel.statusTextForTest().contains ("three model voices")
+                        && panel.setParameterList ("brownianAnchors", {"2,0,50,0", "2,1,55,0",
+                            "3,0,60,0", "3,1,62,0", "3,2,65,0", "4,0,74,0", "4,1,70,0"})
+                        && panel.setParameterNumber ("brownianSigma", 0)
+                        && panel.setParameterNumber ("brownianSpread", 0.6)
+                        && panel.setParameterNumber ("brownianThreads", 3)
+                        && panel.setParameterNumber ("voice", 10)
+                        && panel.setParameterList ("brownianVoiceMaterials", {"10,31", "11,32", "12,33"});
+                    const auto* voices = panel.previewEvents();
+                    const auto threadHash = panel.previewHashForTest();
+                    threadsOk = threadsOk && voices && voices->size() == 27 && brownianDocument.identity() == priorScore;
+                    if (threadsOk)
+                    {
+                        for (size_t i = 0; i < voices->size(); ++i)
+                        {
+                            const auto& note = (*voices)[i];
+                            threadsOk = threadsOk && note.startTime == RationalBeatTime ((int) (i / 3))
+                                && note.voiceId == 10 + i % 3 && note.materialId == 31 + i % 3
+                                && note.pitch->value >= 50 && note.pitch->value <= 74;
+                        }
+                        panel.sendToDocumentForTest();
+                        const auto saved = guerrero::saveComposition (brownianDocument.composition());
+                        auto loaded = guerrero::loadComposition (saved.text);
+                        auto recalled = std::make_unique<GeneratorLabPanel>();
+                        recalled->setComposition (&loaded.composition);
+                        threadsOk = threadsOk && saved.success && loaded.success && loaded.composition.events.size() == 28
+                            && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == threadHash;
+                        lab->undoDocument();
+                        threadsOk = threadsOk && brownianDocument.identity() == priorScore;
+                    }
+                    if (! threadsOk)
+                        std::cout << "FAIL bounded Brownian thread preview, transfer, replay or undo: "
+                                  << panel.statusTextForTest() << '\n';
+                    captureOk = captureOk && threadsOk;
+                }
                 captureOk = panel.loadGeneratorSettingsForTest (captureSettings.getFile()) && captureOk;
             }
             if (! captureOk)
