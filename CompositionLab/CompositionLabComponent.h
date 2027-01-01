@@ -31,6 +31,7 @@
 
 #include <functional>
 #include <limits>
+#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -481,6 +482,7 @@ private:
     bool toggleSelectedArticulation (guerrero::WrittenArticulation mark,
                                      std::optional<guerrero::MaterialId> material = std::nullopt);
     bool setVoiceInstruments (const juce::String& text);
+    bool applyVoiceInstruments (std::map<guerrero::VoiceId, std::uint32_t> assignments);
     void redrawScore (bool pitches);
     void refreshMeasureBoxes();
     void refreshSegments();

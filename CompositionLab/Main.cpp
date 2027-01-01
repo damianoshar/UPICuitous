@@ -8781,6 +8781,7 @@ public:
             view.setVoiceFilter (2);
             ok = ok && view.scoreMatrix().empty() && view.polyphonySummary().isEmpty();
 
+            ok = checkVoicePeakGrid() && ok;
             ok = checkScoreFilters (score) && ok;
             ok = checkScoreDurationEditing() && ok;
             ok = checkScoreScrolling() && ok;
@@ -14809,6 +14810,132 @@ private:
         return ok;
     }
 
+    static bool checkVoicePeakGrid()
+    {
+        guerrero::Composition score;
+        for (unsigned int id = 1; id <= 50; ++id)
+        {
+            guerrero::MusicalEvent event;
+            event.voiceId = id;
+            event.id = id;
+            event.duration = {1, 1};
+            if (id != 50)
+            {
+                event.pitch = guerrero::QuarterTonePitch {60};
+                for (int i = 1; i < (int) id && i < 7; ++i)
+                    event.chord.push_back ({60 + i});
+            }
+            score.events.push_back (event);
+        }
+        score.voiceInstruments[2] = 17;
+        upic::GuerreroDocument document;
+        document.setComposition (score);
+        const auto initial = document.identity();
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&document);
+        lab->showScoreVoicePickerForTest();
+        auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        if (! dialog || dialog->getName() != "Choose voices")
+            return false;
+        auto& content = *dialog->getContentComponent();
+        auto* first = findLabButton (content, "1");
+        auto* last = findLabButton (content, "50");
+        auto* silent = findLabButton (content, "Silent");
+        auto* dense = findLabButton (content, "6+ pitches");
+        auto* apply = findLabButton (content, "Apply filter");
+        bool ok = first && last && silent && dense && apply;
+        const auto snapshot = content.createComponentSnapshot (content.getLocalBounds());
+        const juce::Colour colours[] {juce::Colours::lightgrey, juce::Colours::black, juce::Colours::lime,
+                                       juce::Colours::blue, juce::Colours::red, juce::Colours::cyan, juce::Colours::orange};
+        for (int id = 1; ok && id <= 50; ++id)
+        {
+            auto* cell = findLabButton (content, juce::String (id));
+            const int peak = id == 50 ? 0 : std::min (id, 7);
+            const int category = std::min (peak, 6);
+            ok = cell && cell->getX() == (id - 1) % 20 * first->getWidth()
+                && cell->getY() == (id - 1) / 20 * first->getHeight()
+                && cell->getTitle().contains (peak == 0 ? juce::String ("No sounding pitches")
+                                                       : "Peak simultaneous pitches: " + juce::String (peak));
+            if (ok)
+            {
+                const auto badge = content.getLocalPoint (cell, juce::Point<int> (8, cell->getHeight() - 10));
+                ok = snapshot.getPixelAt (badge.x, badge.y) == colours[category]
+                    && snapshot.getPixelAt (114 + category * 30, 18) == colours[category];
+            }
+        }
+        if (ok)
+        {
+            silent->onClick();
+            ok = last->getToggleState() && ! first->getToggleState();
+            dense->onClick();
+            ok = ok && ! last->getToggleState() && ! first->getToggleState()
+                && ! lab->scoreViewForTest().scoreVoiceFilter();
+            apply->onClick();
+            const auto selected = lab->scoreViewForTest().scoreVoiceFilter();
+            ok = ok && selected && selected->size() == 44 && selected->front().first == 6
+                && selected->back().first == 49 && document.identity() == initial;
+        }
+        else
+            dialog->exitModalState (0);
+        const auto filter = lab->scoreViewForTest().scoreVoiceFilter();
+        const auto assignGroup = [&] (const juce::String& target, bool clear)
+        {
+            lab->showScoreVoicePickerForTest();
+            auto* picker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+            if (! picker || picker->getName() != "Choose voices")
+                return false;
+            auto& body = *picker->getContentComponent();
+            auto* assign = findLabButton (body, "Assign instrument");
+            auto* none = findLabButton (body, "Deselect all");
+            auto* group = findLabButton (body, "6+ pitches");
+            auto* match = findLabButton (body, "Select matches");
+            juce::TextEditor* id = nullptr;
+            juce::ComboBox *attribute = nullptr, *value = nullptr;
+            for (auto* child : body.getChildren())
+            {
+                if (child->getName() == "Instrument ID") id = dynamic_cast<juce::TextEditor*> (child);
+                if (child->getName() == "Voice attribute") attribute = dynamic_cast<juce::ComboBox*> (child);
+                if (child->getName() == "Attribute value") value = dynamic_cast<juce::ComboBox*> (child);
+            }
+            if (! assign || ! none || ! group || ! match || ! id || ! attribute || ! value)
+            {
+                picker->exitModalState (0);
+                return false;
+            }
+            const auto prior = document.identity();
+            none->onClick();
+            id->setText (target);
+            assign->onClick();
+            group->onClick();
+            id->setText ("-1");
+            assign->onClick();
+            if (document.identity() != prior)
+                return false;
+            if (clear)
+            {
+                none->onClick();
+                attribute->setText ("Instrument", juce::sendNotificationSync);
+                value->setText ("Instrument 12", juce::sendNotificationSync);
+                match->onClick();
+            }
+            id->setText (target);
+            assign->onClick();
+            return lab->scoreViewForTest().scoreVoiceFilter() == filter;
+        };
+        const auto undoCount = document.undoCount();
+        ok = ok && assignGroup ("12", false) && document.undoCount() == undoCount + 1;
+        const auto assigned = document.composition().voiceInstruments;
+        const auto saved = guerrero::saveComposition (document.composition());
+        ok = ok && assigned.size() == 45 && assigned.count (2) && assigned.at (2) == 17
+            && assigned.count (6) && assigned.at (6) == 12 && assigned.count (49) && assigned.at (49) == 12
+            && saved.success && guerrero::loadComposition (saved.text).composition.voiceInstruments == assigned
+            && assignGroup ("0", true) && document.composition().voiceInstruments == score.voiceInstruments
+            && document.undo() && document.composition().voiceInstruments == assigned
+            && document.undo() && document.identity() == initial;
+        std::cout << (ok ? "OK" : "FAIL") << " voice picker: 50 voices, peak colours, filters, instrument assignment, reload and undo\n";
+        return ok;
+    }
+
     static bool checkScoreFilters (guerrero::Composition score)
     {
         score.events[0].materialId = 7;
@@ -14923,7 +15050,7 @@ private:
             if (dialog == nullptr || dialog->getName() != "Choose voices")
                 return false;
             auto& content = *dialog->getContentComponent();
-            auto* apply = findLabButton (content, "Apply");
+            auto* apply = findLabButton (content, "Apply filter");
             const auto before = filteredView.scoreVoiceFilter();
             if (apply == nullptr || ! choose (content) || filteredView.scoreVoiceFilter() != before)
             {
@@ -14949,7 +15076,10 @@ private:
         {
             for (auto* child : content.getChildren())
                 if (auto* field = dynamic_cast<juce::TextEditor*> (child))
-                    field->setText (child->getName() == "First voice" ? "2" : "3");
+                {
+                    if (child->getName() == "First voice") field->setText ("2");
+                    if (child->getName() == "Last voice") field->setText ("3");
+                }
             if (auto* range = findLabButton (content, "Select range"))
             {
                 range->onClick();

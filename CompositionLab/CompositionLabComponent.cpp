@@ -47,6 +47,67 @@ std::optional<std::uint32_t> readRgb (const juce::String& text)
     return static_cast<std::uint32_t> (hex.getHexValue32());
 }
 
+// Frame 172942 uses black, green, blue, red and cyan for peaks 1 to 5.
+// Keep the exact number readable even without colour or a pointing device.
+juce::Colour peakColour (std::uint32_t peak)
+{
+    switch (peak)
+    {
+        case 0: return juce::Colours::lightgrey;
+        case 1: return juce::Colours::black;
+        case 2: return juce::Colours::lime;
+        case 3: return juce::Colours::blue;
+        case 4: return juce::Colours::red;
+        case 5: return juce::Colours::cyan;
+        default: return juce::Colours::orange;
+    }
+}
+
+void drawPeak (juce::Graphics& g, juce::Rectangle<int> area, std::uint32_t peak, bool legend)
+{
+    const auto colour = peakColour (peak);
+    g.setColour (colour);
+    g.fillRoundedRectangle (area.toFloat(), 3.0f);
+    g.setColour (colour.contrasting());
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.drawFittedText (legend && peak >= 6 ? juce::String ("6+") : juce::String (peak),
+                      area, juce::Justification::centred, 1);
+}
+
+class VoicePeakToggle final : public juce::ToggleButton
+{
+public:
+    VoicePeakToggle (guerrero::VoiceId voice, std::uint32_t count, std::uint32_t instrument)
+        : ToggleButton (juce::String (voice)), peak (count)
+    {
+        const auto description = peak == 0 ? juce::String ("No sounding pitches")
+                                           : "Peak simultaneous pitches: " + juce::String (peak);
+        setTitle ("Voice " + getButtonText() + ", " + description
+                  + (instrument ? ", instrument " + juce::String (instrument) : juce::String (", unassigned")));
+        setTooltip (getTitle());
+    }
+
+    void paintButton (juce::Graphics& g, bool hover, bool down) override
+    {
+        const auto box = getLocalBounds().reduced (1);
+        const auto selected = getToggleState();
+        g.setColour (selected ? juce::Colours::lightblue : juce::Colours::darkslategrey);
+        g.fillRoundedRectangle (box.toFloat(), 4.0f);
+        g.setColour (selected ? juce::Colours::black : juce::Colours::white);
+        g.setFont (juce::FontOptions (14.0f, selected ? juce::Font::bold : juce::Font::plain));
+        g.drawFittedText (getButtonText(), box.withHeight (20), juce::Justification::centred, 1);
+        drawPeak (g, box.withTrimmedTop (20).reduced (4, 2), peak, false);
+        if (hasKeyboardFocus (true) || hover || down)
+        {
+            g.setColour (hasKeyboardFocus (true) ? juce::Colours::yellow : juce::Colours::white);
+            g.drawRoundedRectangle (box.toFloat(), 4.0f, 2.0f);
+        }
+    }
+
+private:
+    const std::uint32_t peak;
+};
+
 class ScoreVoicePicker final : public juce::Component
 {
 public:
@@ -54,22 +115,29 @@ public:
 
     ScoreVoicePicker (const std::set<guerrero::VoiceId>& available, const Selection& selection,
                       std::map<guerrero::VoiceId, std::uint32_t> peaks,
-                      ScoreView::VoiceAttributes attributes, std::function<void (Selection)> apply)
+                      ScoreView::VoiceAttributes attributes,
+                      const std::map<guerrero::VoiceId, std::uint32_t>& instruments,
+                      std::function<bool (const std::vector<guerrero::VoiceId>&, std::uint32_t)> assign,
+                      std::function<void (Selection)> apply)
         : pitchPeaks (std::move (peaks))
     {
+        std::map<std::uint32_t, ScoreView::VoiceAttributes::Voices> byInstrument;
         for (const auto voice : available)
         {
-            auto button = std::make_unique<juce::ToggleButton> (juce::String (voice));
-            button->setTitle ("Voice " + juce::String (voice));
-            const auto peak = peakForVoice (voice);
-            button->setTooltip (peak == 0 ? juce::String ("No sounding pitches")
-                                         : "Peak simultaneous pitches: " + juce::String (peak));
+            const auto found = instruments.find (voice);
+            const auto instrument = found == instruments.end() ? 0u : found->second;
+            byInstrument[instrument].insert (voice);
+            auto button = std::make_unique<VoicePeakToggle> (voice, peakForVoice (voice), instrument);
+            button->onClick = [this] { updateCount(); };
             const bool enabled = ! selection || std::any_of (selection->begin(), selection->end(),
                 [voice] (const auto& range) { return range.first <= voice && voice <= range.second; });
             button->setToggleState (enabled, juce::dontSendNotification);
             grid.addAndMakeVisible (*button);
             voices.emplace_back (voice, std::move (button));
         }
+        addAndMakeVisible (selectionCount);
+        selectionCount.setJustificationType (juce::Justification::centredRight);
+        updateCount();
         viewport.setViewedComponent (&grid, false);
         viewport.setScrollBarsShown (true, false);
         for (auto* control : std::initializer_list<juce::Component*> {
@@ -102,20 +170,26 @@ public:
         {
             auto& button = polyphony[i];
             button.setButtonText (i == 0 ? juce::String ("Polyphonic") : i == 1 ? juce::String ("Monophonic")
-                                                      : juce::String (static_cast<int> (i)) + " pitches");
+                                  : i == 6 ? juce::String ("6+ pitches") : i == 7 ? juce::String ("Silent")
+                                  : juce::String (static_cast<int> (i)) + " pitches");
             button.onClick = [this, i]
             {
                 for (auto& [voice, toggle] : voices)
                 {
                     const auto peak = peakForVoice (voice);
-                    toggle->setToggleState (i == 0 ? peak > 1 : peak == i, juce::dontSendNotification);
+                    const bool matches = i == 0 ? peak > 1 : i == 6 ? peak >= 6 : i == 7 ? peak == 0 : peak == i;
+                    toggle->setToggleState (matches, juce::dontSendNotification);
                 }
+                updateCount();
                 feedback.setText ({}, juce::dontSendNotification);
             };
             addAndMakeVisible (button);
         }
         attribute.setName ("Voice attribute");
-        attribute.addItemList ({"Pitch", "Dynamics", "Articulation", "Duration"}, 1);
+        attribute.addItemList ({"Pitch", "Dynamics", "Articulation", "Duration", "Instrument"}, 1);
+        for (auto& [id, ids] : byInstrument)
+            choices[4].emplace_back (id ? "Instrument " + juce::String (id) : juce::String ("Unassigned"),
+                                     std::move (ids));
         value.setName ("Attribute value");
         for (auto& [pitch, ids] : attributes.pitches)
             choices[0].emplace_back (juce::String (pitch) + " q.t.", std::move (ids));
@@ -153,6 +227,7 @@ public:
             const auto& ids = items[index].second;
             for (auto& [voice, toggle] : voices)
                 toggle->setToggleState (ids.count (voice) != 0, juce::dontSendNotification);
+            updateCount();
             feedback.setText ("Matching voices: " + juce::String ((int) ids.size()), juce::dontSendNotification);
         };
         attribute.setSelectedId (1, juce::sendNotificationSync);
@@ -169,7 +244,47 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (540, 156 + std::min (8, ((int) voices.size() + columns - 1) / columns) * rowHeight);
+        instrumentId.setName ("Instrument ID");
+        instrumentId.setTextToShowWhenEmpty ("ID (0 clears)", juce::Colours::grey);
+        assignButton.setTooltip ("Assign this instrument to the selected voices and close without changing the voice filter.");
+        assignButton.onClick = [this, assign = std::move (assign)]
+        {
+            std::uint32_t id = 0;
+            if (! readFilterId (instrumentId.getText().trim().toStdString(), 0, id))
+            {
+                feedback.setText ("Enter an instrument ID or 0 to clear.", juce::dontSendNotification);
+                return;
+            }
+            std::vector<guerrero::VoiceId> selected;
+            for (const auto& [voice, toggle] : voices)
+                if (toggle->getToggleState())
+                    selected.push_back (voice);
+            if (selected.empty() || ! assign (selected, id))
+            {
+                feedback.setText (selected.empty() ? "Select voices to assign." : "Assignment failed. Reopen the picker.",
+                                  juce::dontSendNotification);
+                return;
+            }
+            if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
+                dialog->exitModalState (1);
+        };
+        addAndMakeVisible (assignmentLabel);
+        addAndMakeVisible (instrumentId);
+        addAndMakeVisible (assignButton);
+        applyButton.setTooltip ("Apply the voice filter without changing instrument assignments.");
+        // Sparse imported voice IDs can be wider than a three-digit tile.
+        if (! voices.empty())
+            columns = std::min (20, 660 / (8 + 8 * juce::String (voices.back().first).length()));
+        setSize (696, 216 + std::min (8, ((int) voices.size() + columns - 1) / columns) * rowHeight);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (juce::Colours::white);
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawText ("Peak pitches", 10, 8, 100, 22, juce::Justification::centredLeft);
+        for (int peak = 0; peak <= 6; ++peak)
+            drawPeak (g, {110 + peak * 30, 10, 26, 18}, (std::uint32_t) peak, true);
     }
 
     void resized() override
@@ -179,6 +294,10 @@ public:
         all.setBounds (buttons.removeFromLeft (108).reduced (2, 0));
         none.setBounds (buttons.removeFromLeft (116).reduced (2, 0));
         applyButton.setBounds (buttons.removeFromRight (100).reduced (2, 0));
+        auto assignment = area.removeFromBottom (32);
+        assignButton.setBounds (assignment.removeFromRight (162).reduced (2, 2));
+        instrumentId.setBounds (assignment.removeFromRight (144).reduced (4, 2));
+        assignmentLabel.setBounds (assignment);
         auto rangeRow = area.removeFromBottom (28);
         first.setBounds (rangeRow.removeFromLeft (98).reduced (2, 2));
         last.setBounds (rangeRow.removeFromLeft (98).reduced (2, 2));
@@ -189,9 +308,9 @@ public:
         match.setBounds (attributesRow.removeFromRight (128).reduced (2, 2));
         value.setBounds (attributesRow.reduced (2, 2));
         auto polyphonyRow = area.removeFromBottom (28);
-        const auto buttonWidth = polyphonyRow.getWidth() / static_cast<int> (polyphony.size());
-        for (auto& button : polyphony)
-            button.setBounds (polyphonyRow.removeFromLeft (buttonWidth).reduced (2, 1));
+        for (size_t i = 0; i < polyphony.size(); ++i)
+            polyphony[i].setBounds (polyphonyRow.removeFromLeft (i < 2 ? 106 : 78).reduced (2, 1));
+        selectionCount.setBounds (area.removeFromTop (28).removeFromRight (270));
         viewport.setBounds (area.withTrimmedBottom (8));
         const auto height = ((int) voices.size() + columns - 1) / columns * rowHeight;
         const auto scrollbar = height > viewport.getHeight() ? viewport.getScrollBarThickness() : 0;
@@ -212,24 +331,37 @@ private:
     {
         for (auto& [id, button] : voices)
             button->setToggleState (low <= id && id <= high, juce::dontSendNotification);
+        updateCount();
         feedback.setText ({}, juce::dontSendNotification);
     }
 
-    static constexpr int columns = 6;
-    static constexpr int rowHeight = 28;
+    void updateCount()
+    {
+        const auto count = std::count_if (voices.begin(), voices.end(),
+                                         [] (const auto& voice) { return voice.second->getToggleState(); });
+        selectionCount.setText (juce::String ((int) count) + " of " + juce::String ((int) voices.size())
+                                + " voices selected", juce::dontSendNotification);
+    }
+
+    int columns = 20;
+    static constexpr int rowHeight = 42;
+    juce::Label selectionCount;
     juce::Component grid;
     juce::Viewport viewport;
     std::vector<std::pair<guerrero::VoiceId, std::unique_ptr<juce::ToggleButton>>> voices;
     std::map<guerrero::VoiceId, std::uint32_t> pitchPeaks;
-    std::array<juce::TextButton, 6> polyphony;
-    std::array<std::vector<std::pair<juce::String, ScoreView::VoiceAttributes::Voices>>, 4> choices;
+    std::array<juce::TextButton, 8> polyphony;
+    std::array<std::vector<std::pair<juce::String, ScoreView::VoiceAttributes::Voices>>, 5> choices;
+    juce::Label assignmentLabel {"", "Edit selected voices in the score (0 clears assignment)"};
+    juce::TextEditor instrumentId;
+    juce::TextButton assignButton {"Assign instrument"};
     juce::ComboBox attribute, value;
     juce::TextButton match {"Select matches"};
     juce::TextEditor first, last;
     juce::TextButton range {"Select range"};
     juce::TextButton all {"Select all"};
     juce::TextButton none {"Deselect all"};
-    juce::TextButton applyButton {"Apply"};
+    juce::TextButton applyButton {"Apply filter"};
     juce::Label feedback;
 };
 
@@ -2316,7 +2448,22 @@ void CompositionLabComponent::showScoreVoicePicker()
 
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (new ScoreVoicePicker (voices, scoreView.scoreVoiceFilter(), scoreView.voicePitchPeaks(),
-        scoreView.voiceAttributes(),
+        scoreView.voiceAttributes(), score.voiceInstruments,
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document,
+         revision = document->revision()] (const std::vector<guerrero::VoiceId>& selected, std::uint32_t id)
+        {
+            if (safe == nullptr || ! safe->hasComposition() || safe->document != owner || owner->revision() != revision)
+                return false;
+            auto assignments = owner->composition().voiceInstruments;
+            for (const auto voice : selected)
+            {
+                if (id == 0)
+                    assignments.erase (voice);
+                else
+                    assignments[voice] = id;
+            }
+            return safe->applyVoiceInstruments (std::move (assignments));
+        },
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document]
         (ScoreVoicePicker::Selection selected)
         {
@@ -2457,6 +2604,11 @@ bool CompositionLabComponent::setVoiceInstruments (const juce::String& text)
             return false;
         }
     }
+    return applyVoiceInstruments (std::move (assignments));
+}
+
+bool CompositionLabComponent::applyVoiceInstruments (std::map<guerrero::VoiceId, std::uint32_t> assignments)
+{
     if (assignments.size() > guerrero::limits::kMaxVoicesPerComposition)
     {
         status.setText ("Too many instrument assignments.", juce::dontSendNotification);
