@@ -576,6 +576,8 @@ struct FractalModelSettings
     int steps = 0;
     int durationBreaks = 0;
     bool colourByOrigin = false;
+    int axes = 1;
+    static constexpr std::array<const char*, 3> axisModes {"xy", "x", "y"};
 };
 
 class FractalModelEditor final : public juce::Component
@@ -602,6 +604,11 @@ public:
         };
         linkShift (shiftXSlider, shiftX);
         linkShift (shiftYSlider, shiftY);
+        axes.setTitle ("Interaction axes");
+        axes.addItemList ({"Take X and Y", "Take X only", "Take Y only"}, 1);
+        axes.setSelectedId (settings.axes, juce::dontSendNotification);
+        axes.setTooltip ("X changes time and Y changes pitch. An unselected axis keeps its shifted input coordinate.");
+        addAndMakeVisible (axes);
         steps.setValue (settings.steps);
         durationBreaks.setValue (settings.durationBreaks);
         colourByOrigin.setToggleState (settings.colourByOrigin, juce::dontSendNotification);
@@ -618,7 +625,8 @@ public:
             if (! shiftX.commit() || ! shiftY.commit() || ! steps.commit() || ! durationBreaks.commit())
                 return;
             const FractalModelSettings next {shiftX.getValue(), shiftY.getValue(), (int) steps.getValue(),
-                                             (int) durationBreaks.getValue(), colourByOrigin.getToggleState()};
+                                             (int) durationBreaks.getValue(), colourByOrigin.getToggleState(),
+                                             axes.getSelectedId()};
             if (! apply (next))
             {
                 status.setText ("Could not update the score model.", juce::dontSendNotification);
@@ -642,7 +650,9 @@ public:
         }
         for (auto* field : {&steps, &durationBreaks})
             field->setBounds (area.removeFromTop (28).reduced (2));
-        colourByOrigin.setBounds (area.removeFromTop (28));
+        auto interaction = area.removeFromTop (28);
+        axes.setBounds (interaction.removeFromRight (196).reduced (2));
+        colourByOrigin.setBounds (interaction);
         status.setBounds (area.removeFromTop (24));
         applyButton.setBounds (area.removeFromTop (28).removeFromRight (84));
     }
@@ -651,6 +661,7 @@ private:
     compositionlab::ui::LabNumberField shiftX {"Shift model X", -6, 6, 0.1, 1};
     compositionlab::ui::LabNumberField shiftY {"Shift model Y", -6, 6, 0.1, 1};
     juce::Slider shiftXSlider, shiftYSlider;
+    juce::ComboBox axes;
     compositionlab::ui::LabNumberField steps {"Mandelbrot steps", 0, 32, 1};
     compositionlab::ui::LabNumberField durationBreaks {"Breaks per duration", 0, 31, 1};
     juce::ToggleButton colourByOrigin {"Colour by origin"};
@@ -8871,7 +8882,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             choiceId ("filamentMode", FractalMatrixView::filamentModes), (int) parameters.at ("filamentColours").integer,
             {parameters.at ("fractalModelShiftX").number, parameters.at ("fractalModelShiftY").number,
              (int) parameters.at ("fractalModelSteps").integer, (int) parameters.at ("fractalDurationBreaks").integer,
-             parameters.at ("fractalModelColourByOrigin").boolean}, (int) parameters.at ("inversePoints").integer,
+             parameters.at ("fractalModelColourByOrigin").boolean,
+             choiceId ("fractalModelAxes", FractalModelSettings::axisModes)}, (int) parameters.at ("inversePoints").integer,
             {parameters.at ("matrixPitchSource").text == "palette", (int) parameters.at ("matrixScanVoices").integer,
              juce::String (parameters.at ("matrixDestinationVoices").text),
              juce::String (parameters.at ("matrixVoicePolyphony").text),
@@ -8961,6 +8973,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             const auto& choices = FractalMatrixView::scoreReadingModes;
             const auto& filaments = FractalMatrixView::filamentModes;
             if (scoreReading->mode < 1 || scoreReading->mode > (int) choices.size()
+                || scoreReading->model.axes < 1 || scoreReading->model.axes > (int) FractalModelSettings::axisModes.size()
                 || scoreReading->routing.edges < 1 || scoreReading->routing.edges > (int) FractalMatrixView::edgeModes.size()
                 || scoreReading->filamentMode < 1 || scoreReading->filamentMode > (int) filaments.size())
                 return Reading {};
@@ -8990,6 +9003,7 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                     safe->setParameterNumber ("fractalModelShiftX", settings.model.shiftX, false);
                     safe->setParameterNumber ("fractalModelShiftY", settings.model.shiftY, false);
                     safe->setParameterNumber ("fractalModelSteps", settings.model.steps, false);
+                    safe->setParameterChoice ("fractalModelAxes", FractalModelSettings::axisModes[(size_t) settings.model.axes - 1], false);
                     safe->setParameterNumber ("fractalDurationBreaks", settings.model.durationBreaks, false);
                     safe->setParameterBoolean ("fractalModelColourByOrigin", settings.model.colourByOrigin, false);
                 }

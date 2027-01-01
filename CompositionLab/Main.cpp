@@ -5540,7 +5540,7 @@ public:
             if (! matrixImportOk)
                 std::cout << "FAIL score import directly into the Work matrix\n";
             ok = ok && matrixImportOk;
-            const auto updateModel = [&sourceMatrix] (double x, double y, int steps, int breaks, bool origin)
+            const auto updateModel = [&sourceMatrix] (double x, double y, int steps, int breaks, bool origin, int axes)
             {
                 auto* settings = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "Model settings...") : nullptr;
                 if (settings == nullptr || ! settings->isVisible())
@@ -5579,8 +5579,16 @@ public:
                         else continue;
                         ++fields;
                     }
-                if (apply != nullptr && colour != nullptr && fields == 4 && shifts == 2)
+                auto* axisChoice = [&editor]() -> juce::ComboBox*
                 {
+                    for (auto* child : editor.getChildren())
+                        if (child->getTitle() == "Interaction axes")
+                            return dynamic_cast<juce::ComboBox*> (child);
+                    return nullptr;
+                }();
+                if (apply && colour && fields == 4 && shifts == 2 && axisChoice && axisChoice->getNumItems() == 3)
+                {
+                    axisChoice->setSelectedId (axes, juce::sendNotificationSync);
                     colour->setToggleState (origin, juce::dontSendNotification);
                     apply->onClick();
                     if (! dialog->isCurrentlyModal())
@@ -5590,14 +5598,16 @@ public:
                 return false;
             };
             const auto originalModelHash = panel.previewHashForTest();
-            bool modelControlsOk = matrixImportOk && updateModel (0.1, 0.2, 0, 1, false);
+            bool modelControlsOk = matrixImportOk && updateModel (0.1, 0.2, 0, 1, false, 2)
+                && panel.getParameterChoiceTextForTest ("fractalModelAxes") == "Take X only";
             const auto* changed = panel.previewEvents();
             modelControlsOk = modelControlsOk && changed != nullptr && changed->size() == 2
                 && changed->front().materialId == 0 && panel.previewHashForTest() != originalModelHash
-                && updateModel (6, 0, 1, 0, true)
+                && updateModel (6, 0, 1, 0, true, 3)
+                && panel.getParameterChoiceTextForTest ("fractalModelAxes") == "Take Y only"
                 && panel.getParameterNumberForTest ("fractalModelSteps") == 1
                 && panel.previewEvents() == nullptr
-                && updateModel (0, 0, 0, 0, true) && panel.previewHashForTest() == originalModelHash;
+                && updateModel (0, 0, 0, 0, true, 2) && panel.previewHashForTest() == originalModelHash;
             if (! modelControlsOk)
                 std::cout << "FAIL Work matrix model settings, empty view or restore\n";
             ok = ok && modelControlsOk;
@@ -5607,6 +5617,7 @@ public:
             restored->selectGenerator ("fractal-scape");
             ok = ok && panel.saveGeneratorSettingsForTest (recipe.getFile())
                 && restored->loadGeneratorSettingsForTest (recipe.getFile())
+                && restored->getParameterChoiceTextForTest ("fractalModelAxes") == "Take X only"
                 && restored->previewHashForTest() == panel.previewHashForTest();
             std::vector<MaterialId> copied;
             panel.onCopyForPaste = [&copied] (auto events, const juce::String&)
