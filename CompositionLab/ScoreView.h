@@ -328,14 +328,14 @@ private:
     };
     int staffBottomPitch() const noexcept { return bassClef ? 18 : 30; }
     std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat,
-                                                     juce::Rectangle<float> area) const;
+                                                     juce::Rectangle<float> area, bool compact) const;
     void drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
                                  const VerticalStaffRow& row) const;
     class VerticalStaffWindow;
-    void drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int firstRow) const;
+    void drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int& firstRow, bool compact = false) const;
     juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;
     void toggleStaffPin();
-    void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const;
+    void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount, bool compact = false) const;
     enum class DynamicPlacement { Ruler, Notes, Duration, Overview };
     void drawDynamicMarks (juce::Graphics&, juce::Rectangle<float>, DynamicPlacement) const;
 

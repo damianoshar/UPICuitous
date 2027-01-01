@@ -9114,7 +9114,7 @@ public:
             const auto differs = [&] (const juce::Image& a, const juce::Image& b,
                                     juce::Rectangle<float> event)
             {
-                const auto area = event.toNearestInt().expanded (0, 7).getIntersection (view.getLocalBounds());
+                const auto area = event.toNearestInt().expanded (0, 7).getIntersection (a.getBounds());
                 for (int y = area.getY(); y < area.getBottom(); ++y)
                     for (int x = area.getX(); x < area.getRight(); ++x)
                         if (a.getPixelAt (x, y) != b.getPixelAt (x, y))
@@ -9429,7 +9429,26 @@ public:
             if (floatingOk)
             {
                 auto* guide = staffWindow->getContentComponent();
-                hover ({120.0f, 60.0f});
+                const auto snapshot = [&] { return guide->createComponentSnapshot (guide->getLocalBounds()); };
+                hover (view.eventBounds (0).getCentre());
+                const auto firstVoice = snapshot();
+                hover (view.eventBounds (1).getCentre());
+                const auto nextVoice = snapshot();
+                // Windows may enforce a native minimum width above 110.
+                const int headX = guide->getWidth() / 2 + 8;
+                bool compactOk = guide->getWidth() >= 110 && guide->getWidth() < 148 && guide->getHeight() == 578;
+                for (int top : {134, 227, 320, 413})
+                    for (int line = 0; line < 5; ++line)
+                        compactOk = compactOk && nextVoice.getPixelAt (92, top + line * 10) == juce::Colours::white;
+                compactOk = compactOk && firstVoice.getPixelAt (headX, 335) != juce::Colours::black
+                    && nextVoice.getPixelAt (headX, 335) == juce::Colours::black
+                    && nextVoice.getPixelAt (headX, 325) != juce::Colours::black;
+                if (! compactOk)
+                    std::cout << "FAIL compact floating guide size " << guide->getWidth() << "x" << guide->getHeight()
+                              << " or voice tracking " << firstVoice.getPixelAt (63, 335).getARGB() << "/"
+                              << nextVoice.getPixelAt (63, 335).getARGB() << "/" << nextVoice.getPixelAt (63, 325).getARGB() << '\n';
+                floatingOk = floatingOk && compactOk;
+                hover (view.eventBounds (1).getCentre());
                 const auto floatingBeat = view.verticalStaffBeat();
                 const auto now = juce::Time::getCurrentTime();
                 const auto mouse = juce::Desktop::getInstance().getMainMouseSource();
@@ -9439,11 +9458,13 @@ public:
                 const juce::Point<float> pin {(float) guide->getWidth() - 12.0f, 12.0f};
                 guide->mouseDown ({mouse, pin, juce::ModifierKeys::leftButtonModifier,
                     1, 0, 0, 0, 0, guide, guide, now, pin, now, 1, false});
-                hover ({320.0f, 60.0f});
-                floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat;
+                const auto pinned = snapshot();
+                hover (view.eventBounds (0).getCentre());
+                floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat
+                    && ! differs (pinned, snapshot(), guide->getLocalBounds().toFloat());
                 guide->mouseDown ({mouse, pin, juce::ModifierKeys::leftButtonModifier,
                     1, 0, 0, 0, 0, guide, guide, now, pin, now, 1, false});
-                hover ({320.0f, 60.0f});
+                hover ({480.0f, 60.0f});
                 floatingOk = floatingOk && view.verticalStaffBeat() > floatingBeat;
                 const auto closingBeat = view.verticalStaffBeat();
                 guide->mouseDown ({mouse, pin, juce::ModifierKeys::leftButtonModifier,
@@ -9457,7 +9478,7 @@ public:
                 view.setShowVerticalStaff (false);
                 staffWindow->closeButtonPressed();
                 view.showVerticalStaffWindow();
-                hover ({120.0f, 60.0f});
+                hover (view.eventBounds (1).getCentre());
                 floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat;
                 staffWindow->closeButtonPressed();
             }

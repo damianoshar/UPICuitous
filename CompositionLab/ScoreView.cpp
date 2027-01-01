@@ -159,11 +159,11 @@ class ScoreView::VerticalStaffWindow final : public juce::DocumentWindow
     class Guide final : public juce::Component
     {
     public:
-        explicit Guide (ScoreView& scoreView) : score (scoreView) { setSize (170, 417); }
+        explicit Guide (ScoreView& scoreView) : score (scoreView) { setSize (110, 578); }
 
         void paint (juce::Graphics& g) override
         {
-            score.drawVerticalStaff (g, getLocalBounds().toFloat(), firstRow);
+            score.drawVerticalStaff (g, getLocalBounds().toFloat(), firstRow, getWidth() < 148);
         }
 
         void mouseDown (const juce::MouseEvent& event) override
@@ -177,7 +177,7 @@ class ScoreView::VerticalStaffWindow final : public juce::DocumentWindow
 
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
         {
-            score.scrollStaff (getLocalBounds().toFloat(), firstRow, (double) wheel.deltaY + wheel.deltaX);
+            score.scrollStaff (getLocalBounds().toFloat(), firstRow, (double) wheel.deltaY + wheel.deltaX, getWidth() < 148);
             repaint();
         }
 
@@ -196,8 +196,19 @@ public:
         setUsingNativeTitleBar (true);
         setContentOwned (new Guide (score), true);
         setResizable (true, false);
-        setResizeLimits (148, 212, 420, 1080);
-        centreAroundComponent (&score, getWidth(), getHeight());
+        setResizeLimits (110, 212, 420, 1080);
+        const auto bounds = score.getScreenBounds();
+        if (const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (bounds))
+        {
+            const auto desktop = display->userBounds.toNearestInt();
+            const auto right = bounds.getRight() + 8;
+            const auto left = bounds.getX() - 8 - getWidth();
+            const auto x = right + getWidth() <= desktop.getRight() ? right
+                         : left >= desktop.getX() ? left : desktop.getRight() - getWidth();
+            setBounds (getBounds().withPosition (x, bounds.getY()).constrainedWithin (desktop));
+        }
+        else
+            centreAroundComponent (&score, getWidth(), getHeight());
     }
 
     void closeButtonPressed() override
@@ -1364,11 +1375,11 @@ std::map<guerrero::VoiceId, ScoreView::StaffNoteColours> ScoreView::verticalStaf
 }
 
 std::vector<ScoreView::VerticalStaffRow> ScoreView::verticalStaffRows (
-    guerrero::RationalBeatTime beat, juce::Rectangle<float> area) const
+    guerrero::RationalBeatTime beat, juce::Rectangle<float> area, bool compact) const
 {
     // Use the smallest visible lane so scrolling never changes the packing.
     const auto content = area.getHeight() - kVerticalStaffHeading;
-    const auto lanes = std::max (1, (int) content / kVerticalStaffRow);
+    const auto lanes = compact ? 1 : std::max (1, (int) content / kVerticalStaffRow);
     const StaffGeometry geometry (std::min (393.0f, content / (float) lanes) - 24.0f);
     const float width = area.getWidth() - 16.0f;
     std::vector<VerticalStaffRow> rows;
@@ -1449,17 +1460,17 @@ void ScoreView::toggleStaffPin()
     repaint();
 }
 
-void ScoreView::scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount) const
+void ScoreView::scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount, bool compact) const
 {
     if (composition == nullptr || std::abs (amount) < 1.0e-6)
         return;
-    const auto rows = std::max (1, ((int) area.getHeight() - kVerticalStaffHeading) / kVerticalStaffRow);
-    const auto staves = verticalStaffRows (verticalStaffBeat(), area);
+    const auto rows = compact ? 1 : std::max (1, ((int) area.getHeight() - kVerticalStaffHeading) / kVerticalStaffRow);
+    const auto staves = verticalStaffRows (verticalStaffBeat(), area, compact);
     const auto maxFirst = std::max (0, (int) staves.size() - rows);
     firstRow = std::clamp (std::min (firstRow, maxFirst) + (amount > 0.0 ? -1 : 1), 0, maxFirst);
 }
 
-void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int firstRow) const
+void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int& firstRow, bool compact) const
 {
     if (area.isEmpty())
         return;
@@ -1473,7 +1484,31 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
     if (composition == nullptr)
         return;
     const auto beat = verticalStaffBeat();
-    const auto staves = verticalStaffRows (beat, area);
+    const auto staves = verticalStaffRows (beat, area, compact);
+    if (compact && ! verticalStaffPinnedBeat && hoveredEvent >= 0)
+    {
+        const auto& events = hoveredSecondLayer ? composition->secondLayer : composition->events;
+        if ((size_t) hoveredEvent < events.size())
+        {
+            const auto& event = events[(size_t) hoveredEvent];
+            if (event.pitch && eventIsVisible (event, hoveredSecondLayer))
+            {
+                const auto pitch = guerrero::spellQuarterTonePitch (*event.pitch, event.prefersFlats());
+                const auto match = std::find_if (staves.begin(), staves.end(), [&] (const auto& row)
+                {
+                    if (row.voice != event.voiceId)
+                        return false;
+                    return std::any_of (row.heads.begin(), row.heads.end(), [&] (const auto& head)
+                    {
+                        return head.line + row.octaveOffset * 7 == pitch.octave * 7 + pitch.step
+                            && head.accidental == pitch.accidentalQuarters;
+                    });
+                });
+                if (match != staves.end())
+                    firstRow = (int) (match - staves.begin());
+            }
+        }
+    }
     g.setColour (juce::Colour (0xffd0d4de));
     g.setFont (juce::Font (juce::FontOptions (12.0f)));
     auto heading = area.withHeight ((float) kVerticalStaffHeading).toNearestInt().reduced (3, 3);
@@ -1486,7 +1521,7 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
     g.setColour (juce::Colour (0xffd0d4de));
     g.drawText (verticalStaffPinnedBeat ? "Unpin" : "Pin", pin, juce::Justification::centred);
     auto content = area.withTrimmedTop ((float) kVerticalStaffHeading);
-    const auto rows = std::max (1, (int) content.getHeight() / kVerticalStaffRow);
+    const auto rows = compact ? 1 : std::max (1, (int) content.getHeight() / kVerticalStaffRow);
     const auto maxFirst = std::max (0, (int) staves.size() - rows);
     const auto first = std::min (firstRow, maxFirst);
     const auto end = std::min (first + rows, (int) staves.size());
@@ -1495,6 +1530,13 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
     // Keep the number of scrollable rows stable while giving sparse guides
     // up to a ten-pixel staff space (two diatonic steps).
     const auto rowHeight = std::min (393.0f, content.getHeight() / (float) (end - first));
+    if (compact)
+    {
+        // Frame 162637 centres the four staves 4.5 pixels below the
+        // window midpoint. The voice label takes 18 pixels above them.
+        const auto laneTop = area.getCentreY() + 4.5f - (rowHeight + 18.0f) * 0.5f;
+        content.removeFromTop (std::max (0.0f, laneTop - content.getY()));
+    }
     for (int row = first; row < end; ++row)
     {
         const auto& staff = staves[(size_t) row];
