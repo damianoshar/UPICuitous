@@ -5842,8 +5842,33 @@ public:
                 modeChoice->setSelectedId (2, juce::sendNotificationSync);
                 workReadingOk = skip->isEnabled() && restored->previewEvents() != nullptr
                     && restored->previewEvents()->size() == 2;
-                skip->setToggleState (true, juce::sendNotificationSync);
                 auto* transfer = findLabButton (*workReading, "Transfer...");
+                const auto setGap = [transfer] (int limit)
+                {
+                    if (! transfer)
+                        return false;
+                    transfer->onClick();
+                    auto* editor = dynamic_cast<juce::AlertWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    if (! editor)
+                        return false;
+                    if (auto* field = editor->getTextEditor ("fillLimit"))
+                    {
+                        field->setText (juce::String (limit));
+                        editor->getButton ("Apply")->onClick();
+                        if (! editor->isCurrentlyModal())
+                            return true;
+                    }
+                    editor->exitModalState (0);
+                    return false;
+                };
+                workReadingOk = workReadingOk && setGap (3) && restored->previewEvents()
+                    && restored->previewEvents()->front().duration == RationalBeatTime (4)
+                    && setGap (0) && restored->previewEvents()
+                    && restored->previewEvents()->front().duration == RationalBeatTime (1)
+                    && ! restored->getParameterBooleanForTest ("fractalFill")
+                    && restored->getParameterNumberForTest ("fractalFillLimit") == 3;
+                skip->setToggleState (true, juce::sendNotificationSync);
                 if (transfer != nullptr)
                     transfer->onClick();
                 auto* routing = dynamic_cast<juce::AlertWindow*> (
@@ -5898,6 +5923,9 @@ public:
                     workReadingOk = workReadingOk && edgeDialog && edgeDialog->getTextEditor ("edgeMaterials");
                     if (edgeDialog && edgeDialog->getTextEditor ("edgeMaterials"))
                     {
+                        const auto* lastField = edgeDialog->getTextEditor ("breaks");
+                        workReadingOk = workReadingOk && lastField && lastField->getHeight() > 0
+                            && lastField->getBottom() <= edgeDialog->getButton ("Apply")->getY();
                         edgeDialog->getTextEditor ("edgeMaterials")->setText ("21,72");
                         edgeDialog->getTextEditor ("lowerShift")->setText ("-2");
                         edgeDialog->getComboBoxComponent ("direction")->setSelectedId (2, juce::dontSendNotification);
@@ -5915,6 +5943,13 @@ public:
                         station->onClick();
                     workReadingOk = workReadingOk && stationMaterials == std::vector<MaterialId> {72, 72};
                     modeChoice->setSelectedId (6, juce::sendNotificationSync);
+                    transfer->onClick();
+                    auto* sequenceDialog = dynamic_cast<juce::AlertWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    workReadingOk = workReadingOk && sequenceDialog && ! sequenceDialog->getTextEditor ("fillLimit")
+                        && sequenceDialog->getTextEditor ("breaks");
+                    if (sequenceDialog)
+                        sequenceDialog->exitModalState (0);
                     const auto* sequence = restored->previewEvents();
                     workReadingOk = workReadingOk && ! skip->isEnabled() && sequence && sequence->size() == 2
                         && sequence->front().duration == RationalBeatTime (9, 2)
@@ -6625,6 +6660,53 @@ public:
                 && settingsPanel.setParameterNumber ("matrixScanVoices", 1)
                 && settingsPanel.setParameterBoolean ("matrixJoinRepeats", false)
                 && settingsPanel.setParameterNumber ("durationBeats", 24.1);
+            // The Mandelbrot work matrix has no score-model editor. Its
+            // transfer dialog must still update timing and the sent recipe.
+            {
+                auto matrix = settingsPanel.makeFractalMatrixForTest();
+                auto* transfer = matrix ? findLabButton (*matrix, "Transfer...") : nullptr;
+                auto* send = matrix ? findLabButton (*matrix, "Send to score") : nullptr;
+                if (transfer)
+                    transfer->onClick();
+                auto* dialog = dynamic_cast<juce::AlertWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                bool timing = false;
+                if (dialog && send && dialog->getTextEditor ("fillLimit") && dialog->getTextEditor ("breaks"))
+                {
+                    const auto original = settingsPanel.previewHashForTest();
+                    auto* apply = dialog->getButton ("Apply");
+                    dialog->getTextEditor ("fillLimit")->setText ("500");
+                    apply->onClick();
+                    timing = dialog->isCurrentlyModal() && settingsPanel.previewHashForTest() == original;
+                    dialog->getTextEditor ("fillLimit")->setText ("3");
+                    dialog->getTextEditor ("breaks")->setText ("1.5");
+                    apply->onClick();
+                    timing = timing && dialog->isCurrentlyModal() && ! settingsPanel.getParameterBooleanForTest ("fractalFill");
+                    dialog->getTextEditor ("breaks")->setText ("1");
+                    apply->onClick();
+                    timing = timing && ! dialog->isCurrentlyModal() && settingsPanel.previewEvents()
+                        && settingsPanel.previewEvents()->size() == 48;
+                    if (timing)
+                        send->onClick();
+                    timing = timing && transferredScore.events.size() == 48 && transferredScore.generatorPassages.size() == 1;
+                    if (timing)
+                    {
+                        const auto& recipe = transferredScore.generatorPassages.front().recipe.params;
+                        timing = recipe.at ("fractalFill").boolean && recipe.at ("fractalFillLimit").integer == 3
+                            && recipe.at ("fractalDurationBreaks").integer == 1;
+                    }
+                }
+                if (dialog && dialog->isCurrentlyModal())
+                    dialog->exitModalState (0);
+                if (! timing)
+                    std::cout << "FAIL Mandelbrot transfer duration controls or sent recipe\n";
+                readingOk = readingOk && timing;
+                transferredScore = {};
+                settingsPanel.setComposition (&transferredScore);
+                settingsPanel.setParameterBoolean ("fractalFill", false);
+                settingsPanel.setParameterNumber ("fractalFillLimit", 5);
+                settingsPanel.setParameterNumber ("fractalDurationBreaks", 0);
+            }
             const auto upper = settingsPanel.previewEvents() == nullptr
                 ? std::vector<guerrero::MusicalEvent> {} : *settingsPanel.previewEvents();
             readingOk = readingOk && settingsPanel.setParameterChoice ("matrixReading", "bottom-up")

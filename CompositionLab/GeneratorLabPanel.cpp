@@ -1869,6 +1869,12 @@ private:
         }
         if (reading == 2 || reading == 3)
             editor->addTextEditor ("polyphony", routing.voicePolyphony, "Pitches per voice");
+        if (reading != 6)
+            editor->addTextEditor ("fillLimit", juce::String (scoreReading.model.fill ? scoreReading.model.fillLimit : 0),
+                                   "Fill gaps up to this many empty columns (0 off, 1-499)");
+        editor->addTextEditor ("breaks", juce::String (scoreReading.model.durationBreaks), "Breaks per duration (0-31)");
+        if (reading > 1 && reading != 6)
+            editor->addTextBlock ("Fill extends notes within each voice before splitting them. One break gives two attacks.");
         editor->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
         editor->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
         const juce::Component::SafePointer<FractalMatrixView> safe (this);
@@ -1878,17 +1884,38 @@ private:
             if (safe == nullptr || dialog == nullptr || safe->scoreReading.mode != reading)
                 return;
             auto next = safe->scoreReading;
+            const auto readCount = [&dialog] (const char* key, int maximum, int& value)
+            {
+                const auto text = dialog->getTextEditorContents (key).trim().toStdString();
+                const auto* end = text.data() + text.size();
+                const auto parsed = std::from_chars (text.data(), end, value);
+                return parsed.ec == std::errc {} && parsed.ptr == end && value >= 0 && value <= maximum;
+            };
+            int limit = 0;
+            if (reading != 6)
+            {
+                if (! readCount ("fillLimit", 499, limit))
+                {
+                    dialog->setMessage ("Enter 1 to 499 empty columns, or 0 to turn off gap filling.");
+                    return;
+                }
+                next.model.fill = limit > 0;
+                if (next.model.fill)
+                    next.model.fillLimit = limit;
+            }
+            if (! readCount ("breaks", 31, next.model.durationBreaks))
+            {
+                dialog->setMessage ("Enter a whole number of breaks from 0 to 31.");
+                return;
+            }
             next.routing.edges = dialog->getComboBoxComponent ("edges")->getSelectedId();
             next.routing.retrograde = dialog->getComboBoxComponent ("direction")->getSelectedId() == 2;
             if (reading != 6)
                 next.routing.pitchByPalette = dialog->getComboBoxComponent ("pitch")->getSelectedId() == 2;
             if (reading > 1 && reading != 6)
             {
-                const auto scan = dialog->getTextEditorContents ("scan").trim().toStdString();
-                const auto* end = scan.data() + scan.size();
                 int count = 0;
-                const auto parsed = std::from_chars (scan.data(), end, count);
-                if (parsed.ec != std::errc {} || parsed.ptr != end || count < 1 || count > 128)
+                if (! readCount ("scan", 128, count) || count == 0)
                 {
                     dialog->setMessage ("Enter a scan voice count from 1 to 128.");
                     return;
@@ -9053,11 +9080,11 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                     safe->setParameterNumber ("fractalModelShiftY", settings.model.shiftY, false);
                     safe->setParameterNumber ("fractalModelSteps", settings.model.steps, false);
                     safe->setParameterChoice ("fractalModelAxes", FractalModelSettings::axisModes[(size_t) settings.model.axes - 1], false);
-                    safe->setParameterBoolean ("fractalFill", settings.model.fill, false);
-                    safe->setParameterNumber ("fractalFillLimit", settings.model.fillLimit, false);
-                    safe->setParameterNumber ("fractalDurationBreaks", settings.model.durationBreaks, false);
                     safe->setParameterBoolean ("fractalModelColourByOrigin", settings.model.colourByOrigin, false);
                 }
+                safe->setParameterBoolean ("fractalFill", settings.model.fill, false);
+                safe->setParameterNumber ("fractalFillLimit", settings.model.fillLimit, false);
+                safe->setParameterNumber ("fractalDurationBreaks", settings.model.durationBreaks, false);
                 if (next.mode == "inverse-julia")
                     safe->setParameterNumber ("inversePoints", settings.inversePoints, false);
             };
