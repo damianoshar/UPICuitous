@@ -5483,10 +5483,41 @@ public:
                     && panel.getParameterNumberForTest ("centreX") == -0.5
                     && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3 && backToMatrix->isEnabled();
                 const auto firstImportHash = panel.previewHashForTest();
-                panel.getSelectedScoreEvents = [&selection] { return std::vector<MusicalEvent> {selection.back()}; };
+                panel.getSelectedScoreEvents = [&selection]
+                {
+                    auto unison = selection.back();
+                    unison.voiceId = 2;
+                    auto other = unison;
+                    other.voiceId = 3;
+                    other.materialId = 17;
+                    return std::vector<MusicalEvent> {selection.back(), unison, other};
+                };
                 importInMatrix->onClick();
+                const juce::StringArray weighted {"0.5,0.5,17", "0.5,0.5,42,2"};
+                const juce::TemporaryFile modelFile (".json");
+                auto reload = std::make_unique<GeneratorLabPanel>();
+                reload->selectGenerator ("fractal-scape");
                 matrixImportOk = matrixImportOk && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 1
-                    && panel.getParameterListForTest ("fractalScoreModel") == juce::StringArray {"0.5,0.5,42"};
+                    && panel.previewEvents()->front().materialId == 42
+                    && panel.getParameterListForTest ("fractalScoreModel") == weighted
+                    && panel.saveGeneratorSettingsForTest (modelFile.getFile())
+                    && reload->loadGeneratorSettingsForTest (modelFile.getFile())
+                    && reload->getParameterListForTest ("fractalScoreModel") == weighted
+                    && reload->setParameterNumber ("matrixClass", 3)
+                    && reload->previewEvents() && reload->previewEvents()->size() == 1
+                    && reload->previewEvents()->front().materialId == 42;
+                bool stationOk = false;
+                reload->onObjectOpened = [&stationOk] (const GeneratedMaterial& cloud, const juce::String&)
+                {
+                    stationOk = cloud.objectPoints.size() == 1 && cloud.objectPoints.front().z == 3.0
+                        && cloud.objectMaterials == std::vector<MaterialId> {42};
+                };
+                if (auto matrix = reload->makeFractalMatrixForTest())
+                    if (auto* open = findLabButton (*matrix, "3D Station"); open && open->isEnabled())
+                        open->onClick();
+                if (! stationOk)
+                    std::cout << "FAIL score unison count or origin in Station transfer\n";
+                matrixImportOk = matrixImportOk && stationOk;
                 backToMatrix->onClick();
                 panel.getSelectedScoreEvents = [&selection] { return selection; };
                 matrixImportOk = matrixImportOk && panel.previewHashForTest() == firstImportHash
