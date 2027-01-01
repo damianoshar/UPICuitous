@@ -6750,6 +6750,19 @@ void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<gue
     const auto mean = std::clamp (juce::roundToInt (127.0 * sum / count), 1, 127);
     window->addTextEditor ("a", juce::String (contour ? 32 : mean), contour ? "Low pitch level" : "Target level");
     window->addTextEditor ("b", contour ? "96" : "100", contour ? "High pitch level" : "Spread (%) 0-400");
+    const bool hasSections = ! contour && ! document->composition().sections.empty();
+    if (hasSections)
+    {
+        const auto countText = juce::String ((int) document->composition().sections.size());
+        window->addTextEditor ("sections", "", "Override target by section (" + countText + " levels in time order, - skips)");
+        window->getTextEditor ("sections")->setTooltip (
+            "Optional. Enter one level per section, e.g. 40 65 - 80. Notes outside those sections stay unchanged.");
+    }
+    if (! contour && ! material)
+    {
+        window->addComboBox ("groups", {"All materials together", "Each material separately"}, "Balance");
+        window->getComboBoxComponent ("groups")->setSelectedId (1, juce::dontSendNotification);
+    }
     if (contour)
     {
         window->addComboBox ("path", {"By pitch", "Smooth between turns"}, "Level changes");
@@ -6762,13 +6775,15 @@ void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<gue
     window->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
          dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents(), contour, material] (int result)
+         revision = document->revision(), selection = scoreView.selectedEvents(), contour, material, hasSections] (int result)
         {
             if (result == 1 && safe != nullptr && dialog != nullptr && safe->document == owner
                 && owner->revision() == revision && safe->scoreView.selectedEvents() == selection)
                 safe->shapeDynamics (contour, dialog->getTextEditorContents ("a"),
                                      dialog->getTextEditorContents ("b"), material,
-                                     contour && dialog->getComboBoxComponent ("path")->getSelectedId() == 2);
+                                     contour && dialog->getComboBoxComponent ("path")->getSelectedId() == 2,
+                                     ! contour && ! material && dialog->getComboBoxComponent ("groups")->getSelectedId() == 2,
+                                     hasSections ? dialog->getTextEditorContents ("sections") : juce::String {});
         }), true);
 }
 
@@ -6851,7 +6866,8 @@ bool smoothContourLayer (const std::vector<guerrero::MusicalEvent>& saved,
 }
 
 bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
-                                              std::optional<guerrero::MaterialId> material, bool smooth)
+                                              std::optional<guerrero::MaterialId> material, bool smooth,
+                                              bool separate, const juce::String& sectionLevels)
 {
     std::uint32_t first = 0, second = 0;
     if (! readUnsignedNumber (a, first) || first == 0 || first > 127
@@ -6887,39 +6903,126 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
             return note.chord.empty() ? note.pitch->value : note.chord.back().value;
         return note.dynamics * 127.0;
     };
-    double low = input (*notes.front()), high = low, sum = 0.0;
-    for (auto* note : notes)
+    struct Group
     {
-        const auto value = input (*note);
-        sum += value;
-        low = std::min (low, value);
-        high = std::max (high, value);
+        std::vector<guerrero::MusicalEvent*> notes;
+        unsigned target = 0;
+    };
+    std::map<std::pair<size_t, guerrero::MaterialId>, Group> groups;
+    const auto add = [&] (auto* note, size_t index, unsigned target)
+    {
+        auto& group = groups[{index, ! contour && separate ? note->materialId : 0}];
+        group.target = target;
+        group.notes.push_back (note);
+    };
+    if (contour || sectionLevels.trim().isEmpty())
+    {
+        for (auto* note : notes)
+            add (note, 0, first);
     }
-    const double mean = sum / (double) notes.size();
-    double spread = second / 100.0;
-    if (! contour && high > low)
+    else
     {
-        // Reduce both sides by the same factor to keep the requested centre.
-        if (mean > low)
-            spread = std::min (spread, (first - 1.0) / (mean - low));
-        if (high > mean)
-            spread = std::min (spread, (127.0 - first) / (high - mean));
+        const auto& score = document->composition();
+        std::vector<const guerrero::FormalSection*> sections;
+        for (const auto& section : score.sections)
+            sections.push_back (&section);
+        std::sort (sections.begin(), sections.end(), [] (auto* left, auto* right)
+            { return left->startTime < right->startTime; });
+        auto tokens = juce::StringArray::fromTokens (sectionLevels, " ,\t", {});
+        tokens.removeEmptyStrings();
+        std::vector<std::uint32_t> targets (sections.size());
+        if (sections.empty() || (size_t) tokens.size() != sections.size())
+        {
+            status.setText ("Enter one level per section in time order. Use - to skip a section.", juce::dontSendNotification);
+            return false;
+        }
+        for (size_t i = 0; i < sections.size(); ++i)
+        {
+            const auto& token = tokens[(int) i];
+            if (token != "-" && (! readUnsignedNumber (token, targets[i]) || targets[i] < 1 || targets[i] > 127))
+            {
+                status.setText ("Use section levels from 1 to 127 or - to skip.", juce::dontSendNotification);
+                return false;
+            }
+            const auto end = sections[i]->startTime + sections[i]->duration;
+            if (! end.isValid() || (i + 1 < sections.size() && sections[i + 1]->startTime < end))
+            {
+                status.setText ("Section levels require non-overlapping sections with valid ends.", juce::dontSendNotification);
+                return false;
+            }
+        }
+        const auto& displayed = workingTupletMesh && tupletMeshPreview ? *tupletMeshPreview : score;
+        std::set<const guerrero::MusicalEvent*> pending (notes.begin(), notes.end());
+        const auto assign = [&] (auto& saved, const auto& visible)
+        {
+            std::map<guerrero::EventId, guerrero::RationalBeatTime> times;
+            for (const auto& point : visible)
+                times.emplace (point.id, point.startTime);
+            for (auto& note : saved)
+            {
+                if (! pending.count (&note))
+                    continue;
+                const auto it = times.find (note.id);
+                if (it == times.end())
+                    continue;
+                pending.erase (&note);
+                const auto time = it->second;
+                const auto next = std::upper_bound (sections.begin(), sections.end(), time,
+                    [] (const auto& beat, auto* section) { return beat < section->startTime; });
+                if (next == sections.begin())
+                    continue;
+                const auto i = (size_t) (next - sections.begin() - 1);
+                if (targets[i] && time < sections[i]->startTime + sections[i]->duration)
+                    add (&note, i, targets[i]);
+            }
+        };
+        assign (document->composition().events, displayed.events);
+        assign (document->composition().secondLayer, displayed.secondLayer);
+        if (! pending.empty() || groups.empty())
+        {
+            status.setText ("Could not match selected attacks to the requested sections.", juce::dontSendNotification);
+            return false;
+        }
     }
     int changed = 0;
-    for (auto* note : notes)
+    double minimumSpread = second / 100.0;
+    for (const auto& entry : groups)
     {
-        const auto value = input (*note);
-        const auto fraction = high == low ? 0.5 : (value - low) / (high - low);
-        const auto level = ! ramps.empty() ? ramps.at (note)
-                         : contour ? first + ((double) second - first) * fraction
-                                   : first + (value - mean) * spread;
-        const double output = std::clamp (std::lround (level), 1L, 127L) / 127.0;
-        if (output == note->dynamics)
-            continue;
-        note->dynamics = output;
-        if (note->writtenDynamic() == guerrero::WrittenDynamic::Ffff && output < 1.0)
-            note->setWrittenDynamic (guerrero::WrittenDynamic::Automatic);
-        ++changed;
+        const auto& group = entry.second;
+        double low = input (*group.notes.front()), high = low, sum = 0.0;
+        for (auto* note : group.notes)
+        {
+            const auto value = input (*note);
+            sum += value;
+            low = std::min (low, value);
+            high = std::max (high, value);
+        }
+        const double mean = sum / (double) group.notes.size();
+        double spread = second / 100.0;
+        if (! contour && high > low)
+        {
+            // Reduce both sides by the same factor to keep the requested centre.
+            if (mean > low)
+                spread = std::min (spread, (group.target - 1.0) / (mean - low));
+            if (high > mean)
+                spread = std::min (spread, (127.0 - group.target) / (high - mean));
+        }
+        for (auto* note : group.notes)
+        {
+            const auto value = input (*note);
+            const auto fraction = high == low ? 0.5 : (value - low) / (high - low);
+            const auto level = ! ramps.empty() ? ramps.at (note)
+                             : contour ? first + ((double) second - first) * fraction
+                                       : group.target + (value - mean) * spread;
+            const double output = std::clamp (std::lround (level), 1L, 127L) / 127.0;
+            if (output == note->dynamics)
+                continue;
+            note->dynamics = output;
+            if (note->writtenDynamic() == guerrero::WrittenDynamic::Ffff && output < 1.0)
+                note->setWrittenDynamic (guerrero::WrittenDynamic::Automatic);
+            ++changed;
+        }
+        minimumSpread = std::min (minimumSpread, spread);
     }
     if (! changed)
     {
@@ -6930,8 +7033,8 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
         return false;
     refreshAfterEdit();
     juce::String message = "Changed " + juce::String (changed) + " levels.";
-    if (! contour && spread < second / 100.0)
-        message << " Spread reduced to " << juce::String (spread * 100.0, 1) << "% to fit.";
+    if (! contour && minimumSpread < second / 100.0)
+        message << " Minimum spread reduced to " << juce::String (minimumSpread * 100.0, 1) << "% to fit.";
     status.setText (message, juce::dontSendNotification);
     return true;
 }

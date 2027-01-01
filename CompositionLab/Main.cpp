@@ -13792,6 +13792,70 @@ private:
             std::cout << "FAIL material dynamics balance, contour, readout or undo\n";
         ok = ok && shapeOk;
 
+        if (auto plan = makeRealisedScoreFixture())
+        {
+            plan->masses = {{5, {3}, {0}, {4}}};
+            plan->sections = {{42, "Last", {2}, {1}, {5}}, {7, "First", {0}, {1}, {5}},
+                              {9, "Middle", {1}, {1}, {5}}};
+            plan->events = {note (1, 0, 60, 20.0 / 127), note (2, 0, 64, 90.0 / 127),
+                            note (3, 1, 65, 0.25), note (4, 2, 67, 0.5), note (5, 3, 69, 0.75)};
+            plan->events[1].materialId = 2;
+            plan->secondLayer = {note (1, 0, 74, 60.0 / 127)};
+            document.setComposition (*plan);
+            lab->refreshFromDocument();
+            const auto selectPlan = [&]
+            {
+                for (int i = 0; i < 5; ++i)
+                    if (! lab->selectEventInScoreForTest (false, i, i != 0))
+                        return false;
+                return lab->selectEventInScoreForTest (true, 0, true);
+            };
+            const auto balance = [&] (const char* targets)
+                { return lab->shapeDynamicsForTest (false, "64", "100", {}, false, true, targets); };
+            const auto beforePlan = document.identity();
+            bool planOk = selectPlan() && ! balance ("70 80") && ! balance ("70 128 90")
+                && ! balance ("- - -") && document.identity() == beforePlan && balance ("70 - 90")
+                && document.composition().events[0].dynamics == 50.0 / 127
+                && document.composition().secondLayer[0].dynamics == 90.0 / 127
+                && document.composition().events[1].dynamics == 70.0 / 127
+                && document.composition().events[2].dynamics == 0.25
+                && document.composition().events[3].dynamics == 90.0 / 127
+                && document.composition().events[4].dynamics == 0.75;
+            lab->undoDocument();
+            planOk = planOk && document.identity() == beforePlan;
+            plan->sections[1].duration = {3, 2};
+            document.setComposition (*plan);
+            lab->refreshFromDocument();
+            const auto overlap = document.identity();
+            planOk = planOk && selectPlan() && ! balance ("70 80 90") && document.identity() == overlap;
+            // Under the mesh the second attack moves from 1/5 to 1/4,
+            // exactly the start of the second section.
+            plan->sections = {{7, "First", {0}, {1, 4}, {5}}, {9, "Second", {1, 4}, {1}, {5}}};
+            plan->events.resize (2);
+            plan->events[0].duration = plan->events[1].duration = {1, 5};
+            plan->events[1].startTime = {1, 5};
+            plan->secondLayer.clear();
+            plan->rhythmGrids = {{1, {{0, {4, 8, 4, 4}}}}};
+            document.setComposition (*plan);
+            lab->refreshFromDocument();
+            const auto beforeMesh = document.identity();
+            const bool meshActive = lab->toggleWorkingTupletMeshForTest();
+            planOk = planOk && meshActive
+                && lab->selectEventInScoreForTest (false, 0) && lab->selectEventInScoreForTest (false, 1, true)
+                && balance ("30 80") && document.composition().events[0].dynamics == 30.0 / 127
+                && document.composition().events[1].dynamics == 80.0 / 127
+                && document.composition().events[1].startTime == guerrero::RationalBeatTime (1, 5);
+            if (meshActive)
+                lab->toggleWorkingTupletMeshForTest();
+            lab->undoDocument();
+            planOk = planOk && document.identity() == beforeMesh;
+            if (! planOk)
+                std::cout << "FAIL section targets, independent materials, boundary, overlap refusal or undo\n";
+            ok = ok && planOk;
+        }
+        else
+            ok = false;
+
         guerrero::Composition curves;
         curves.events = {note (1, 0, 60, 0.5), note (2, 0, 62, 0.5), note (3, 2, 70, 0.5),
                          note (4, 3, 84, 0.5), note (5, 3, 68, 0.5), note (6, 5, 60, 0.5),

@@ -363,8 +363,9 @@ public:
                                       const juce::String& every = "0")
     { return applyDynamicsPattern (text, material, shortest, longest, every); }
     bool shapeDynamicsForTest (bool contour, const juce::String& a, const juce::String& b,
-                               std::optional<guerrero::MaterialId> material = std::nullopt, bool smooth = false)
-    { return shapeDynamics (contour, a, b, material, smooth); }
+                               std::optional<guerrero::MaterialId> material = std::nullopt, bool smooth = false,
+                               bool separate = false, const juce::String& sections = {})
+    { return shapeDynamics (contour, a, b, material, smooth, separate, sections); }
     juce::DocumentWindow* openExpressionPaletteForTest() { showExpressionPalette(); return expressionPalette.get(); }
     void armExpressionForTest (const juce::String& label, std::optional<guerrero::MaterialId> material = std::nullopt);
     bool editSelectedDynamicsForTest (std::optional<double> level,
@@ -439,7 +440,8 @@ private:
     juce::String lastDynamicsPattern {"mf+accent, ., p"};
     void showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material);
     bool shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
-                        std::optional<guerrero::MaterialId> material, bool smooth);
+                        std::optional<guerrero::MaterialId> material, bool smooth,
+                        bool separate, const juce::String& sectionLevels);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt, bool byMouse = false);
     void chooseExpressionMark (int item, std::optional<guerrero::MaterialId> material, bool byMouse,
                                const std::array<juce::String, 3>& limits = {});
