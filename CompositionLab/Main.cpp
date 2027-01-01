@@ -16661,7 +16661,6 @@ private:
             && panel.setParameterNumber ("chaosMidpointDelta", 0.2);
         if (midOk)
             capture->onClick();
-        const auto hash = panel.previewHashForTest();
         const auto* expanded = panel.previewEvents();
         midOk = midOk && panel.getParameterChoiceTextForTest ("mode") == "Score midpoints"
             && expanded && expanded->size() == 5 && expanded->front().pitch == chord.pitch
@@ -16669,18 +16668,30 @@ private:
             && expanded->back().startTime == RationalBeatTime (2) && source->identity() == beforeMidpoints;
         if (midOk)
         {
+            const auto anchors = *expanded;
+            midOk = panel.setParameterNumber ("chaosSplineSteps", 2)
+                && panel.setParameterNumber ("chaosGuideDelta", 0.1);
+            const auto* guided = panel.previewEvents();
+            midOk = midOk && guided && guided->size() == 13 && guided->at (1).startTime == RationalBeatTime (1, 6);
+            for (size_t i = 0; midOk && i < anchors.size(); ++i)
+                midOk = guided->at (3 * i).pitch == anchors[i].pitch && guided->at (3 * i).chord == anchors[i].chord
+                    && guided->at (3 * i).startTime == anchors[i].startTime;
+        }
+        if (midOk)
+        {
+            const auto hash = panel.previewHashForTest();
             copy->onClick();
             panel.sendToDocumentForTest();
             const auto saved = guerrero::saveComposition (source->composition());
             auto loaded = guerrero::loadComposition (saved.text);
             auto replay = std::make_unique<GeneratorLabPanel>();
             replay->setComposition (&loaded.composition);
-            midOk = saved.success && loaded.success && loaded.composition.events.size() == 6
+            midOk = saved.success && loaded.success && loaded.composition.events.size() == 14
                 && loaded.composition.generatorPassages.size() == 1
                 && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash;
             lab.undoDocument();
             midOk = midOk && source->identity() == beforeMidpoints
-                && lab.pasteScoreAtSlotForTest (5, 33) && source->composition().events.size() == 6;
+                && lab.pasteScoreAtSlotForTest (5, 33) && source->composition().events.size() == 14;
         }
         if (! midOk)
             std::cout << "FAIL score midpoint capture, subdivision, replay, undo or paste " << panel.statusTextForTest() << '\n';
