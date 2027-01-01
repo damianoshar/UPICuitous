@@ -564,6 +564,55 @@ static int checkLabWorkspace (const juce::String&)
                   << " legacy=" << legacy << " mismatch=" << refused << " current=" << current
                   << " flavour=" << notationDirty << " routing=" << routingDirty << '\n';
         ok = ok && tracked;
+
+        // Round-trip the host's own attachment before capturing a cross-layer
+        // selection. Event IDs are scoped to a layer and may coincide.
+        auto& first = marked.events.front();
+        first.dynamics = 105.0 / 127;
+        first.setWrittenDynamic (guerrero::WrittenDynamic::Ff);
+        first.notationFlags |= guerrero::MusicalEvent::kFlagSealed;
+        first.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Tenuto);
+        auto second = note;
+        second.voiceId = 9;
+        second.startTime = {1, 1};
+        second.dynamics = 73.0 / 127;
+        second.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
+        second.setWrittenDynamic (guerrero::WrittenDynamic::Mf);
+        second.writtenTechnique = 32;
+        second.flavour = 211;
+        marked.secondLayer = {second};
+        component.setGuerreroCompositionForTest (marked);
+        const auto markedId = doc.identity();
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                                .getChildFile ("lab-graft-" + juce::Uuid().toString());
+        const auto project = folder.getChildFile ("graft.upic.json");
+        const bool saved = folder.createDirectory().wasOk() && component.savePieceToFile (project);
+        component.setGuerreroCompositionForTest (c);
+        const bool restored = saved && component.loadFromURLForTest (juce::URL (project))
+            && doc.identity() == markedId
+            && ! component.pieceHasUnsavedChanges();
+        auto& panel = lab.generatorPanelForTest();
+        panel.selectGenerator ("l-system");
+        const auto beforeCapture = doc.revision();
+        const bool captured = restored && panel.setParameterList ("rules", {})
+            && panel.setParameterText ("axiom", "B")
+            && lab.selectEventInScoreForTest (false, 0)
+            && lab.selectEventInScoreForTest (true, 0, true)
+            && panel.captureGraftForTest (1);
+        const auto* preview = panel.previewEvents();
+        const auto matchesMarks = [] (const auto& a, const auto& b)
+        {
+            return a.notationFlags == b.notationFlags && a.dynamics == b.dynamics
+                && a.writtenArticulations == b.writtenArticulations
+                && a.writtenTechnique == b.writtenTechnique && a.flavour == b.flavour;
+        };
+        const bool graft = captured && preview && preview->size() == 2
+            && matchesMarks (preview->front(), first) && matchesMarks (preview->back(), second)
+            && doc.revision() == beforeCapture && ! component.pieceHasUnsavedChanges();
+        std::cout << "From Campos: reopen=" << restored << " capture=" << captured
+                  << " two-layer graft=" << (graft ? "OK" : "FAIL") << '\n';
+        ok = ok && graft;
+        folder.deleteRecursively();
     }
 
     std::cout << (ok ? "OK the unified lab workspace shares one document, history and audio owner\n"
