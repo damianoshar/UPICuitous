@@ -16737,10 +16737,32 @@ private:
         if (midOk)
         {
             const auto anchors = *expanded;
-            midOk = panel.setParameterNumber ("chaosSplineSteps", 2)
+            midOk = ! panel.previewUsesPassColours() && anchors[0].materialId == chord.materialId
+                && panel.setParameterBoolean ("chaosOriginColours", true)
+                && panel.setParameterNumber ("chaosSplineSteps", 2)
                 && panel.setParameterNumber ("chaosGuideDelta", 0.1);
             const auto* guided = panel.previewEvents();
-            midOk = midOk && guided && guided->size() == 13 && guided->at (1).startTime == RationalBeatTime (1, 6);
+            midOk = midOk && panel.previewUsesPassColours() && guided && guided->size() == 13
+                && guided->at (1).startTime == RationalBeatTime (1, 6)
+                && guided->front().materialId == 8 && guided->back().materialId == 8
+                && guided->at (1).materialId == 6 && guided->at (3).materialId == 97
+                && guided->at (6).materialId == 107 && source->identity() == beforeMidpoints;
+            if (midOk)
+            {
+                auto& view = lab.scoreViewForTest();
+                view.setSize (800, 360);
+                view.setPitchLines (true);
+                const auto image = view.createComponentSnapshot (view.getLocalBounds());
+                for (int id : {8, 6, 97, 107})
+                {
+                    bool found = false;
+                    for (int y = 0; y < image.getHeight() && ! found; ++y)
+                        for (int x = 0; x < image.getWidth() && ! found; ++x)
+                            found = image.getPixelAt (x, y) == compositionlab::materialColour (id);
+                    midOk = midOk && found;
+                }
+                view.setPitchLines (false);
+            }
             for (size_t i = 0; midOk && i < anchors.size(); ++i)
                 midOk = guided->at (3 * i).pitch == anchors[i].pitch && guided->at (3 * i).chord == anchors[i].chord
                     && guided->at (3 * i).startTime == anchors[i].startTime;
@@ -16751,15 +16773,24 @@ private:
             copy->onClick();
             panel.sendToDocumentForTest();
             const auto saved = guerrero::saveComposition (source->composition());
+            const auto passesTransferred = [] (const auto& events)
+            {
+                std::map<int, int> counts;
+                for (const auto& event : events)
+                    ++counts[(int) event.materialId];
+                return events.size() == 14 && counts[8] == 2 && counts[97] == 2 && counts[107] == 1
+                    && counts[6] == 8 && counts[7] == 1;
+            };
             auto loaded = guerrero::loadComposition (saved.text);
             auto replay = std::make_unique<GeneratorLabPanel>();
             replay->setComposition (&loaded.composition);
-            midOk = saved.success && loaded.success && loaded.composition.events.size() == 14
+            midOk = saved.success && loaded.success && passesTransferred (loaded.composition.events)
                 && loaded.composition.generatorPassages.size() == 1
-                && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash;
+                && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash
+                && replay->previewUsesPassColours();
             lab.undoDocument();
             midOk = midOk && source->identity() == beforeMidpoints
-                && lab.pasteScoreAtSlotForTest (5, 33) && source->composition().events.size() == 14;
+                && lab.pasteScoreAtSlotForTest (5, 33) && passesTransferred (source->composition().events);
         }
         if (! midOk)
             std::cout << "FAIL score midpoint capture, subdivision, replay, undo or paste " << panel.statusTextForTest() << '\n';

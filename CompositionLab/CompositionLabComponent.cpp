@@ -1115,7 +1115,7 @@ CompositionLabComponent::CompositionLabComponent()
 
     generatorPanel.onPreviewChanged = [this]
     {
-        scoreView.setPreviewEvents (generatorPanel.previewEvents());
+        scoreView.setPreviewEvents (generatorPanel.previewEvents(), generatorPanel.previewUsesPassColours());
     };
     generatorPanel.getSelectedScoreEvents = [this] { return selectedScoreEvents(); };
     generatorPanel.onAuditionRequested = [this] (const guerrero::Composition& audition,

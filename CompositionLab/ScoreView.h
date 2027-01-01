@@ -31,7 +31,7 @@ public:
     void setShowSealed (bool on) { showSealed = on; refreshHoveredEvent(); }
     bool showsSealed() const noexcept { return showSealed; }
     void setModulationTint (const std::vector<guerrero::EventId>& ids);
-    void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events);
+    void setPreviewEvents (const std::vector<guerrero::MusicalEvent>* events, bool useMaterials = false);
     int previewEventCountForTest() const noexcept
     {
         return previewEvents != nullptr ? (int) previewEvents->size() : 0;
@@ -345,6 +345,7 @@ private:
     const guerrero::Composition* composition = nullptr;
     std::vector<guerrero::EventId> modulationTint;
     const std::vector<guerrero::MusicalEvent>* previewEvents = nullptr;
+    bool usePreviewMaterials = false;
 
     bool showPitch = true;
     bool measureBarBelowScore = false;

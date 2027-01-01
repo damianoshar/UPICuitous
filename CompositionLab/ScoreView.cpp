@@ -1025,9 +1025,10 @@ void ScoreView::setModulationTint (const std::vector<guerrero::EventId>& ids)
 }
 
 void ScoreView::setPreviewEvents (
-    const std::vector<guerrero::MusicalEvent>* events)
+    const std::vector<guerrero::MusicalEvent>* events, bool useMaterials)
 {
     previewEvents = events;
+    usePreviewMaterials = useMaterials;
     computeExtents();
     repaint();
 }
@@ -3059,9 +3060,10 @@ void ScoreView::paint (juce::Graphics& g)
 
     if (previewEvents != nullptr && treeFilter.empty())
     {
-        const juce::Colour previewColour (0xffff78c8);
         for (const auto& event : *previewEvents)
         {
+            const auto previewColour = usePreviewMaterials && showMaterials
+                ? compositionlab::materialColour ((int) event.materialId) : juce::Colour (0xffff78c8);
             if (! eventIsVisible (event, false))
                 continue;
 

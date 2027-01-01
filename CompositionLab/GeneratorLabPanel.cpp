@@ -6507,6 +6507,17 @@ const std::vector<guerrero::MusicalEvent>* GeneratorLabPanel::previewEvents() co
     return material != nullptr ? &material->events : nullptr;
 }
 
+bool GeneratorLabPanel::previewUsesPassColours() const
+{
+    const auto& recipe = previewResult.provenance;
+    if (! previewActive || showingMosaic || recipe.generatorId != "chaos-game")
+        return false;
+    const auto mode = recipe.params.find ("mode");
+    const auto colour = recipe.params.find ("chaosOriginColours");
+    return mode != recipe.params.end() && mode->second.text == "midpoint-score"
+        && colour != recipe.params.end() && colour->second.boolean;
+}
+
 std::string GeneratorLabPanel::selectedId() const
 {
     return generatorField.getText().toStdString();
