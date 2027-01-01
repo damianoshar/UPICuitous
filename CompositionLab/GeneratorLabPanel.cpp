@@ -578,6 +578,8 @@ struct FractalModelSettings
     bool colourByOrigin = false;
     int axes = 1;
     double condensation = 1.0;
+    bool fill = false;
+    int fillLimit = 5;
     static constexpr std::array<const char*, 3> axisModes {"xy", "x", "y"};
 };
 
@@ -617,6 +619,14 @@ public:
         addAndMakeVisible (axes);
         steps.setValue (settings.steps);
         durationBreaks.setValue (settings.durationBreaks);
+        fill.setToggleState (settings.fill, juce::dontSendNotification);
+        fill.setTooltip ("Extend notes across short gaps in each voice before splitting durations.");
+        fillLimit.setValue (settings.fillLimit);
+        fillLimit.setCaptionWidth (134);
+        fillLimit.setEnabled (settings.fill);
+        fill.onClick = [this] { fillLimit.setEnabled (fill.getToggleState()); };
+        addAndMakeVisible (fill);
+        addAndMakeVisible (fillLimit);
         colourByOrigin.setToggleState (settings.colourByOrigin, juce::dontSendNotification);
         for (auto* field : {&shiftX, &shiftY, &condensation, &steps, &durationBreaks})
         {
@@ -628,11 +638,13 @@ public:
         addAndMakeVisible (applyButton);
         applyButton.onClick = [this, apply = std::move (apply)]
         {
-            if (! shiftX.commit() || ! shiftY.commit() || ! condensation.commit() || ! steps.commit() || ! durationBreaks.commit())
+            if (! shiftX.commit() || ! shiftY.commit() || ! condensation.commit() || ! steps.commit()
+                || ! durationBreaks.commit() || (fill.getToggleState() && ! fillLimit.commit()))
                 return;
             const FractalModelSettings next {shiftX.getValue(), shiftY.getValue(), (int) steps.getValue(),
                                              (int) durationBreaks.getValue(), colourByOrigin.getToggleState(),
-                                             axes.getSelectedId(), condensation.getValue()};
+                                             axes.getSelectedId(), condensation.getValue(),
+                                             fill.getToggleState(), (int) fillLimit.getValue()};
             if (! apply (next))
             {
                 status.setText ("Could not update the score model.", juce::dontSendNotification);
@@ -641,7 +653,7 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (480, 238);
+        setSize (480, 266);
     }
 
     void resized() override
@@ -654,8 +666,11 @@ public:
             slider.setBounds (row.removeFromRight (row.getWidth() / 3));
             field->setBounds (row);
         }
-        for (auto* field : {&steps, &durationBreaks})
-            field->setBounds (area.removeFromTop (28).reduced (2));
+        steps.setBounds (area.removeFromTop (28).reduced (2));
+        auto filling = area.removeFromTop (28);
+        fill.setBounds (filling.removeFromLeft (150));
+        fillLimit.setBounds (filling.reduced (2));
+        durationBreaks.setBounds (area.removeFromTop (28).reduced (2));
         auto interaction = area.removeFromTop (28);
         axes.setBounds (interaction.removeFromRight (196).reduced (2));
         colourByOrigin.setBounds (interaction);
@@ -670,6 +685,8 @@ private:
     juce::Slider shiftXSlider, shiftYSlider, condensationSlider;
     juce::ComboBox axes;
     compositionlab::ui::LabNumberField steps {"Mandelbrot steps", 0, 32, 1};
+    juce::ToggleButton fill {"Fill short gaps"};
+    compositionlab::ui::LabNumberField fillLimit {"Max empty columns", 1, 499, 1};
     compositionlab::ui::LabNumberField durationBreaks {"Breaks per duration", 0, 31, 1};
     juce::ToggleButton colourByOrigin {"Colour by origin"};
     juce::Label status;
@@ -8913,7 +8930,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
              (int) parameters.at ("fractalModelSteps").integer, (int) parameters.at ("fractalDurationBreaks").integer,
              parameters.at ("fractalModelColourByOrigin").boolean,
              choiceId ("fractalModelAxes", FractalModelSettings::axisModes),
-             parameters.at ("fractalModelCondensation").number}, (int) parameters.at ("inversePoints").integer,
+             parameters.at ("fractalModelCondensation").number, parameters.at ("fractalFill").boolean,
+             (int) parameters.at ("fractalFillLimit").integer}, (int) parameters.at ("inversePoints").integer,
             {parameters.at ("matrixPitchSource").text == "palette", (int) parameters.at ("matrixScanVoices").integer,
              juce::String (parameters.at ("matrixDestinationVoices").text),
              juce::String (parameters.at ("matrixVoicePolyphony").text),
@@ -9035,6 +9053,8 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                     safe->setParameterNumber ("fractalModelShiftY", settings.model.shiftY, false);
                     safe->setParameterNumber ("fractalModelSteps", settings.model.steps, false);
                     safe->setParameterChoice ("fractalModelAxes", FractalModelSettings::axisModes[(size_t) settings.model.axes - 1], false);
+                    safe->setParameterBoolean ("fractalFill", settings.model.fill, false);
+                    safe->setParameterNumber ("fractalFillLimit", settings.model.fillLimit, false);
                     safe->setParameterNumber ("fractalDurationBreaks", settings.model.durationBreaks, false);
                     safe->setParameterBoolean ("fractalModelColourByOrigin", settings.model.colourByOrigin, false);
                 }

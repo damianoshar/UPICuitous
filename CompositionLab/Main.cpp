@@ -5632,6 +5632,12 @@ public:
                 auto& editor = *dialog->getContentComponent();
                 auto* apply = findLabButton (editor, "Apply");
                 auto* colour = findLabButton (editor, "Colour by origin");
+                auto* fill = findLabButton (editor, "Fill short gaps");
+                if (fill && fill->onClick)
+                {
+                    fill->setToggleState (factor == 5, juce::dontSendNotification);
+                    fill->onClick();
+                }
                 int fields = 0;
                 int shifts = 0;
                 for (auto* child : editor.getChildren())
@@ -5654,6 +5660,12 @@ public:
                                         ++shifts;
                                 }
                         }
+                        else if (caption == "Max empty columns")
+                        {
+                            if (field->isEnabled() != (factor == 5))
+                                continue;
+                            field->setValue (factor == 5 ? 7 : 5);
+                        }
                         else if (caption == "Mandelbrot steps") field->setValue (steps);
                         else if (caption == "Breaks per duration") field->setValue (breaks);
                         else continue;
@@ -5666,7 +5678,7 @@ public:
                             return dynamic_cast<juce::ComboBox*> (child);
                     return nullptr;
                 }();
-                if (apply && colour && fields == 5 && shifts == 3 && axisChoice && axisChoice->getNumItems() == 3)
+                if (apply && colour && fill && fields == 6 && shifts == 3 && axisChoice && axisChoice->getNumItems() == 3)
                 {
                     axisChoice->setSelectedId (axes, juce::sendNotificationSync);
                     colour->setToggleState (origin, juce::dontSendNotification);
@@ -5680,8 +5692,11 @@ public:
             const auto originalModelHash = panel.previewHashForTest();
             bool modelControlsOk = matrixImportOk && updateModel (0, 0, 0, 0, true, 1, 5)
                 && panel.getParameterNumberForTest ("fractalModelCondensation") == 5
+                && panel.getParameterBooleanForTest ("fractalFill")
+                && panel.getParameterNumberForTest ("fractalFillLimit") == 7
                 && panel.previewEvents() && panel.previewHashForTest() != originalModelHash
                 && updateModel (0.1, 0.2, 0, 1, false, 2)
+                && ! panel.getParameterBooleanForTest ("fractalFill")
                 && panel.getParameterChoiceTextForTest ("fractalModelAxes") == "Take X only";
             const auto* changed = panel.previewEvents();
             modelControlsOk = modelControlsOk && changed != nullptr && changed->size() == 2
@@ -7107,6 +7122,8 @@ public:
             juce::TemporaryFile fractalRecipe (".json");
             const auto settingsFile = fractalRecipe.getFile();
             bool settingsOk = settingsPanel.setParameterChoice ("mode", "inverse-julia")
+                && settingsPanel.setParameterBoolean ("fractalFill", true)
+                && settingsPanel.setParameterNumber ("fractalFillLimit", 3)
                 && settingsPanel.setParameterNumber ("fractalDurationBreaks", 2)
                 && settingsPanel.setParameterNumber ("fractalContractY", 0.25)
                 && settingsPanel.setParameterNumber ("fractalShiftY", 12);
@@ -7116,6 +7133,8 @@ public:
                 && settingsPanel.setParameterNumber ("fractalContractY", 1)
                 && settingsPanel.setParameterNumber ("fractalShiftY", 0)
                 && settingsPanel.loadGeneratorSettingsForTest (settingsFile)
+                && settingsPanel.getParameterBooleanForTest ("fractalFill")
+                && settingsPanel.getParameterNumberForTest ("fractalFillLimit") == 3
                 && settingsPanel.getParameterNumberForTest ("fractalDurationBreaks") == 2
                  && settingsPanel.getParameterNumberForTest ("fractalVerticalSpan") == 1.5
                  && settingsPanel.getParameterNumberForTest ("fractalContractY") == 0.25
@@ -7123,11 +7142,17 @@ public:
                 && settingsPanel.previewHashForTest() == expected;
             auto oldRecipe = juce::JSON::parse (settingsFile.loadFileAsString());
             if (auto* values = oldRecipe["parameters"].getDynamicObject())
+            {
                 values->removeProperty ("fractalDurationBreaks");
+                values->removeProperty ("fractalFill");
+                values->removeProperty ("fractalFillLimit");
+            }
             else
                 settingsOk = false;
             settingsOk = settingsOk && settingsFile.replaceWithText (juce::JSON::toString (oldRecipe))
                 && settingsPanel.loadGeneratorSettingsForTest (settingsFile)
+                && ! settingsPanel.getParameterBooleanForTest ("fractalFill")
+                && settingsPanel.getParameterNumberForTest ("fractalFillLimit") == 5
                 && settingsPanel.getParameterNumberForTest ("fractalDurationBreaks") == 0
                 && settingsPanel.previewHashForTest() != expected;
             if (! settingsOk)
