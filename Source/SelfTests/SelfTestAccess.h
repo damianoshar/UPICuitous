@@ -1897,6 +1897,29 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     static void undoPiece (MainComponent& mc)            { mc.undo(); }
     static int  undoDepth (const MainComponent& mc)      { return document (mc).undoDepth(); }
     static bool pieceDirty (const MainComponent& mc)     { return document (mc).isDirty(); }
+    // U42: the millisecond field's own door and what its rows read. editSelectionTime is private behind the friend,
+    // and the fixture writes the point times directly instead of going through the piece text, because the doubles
+    // under test are ulp-off by design and a setup that rounded them would answer the wrong question.
+    static void fieldEditTime (MainComponent& mc, double tSec)  { mc.editSelectionTime (tSec); }
+    static void setCurArcPoints (MainComponent& mc, const std::vector<std::pair<double, double>>& pts)
+    {
+        const juce::ScopedLock sl (mc.dataLock);
+        if (mc.curPage().arcs.empty()) return;
+        auto& arc = mc.curPage().arcs.back();
+        arc.points.clear();
+        for (const auto& p : pts) arc.points.push_back ({ p.first, p.second });
+    }
+    static std::vector<double> pointTimes (const MainComponent& mc)
+    {
+        const juce::ScopedLock sl (mc.dataLock);
+        std::vector<double> out;
+        const auto& arcs = mc.curPage().arcs;
+        if (! arcs.empty()) for (const auto& p : arcs.back().points) out.push_back (p.t);
+        return out;
+    }
+    static bool commandOpen (const MainComponent& mc)   { return document (mc).isCommandOpen(); }
+    static int  redoDepthOf (const MainComponent& mc)   { return document (mc).redoDepth(); }
+    static void redoPiece (MainComponent& mc)           { mc.redo(); }
     static int pageArcCount (const MainComponent& mc, int page)
     {
         if (page < 0 || page >= (int) mc.pages.size()) return -1;

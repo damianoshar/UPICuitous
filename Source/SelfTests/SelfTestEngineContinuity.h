@@ -2247,7 +2247,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      "those shapes still. transformPage counts a visited arc as a changed one (MainComponent.cpp:2004) "
                      "without looking at what its switch did, so op 106 over a page of one-point arcs opens the "
                      "revision \"Transform the page\" (:1985) and marks the model dirty for nothing; that clause is "
-                     "read at the line and not measured, because a MainComponent row prints in the flagged build only.");
+                     "read at the line and not measured here. The reason booked for declining it was false, and U42 found it: a "
+                     "MainComponent row prints in both build shapes (gate108: SelfTestFiles.cpp:308 prints one "
+                     "undo step row in each sheet), so the clause was measurable and was simply not booked.");
 
         // The corner: no time moves, the order does, and the pitch heard at that instant goes with it.
         upic::Arc dU6 = mkArcU6 ({ { 1.0, 440.0 }, { 1.0, 880.0 } });
@@ -2795,7 +2797,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
     // GuerreroProjection.cpp's beatsToSeconds, called at :124 for curve knots and :388/:390 for events, whose :94/:99
     // compute (position - previous) * 60.0L / bpm and narrow at :100. A time like (1 * 60.0) / 42.0 = 10/7 s is
     // exactly 63,000 samples; the nearest double sits ABOVE the exact value and the writer keeps 15 PLACES after the
-    // point (serialiseDouble, juce_String.cpp:2274-2317), so the text rounds past the edge and its own ceiling is
+    // point (serialiseDouble, juce_String.cpp:2286-2314), so the text rounds past the edge and its own ceiling is
     // 63,001. That is the file's boundary, not the engine's: UpicEngine.cpp:367-369 takes i0 = ceil ((arcStart -
     // playhead) * sampleRate / rate) with playhead = done / sampleRate, a subtraction of two nearby doubles whose
     // rounding is the same size as the shift, so only part of the text's straddles ever move a window.
@@ -3304,6 +3306,244 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                        + juce::String (i0S) + " and " + juce::String (i0F) + "), and the field is the one the user "
                        "touches by accident.");
         }
+
+        // ---- U42: what the history does with a click the model refused, and what it gives back
+        // MainComponentLayout.cpp:518-525 opens the transaction before ScoreEditor.cpp:905 decides to refuse the commit,
+        // so a no-op click is settled by CommandDispatcher.h:97-121's demotion and DocumentSession.h:157-171's dirty
+        // restore rather than by any guard at the field itself. The precision question is the other half: the undo's
+        // restore door is loadFromVar (pieceToVar (model)) (MainComponentJobs.cpp:346) and pieceToVar carries a point
+        // time as a var double (ArcCodec.h:91), never as text - so the history can give back the ulp-off double the
+        // field destroyed, which the file door cannot (juce_String.cpp:2286-2314 prints it first). Row one counts the
+        // steps, row two reads the precision, row three the unsaved flag, row four the page cap collapsing a pair of
+        // points onto one double, row five proves on the whole grid that a visit books at most one step.
+        {
+            const double t0U2 = (10 / 4.0 * 60.0) / 189.0;          // n = 35,000, U41's worst case
+            const double t1U2 = fieldU1 (t0U2);
+            const double dtU2 = t1U2 - t0U2;
+
+            auto atU2 = [] (const std::vector<double>& v, size_t i)
+            { return i < v.size () ? v[i] : -1.0; };
+            auto mkRigU2 = [] (const std::vector<std::pair<double, double>>& pts, double dur)
+            {
+                const juce::String json = "{\"pages\":[{\"duration\":" + juce::String (dur, 17)
+                    + ",\"nextArcId\":4210,\"arcs\":[{\"id\":4209,\"mode\":0,\"points\":[{\"t\":0,\"f\":233},"
+                      "{\"t\":1,\"f\":300}]}]}]}";
+                auto holder = std::make_unique<MainComponent> (true);
+                holder->loadFromVar (juce::JSON::parse (json));
+                SelfTestAccess::setCurArcPoints (*holder, pts);
+                SelfTestAccess::selectArcs (*holder, { SelfTestAccess::lastArcOnPage (*holder).id });
+                return holder;
+            };
+
+            // row one: the accepted commit is one step, the refused one is none, and neither leaves a command open
+            {
+                auto mcU2 = mkRigU2 ({ { t0U2, 233.0 }, { t0U2 + 0.5, 300.0 } }, 4.6);
+                auto& shU2 = *mcU2;
+                shU2.markPieceSaved();
+                const int d0U2 = SelfTestAccess::undoDepth (shU2);
+                const int rd0U2 = SelfTestAccess::redoDepthOf (shU2);
+                const std::uint64_t r0U2 = SelfTestAccess::documentRevision (shU2);
+                const bool open0U2 = SelfTestAccess::commandOpen (shU2);
+                const bool savedU2 = ! SelfTestAccess::pieceDirty (shU2);
+                const auto startU2 = SelfTestAccess::pointTimes (shU2);
+
+                SelfTestAccess::fieldEditTime (shU2, t1U2);
+                const auto wroteU2 = SelfTestAccess::pointTimes (shU2);
+                const int d1U2 = SelfTestAccess::undoDepth (shU2);
+                const int rd1U2 = SelfTestAccess::redoDepthOf (shU2);
+                const std::uint64_t r1U2 = SelfTestAccess::documentRevision (shU2);
+                const bool dirty1U2 = SelfTestAccess::pieceDirty (shU2);
+                const bool open1U2 = SelfTestAccess::commandOpen (shU2);
+                const juce::String labU2 = shU2.undoLabel();
+
+                SelfTestAccess::fieldEditTime (shU2, fieldU1 (t1U2));
+                const auto refU2 = SelfTestAccess::pointTimes (shU2);
+                const int d2U2 = SelfTestAccess::undoDepth (shU2);
+                const int rd2U2 = SelfTestAccess::redoDepthOf (shU2);
+                const std::uint64_t r2U2 = SelfTestAccess::documentRevision (shU2);
+                const bool dirty2U2 = SelfTestAccess::pieceDirty (shU2);
+                const bool open2U2 = SelfTestAccess::commandOpen (shU2);
+
+                check (startU2.size() == 2 && bitsU1 (atU2 (startU2, 0)) == bitsU1 (t0U2) && ! open0U2 && savedU2
+                           && wroteU2.size() == 2 && bitsU1 (atU2 (wroteU2, 0)) == bitsU1 (t1U2)
+                           && d1U2 == d0U2 + 1 && rd1U2 == rd0U2 && r1U2 == r0U2 + 1 && dirty1U2 && ! open1U2
+                           && labU2 == "Move the point"
+                           && d2U2 == d1U2 && rd2U2 == rd1U2 && r2U2 == r1U2 && dirty2U2 == dirty1U2 && ! open2U2
+                           && refU2.size() == 2 && bitsU1 (atU2 (refU2, 0)) == bitsU1 (atU2 (wroteU2, 0))
+                           && bitsU1 (atU2 (refU2, 1)) == bitsU1 (atU2 (wroteU2, 1)),
+                       "U42 the field's write books one step and its refusal books none, and no transaction is left open",
+                       juce::String (d0U2) + " -> " + juce::String (d1U2) + " -> " + juce::String (d2U2)
+                           + " steps, revision " + juce::String ((long long) r0U2) + " -> "
+                           + juce::String ((long long) r1U2) + " -> " + juce::String ((long long) r2U2)
+                           + ", unsaved " + juce::String (savedU2 ? "no" : "yes") + "/"
+                           + juce::String (dirty1U2 ? "yes" : "no") + "/" + juce::String (dirty2U2 ? "yes" : "no")
+                           + ". The accepted commit moved the head "
+                           + juce::String (dtU2 * srU1, 3) + " samples to " + juce::String (atU2 (wroteU2, 0), 17)
+                           + " under the label \"" + labU2 + "\"; the visit's second commit is the one the editor refuses "
+                           "because " + msTextU1 (t1U2) + " is the millisecond text that value already prints, and it "
+                           "changed nothing at all - no step, no revision, no dirty move, both times bit-identical - so "
+                           "Ctrl+Z after it finds the write, not the refusal.");
+            }
+
+            // row two: the undo gives back the double the field destroyed, which the save cannot
+            {
+                auto mcU2 = mkRigU2 ({ { t0U2, 233.0 }, { t0U2 + 0.5, 300.0 } }, 4.6);
+                auto& shU2 = *mcU2;
+                const auto startU2 = SelfTestAccess::pointTimes (shU2);
+                const int d0U2 = SelfTestAccess::undoDepth (shU2);
+                const int rd0U2 = SelfTestAccess::redoDepthOf (shU2);
+                SelfTestAccess::fieldEditTime (shU2, t1U2);
+                const auto wroteU2 = SelfTestAccess::pointTimes (shU2);
+                const int d1U2 = SelfTestAccess::undoDepth (shU2);
+
+                SelfTestAccess::undoPiece (shU2);
+                const auto backU2 = SelfTestAccess::pointTimes (shU2);
+                const int d2U2 = SelfTestAccess::undoDepth (shU2);
+                const int rd2U2 = SelfTestAccess::redoDepthOf (shU2);
+                const juce::String rlU2 = shU2.redoLabel();
+
+                SelfTestAccess::redoPiece (shU2);
+                const auto againU2 = SelfTestAccess::pointTimes (shU2);
+                const int d3U2 = SelfTestAccess::undoDepth (shU2);
+
+                const double viaFileU2 = readU1 (writeU1 (t0U2));
+                check (bitsU1 (atU2 (wroteU2, 0)) == bitsU1 (t1U2) && d1U2 == d0U2 + 1
+                           && backU2.size() == 2 && bitsU1 (atU2 (backU2, 0)) == bitsU1 (atU2 (startU2, 0))
+                           && bitsU1 (atU2 (backU2, 1)) == bitsU1 (atU2 (startU2, 1)) && d2U2 == d0U2 && rd2U2 == rd0U2 + 1
+                           && rlU2 == "Move the point" && bitsU1 (atU2 (againU2, 0)) == bitsU1 (atU2 (wroteU2, 0))
+                           && d3U2 == d1U2 && bitsU1 (viaFileU2) != bitsU1 (t0U2),
+                       "U42 undo gives back the double the field destroyed, because the snapshot carries a double and "
+                       "not the field's text",
+                       "the click put " + juce::String (atU2 (wroteU2, 0), 17) + " in the head and undo put back "
+                           + juce::String (atU2 (backU2, 0), 17) + " - bit-identical to the "
+                           + juce::String (atU2 (startU2, 0), 17) + " the arc started with, at depth "
+                           + juce::String (d0U2) + "/" + juce::String (d1U2)
+                           + "/" + juce::String (d2U2) + " with the redo labelled \"" + rlU2 + "\". The same value sent "
+                           "through the file comes back as " + juce::String (viaFileU2, 17) + ", one step off: the "
+                           "history's restore door is loadFromVar (pieceToVar (model)) and pieceToVar writes the time as "
+                           "a var double, so nothing prints it on the way, while the save prints 15 places first.");
+            }
+
+            // row three: undoing the click leaves the piece asking for a save it does not need
+            {
+                auto mcU2 = mkRigU2 ({ { t0U2, 233.0 }, { t0U2 + 0.5, 300.0 } }, 4.6);
+                auto& shU2 = *mcU2;
+                shU2.markPieceSaved();
+                const auto savedU2 = SelfTestAccess::pointTimes (shU2);
+                const std::uint64_t r0U2 = SelfTestAccess::documentRevision (shU2);
+                const int d0U2 = SelfTestAccess::undoDepth (shU2);
+                SelfTestAccess::fieldEditTime (shU2, t1U2);
+                const std::uint64_t rClickU2 = SelfTestAccess::documentRevision (shU2);
+                const bool dirtyClickU2 = shU2.pieceHasUnsavedChanges ();
+                SelfTestAccess::undoPiece (shU2);
+                const auto backU2 = SelfTestAccess::pointTimes (shU2);
+                const std::uint64_t r1U2 = SelfTestAccess::documentRevision (shU2);
+                const bool dirtyUndoU2 = shU2.pieceHasUnsavedChanges ();
+
+                check (dirtyClickU2 && backU2.size() == 2 && savedU2.size() == 2
+                           && bitsU1 (atU2 (backU2, 0)) == bitsU1 (atU2 (savedU2, 0))
+                           && bitsU1 (atU2 (backU2, 1)) == bitsU1 (atU2 (savedU2, 1)) && dirtyUndoU2
+                           && rClickU2 == r0U2 + 1 && r1U2 == rClickU2 + 3 && r1U2 == r0U2 + 4
+                           && SelfTestAccess::undoDepth (shU2) == d0U2,
+                       "U42 undoing the click leaves the piece unsaved although every time matches the saved file",
+                       "saved, clicked, undone: both point times are bit-identical to what the piece held when it was "
+                           "marked saved (" + juce::String (atU2 (backU2, 0), 17) + ", "
+                           + juce::String (atU2 (backU2, 1), 17) + "), yet the unsaved flag is up"
+                           + " and the revision moved four times - "
+                           + juce::String ((long long) r0U2) + " to " + juce::String ((long long) rClickU2)
+                           + " to " + juce::String ((long long) r1U2)
+                           + ": once for the click and three times for the undo, because loadFromVar's commitPieceModel "
+                           "marks the model changed once for the replaced piece (MainComponentPiece.cpp:169) and once "
+                           "more for the carried pitch modes (:225), and restorePieceModel marks it a third time "
+                           "unconditionally (MainComponentJobs.cpp:353). An undo is a change even when it restores the "
+                           "saved state exactly.");
+            }
+
+            // row four: the cap collapses two points onto one double and undo separates them again
+            {
+                auto mcU2 = mkRigU2 ({ { t0U2, 233.0 }, { 4.59999, 300.0 }, { 4.6, 330.0 } }, 4.6);
+                auto& shU2 = *mcU2;
+                const auto startU2 = SelfTestAccess::pointTimes (shU2);
+                const double durU2 = SelfTestAccess::pageDuration (shU2);
+                const int d0U2 = SelfTestAccess::undoDepth (shU2);
+                SelfTestAccess::fieldEditTime (shU2, t1U2);
+                const auto wroteU2 = SelfTestAccess::pointTimes (shU2);
+                SelfTestAccess::undoPiece (shU2);
+                const auto backU2 = SelfTestAccess::pointTimes (shU2);
+                const int d1U2 = SelfTestAccess::undoDepth (shU2);
+                const int rd1U2 = SelfTestAccess::redoDepthOf (shU2);
+                SelfTestAccess::redoPiece (shU2);
+                const auto againU2 = SelfTestAccess::pointTimes (shU2);
+                const double gapBeforeU2 = (atU2 (startU2, 2) - atU2 (startU2, 1)) * srU1;
+                const double gapAfterU2 = (atU2 (wroteU2, 2) - atU2 (wroteU2, 1)) * srU1;
+                const double gapBackU2 = (atU2 (backU2, 2) - atU2 (backU2, 1)) * srU1;
+
+                check (startU2.size() == 3 && wroteU2.size() == 3 && bitsU1 (atU2 (startU2, 2)) == bitsU1 (durU2)
+                           && bitsU1 (atU2 (wroteU2, 0)) == bitsU1 (t1U2)
+                           && bitsU1 (atU2 (wroteU2, 1)) == bitsU1 (durU2) && bitsU1 (atU2 (wroteU2, 2)) == bitsU1 (durU2)
+                           && std::abs (gapBeforeU2 - 0.441) < 0.001 && gapAfterU2 == 0.0
+                           && backU2.size() == 3 && bitsU1 (atU2 (backU2, 0)) == bitsU1 (atU2 (startU2, 0))
+                           && bitsU1 (atU2 (backU2, 1)) == bitsU1 (atU2 (startU2, 1))
+                           && bitsU1 (atU2 (backU2, 2)) == bitsU1 (atU2 (startU2, 2))
+                           && atU2 (backU2, 0) < atU2 (backU2, 1) && atU2 (backU2, 1) < atU2 (backU2, 2)
+                           && std::abs (gapBackU2 - gapBeforeU2) < 1e-9
+                           && d1U2 == d0U2 && rd1U2 >= 1 && againU2.size() == 3
+                           && bitsU1 (atU2 (againU2, 1)) == bitsU1 (atU2 (againU2, 2)),
+                       "U42 the cap can collapse two points onto one time and undo separates them again",
+                       "the arc's last two points were " + juce::String (atU2 (startU2, 1), 17) + " and "
+                           + juce::String (atU2 (startU2, 2), 17) + ", " + juce::String (gapBeforeU2, 3)
+                           + " samples apart. One click moves both by the same dt, so both pass durationSec = "
+                           + juce::String (durU2, 17) + " and jlimit hands each of them back the cap itself: the arc "
+                           "ends with two points at one time, " + juce::String (atU2 (wroteU2, 1), 17) + " and "
+                           + juce::String (atU2 (wroteU2, 2), 17) + ", a gap of " + juce::String (gapAfterU2, 3)
+                           + " samples. The sort cannot be blamed - a translation never reorders - and the collapse is "
+                           "the field's own doing. One Ctrl+Z separates them to their original bits and the gap "
+                           "returns to " + juce::String (gapBackU2, 3) + "; the redo collapses them to one double "
+                           "again, so what the history stores is the collapsed arc, not the intended one.");
+            }
+
+            // row five: over the whole grid a visit books at most one step, so the refusal in row one is the rule
+            {
+                int need0U2 = 0, need1U2 = 0, need2U2 = 0, totU2 = 0;
+                double worstU2 = 0.0;
+                int worstBpmU2 = 0, worstKU2 = 0;
+                bool reprintsU2 = true;
+                for (int bpmU2 = 40; bpmU2 <= 240; ++bpmU2)
+                {
+                    for (int kU2 = 1; kU2 <= 64; ++kU2)
+                    {
+                        if ((661500 * kU2) % bpmU2) continue;
+                        ++totU2;
+                        const double tU2 = (kU2 / 4.0 * 60.0) / bpmU2;
+                        const double aU2 = fieldU1 (tU2);
+                        const double bU2 = fieldU1 (aU2);
+                        const double cU2 = fieldU1 (bU2);
+                        if (bitsU1 (aU2) == bitsU1 (tU2)) ++need0U2;
+                        else if (bitsU1 (bU2) == bitsU1 (aU2)) ++need1U2;
+                        else ++need2U2;
+                        const double tenthsU2 = std::floor (msTextU1 (aU2).getDoubleValue() * 10.0 + 0.5);
+                        const double errU2 = std::abs (aU2 * 1000.0 - tenthsU2 / 10.0);
+                        if (errU2 > worstU2) { worstU2 = errU2; worstBpmU2 = bpmU2; worstKU2 = kU2; }
+                        if (msTextU1 (bU2) != msTextU1 (aU2) || bitsU1 (cU2) != bitsU1 (bU2)) reprintsU2 = false;
+                    }
+                }
+                // booked margin: the iterate never comes within 1e-9 ms of the tenth it printed (measured 1.82e-12),
+                // which is what lets the C++ widget and the exact-rational route classify the same grid the same way.
+                check (totU2 == 2340 && need0U2 == 940 && need1U2 == 1400 && need2U2 == 0
+                           && need0U2 + need1U2 + need2U2 == totU2 && reprintsU2 && worstU2 < 1e-9
+                           && bitsU1 (t0U2 + dtU2) == bitsU1 (t1U2),
+                       "U42 the field is idempotent on the whole grid: 940 times need no click, 1400 need one, none "
+                       "need two",
+                       juce::String (totU2) + " grid times: " + juce::String (need0U2) + " are already fixed points of "
+                           "the field and book nothing, " + juce::String (need1U2) + " move once and land on a tenth of a "
+                           "millisecond, and " + juce::String (need2U2) + " need a second accepted click - none, so one "
+                           "visit is at most one undo step however the arc is placed. Every first image reprints its own "
+                           "text, the worst of them by " + juce::String (worstU2, 15) + " ms of error at bpm "
+                           + juce::String (worstBpmU2) + " beat " + juce::String (worstKU2 / 4.0, 2) + ", ten orders "
+                           "inside half a grid step, which is why this route and the exact one cannot disagree.");
+            }
+        }
+
     }
 
 }
