@@ -13380,6 +13380,37 @@ private:
             && overviewInk != linearOverview.getPixelAt (mid, overviewY + 2)
             && bars.getPixelAt (mid, overviewY + 2) != linearOverview.getPixelAt (mid, overviewY + 2)
             && bars.getPixelAt (mid, (int) pitchBox.getCentreY()) == linearOverview.getPixelAt (mid, (int) pitchBox.getCentreY());
+        // A pitch stroke occupies one row for each chord member, without
+        // narrowing the boxes used to select and resize the events.
+        laneScore.events[0].chord = {*laneScore.events[1].pitch};
+        const std::vector<guerrero::MusicalEvent> draft {note (4, 2, 76, 0.6)};
+        lanes.setPreviewEvents (&draft);
+        const auto primaryBox = lanes.eventBounds (0);
+        const auto otherBox = lanes.eventBounds (0, true);
+        const auto lowBox = lanes.eventBounds (1);
+        lanes.setPitchLines (true);
+        const auto thin = snapshot();
+        const auto singleRow = [&] (float x, float y)
+        {
+            const auto pixel = thin.getPixelAt ((int) x, (int) y);
+            return pixel == thin.getPixelAt ((int) x + 1, (int) y)
+                && pixel != thin.getPixelAt ((int) x, (int) y - 1)
+                && pixel != thin.getPixelAt ((int) x, (int) y + 1);
+        };
+        const auto draftX = 2 * lowBox.getCentreX() - primaryBox.getCentreX();
+        const bool thinOk = lanes.showsPitchLines() && lanes.eventBounds (0) == primaryBox
+            && lanes.eventBounds (0, true) == otherBox
+            && singleRow (primaryBox.getCentreX(), primaryBox.getCentreY())
+            && singleRow (primaryBox.getCentreX(), lowBox.getCentreY())
+            && singleRow (otherBox.getCentreX(), otherBox.getCentreY())
+            && singleRow (draftX, primaryBox.getCentreY())
+            && thin.getPixelAt ((int) draftX, (int) primaryBox.getCentreY()) == juce::Colour (0xffff78c8);
+        if (! thinOk)
+            std::cout << "FAIL thin pitch lines for chords, second layer and preview\n";
+        linesOk = linesOk && thinOk;
+        lanes.setPitchLines (false);
+        lanes.setPreviewEvents (nullptr);
+        laneScore.events[0].chord.clear();
         lanes.setShowDynamics (true);
         if (! linesOk)
             std::cout << "FAIL duration lines, stroke " << ink.toString() << ", tick "

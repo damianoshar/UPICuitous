@@ -2004,6 +2004,21 @@ juce::Rectangle<float> ScoreView::durationLaneBounds (const guerrero::MusicalEve
     return { x0, laneY + (laneHeight - height) * 0.5f, juce::jmax (2.0f, x1 - x0), height };
 }
 
+void ScoreView::drawPitchLines (juce::Graphics& g, const guerrero::MusicalEvent& event) const
+{
+    // Use the sounding interval, independent of the minimum width for picking.
+    const double start = event.startTime.toDouble();
+    const int left = (int) std::floor (xForTime (start));
+    const int right = (int) std::floor (xForTime (start + event.duration.toDouble()));
+    const auto stroke = [&] (int pitch)
+    {
+        g.fillRect (left, (int) std::floor (yForPitch (pitch)), std::max (1, right - left), 1);
+    };
+    stroke (event.pitch->value);
+    for (const auto& tone : displayedChordTones (event))
+        stroke (tone.value);
+}
+
 void ScoreView::drawDurationLine (juce::Graphics& g, const guerrero::MusicalEvent& event,
                                   juce::Rectangle<float> bounds, juce::Rectangle<float> area, bool overlay) const
 {
@@ -2889,7 +2904,9 @@ void ScoreView::paint (juce::Graphics& g)
             const auto colour = primaryNoteColour (event);
 
             g.setColour (colour);
-            if (durationLines && ! showPitch && event.pitch)
+            if (pitchLines && showPitch && event.pitch)
+                drawPitchLines (g, event);
+            else if (durationLines && ! showPitch && event.pitch)
                 drawDurationLine (g, event, r, plot, false);
             else
             {
@@ -2900,7 +2917,7 @@ void ScoreView::paint (juce::Graphics& g)
                     g.drawRect (r, 0.5f);
                 }
             }
-            if (showPitch)
+            if (showPitch && ! pitchLines)
             {
                 for (const auto& chordPitch : displayedChordTones (event))
                 {
@@ -2983,11 +3000,13 @@ void ScoreView::paint (juce::Graphics& g)
             if (r.isEmpty())
                 continue;
             g.setColour (ink);
-            if (durationLines && ! showPitch && event.pitch)
+            if (pitchLines && showPitch && event.pitch)
+                drawPitchLines (g, event);
+            else if (durationLines && ! showPitch && event.pitch)
                 drawDurationLine (g, event, r, plot, true);
             else
                 g.drawRect (r, owned ? 2.5f : 1.5f);
-            if (showPitch)
+            if (showPitch && ! pitchLines)
                 for (const auto& chordPitch : displayedChordTones (event))
                     g.drawRect (juce::Rectangle<float> (
                                     r.getX(), yForPitch (chordPitch.value) - 3.0f,
@@ -3030,11 +3049,13 @@ void ScoreView::paint (juce::Graphics& g)
             if (r.isEmpty())
                 continue;
             g.setColour (previewColour);
-            if (durationLines && ! showPitch && event.pitch)
+            if (pitchLines && showPitch && event.pitch)
+                drawPitchLines (g, event);
+            else if (durationLines && ! showPitch && event.pitch)
                 drawDurationLine (g, event, r, plot, true);
             else
                 g.drawRect (r, 1.0f);
-            if (showPitch)
+            if (showPitch && ! pitchLines)
                 for (const auto& chordPitch : displayedChordTones (event))
                     g.drawRect (juce::Rectangle<float> (
                                     r.getX(), yForPitch (chordPitch.value) - 3.0f,
