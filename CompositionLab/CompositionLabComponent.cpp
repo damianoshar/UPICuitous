@@ -820,6 +820,7 @@ CompositionLabComponent::CompositionLabComponent()
         transpose.isEnabled = hasComposition() && scoreView.hasSelection();
         menu.addItem (transpose);
         juce::PopupMenu durationsMenu;
+        durationsMenu.addSectionHeader ("Alt-drag a note left or right to resize");
         durationsMenu.addItem (16, "Extend to next note");
         durationsMenu.addItem (17, "Shorten to one slot");
         durationsMenu.addSeparator();
@@ -1459,6 +1460,10 @@ CompositionLabComponent::CompositionLabComponent()
     enharmonyButton.setEnabled (false);
     enharmonyButton.setTooltip ("Choose sharp or flat spelling for selected pitches (Ctrl+E)");
     enharmonyButton.onClick = [this] { showEnharmony(); };
+    scoreView.onDurationDrag = [this] (int steps)
+    {
+        editSelectedDurations (steps > 0, true, std::abs (steps));
+    };
     scoreView.onSelectionChanged = [this]
     {
         if (! workingTupletMesh)
@@ -5217,7 +5222,7 @@ bool CompositionLabComponent::pasteScoreAtTime (guerrero::VoiceId voice, guerrer
     return true;
 }
 
-bool CompositionLabComponent::editSelectedDurations (bool extend, bool relative)
+bool CompositionLabComponent::editSelectedDurations (bool extend, bool relative, int slots)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
@@ -5257,7 +5262,7 @@ bool CompositionLabComponent::editSelectedDurations (bool extend, bool relative)
                 const auto& times = attacks.at (event.voiceId);
                 const auto next = std::upper_bound (times.begin(), times.end(), event.startTime);
                 if (relative)
-                    duration = event.duration + slot->duration;
+                    duration = event.duration + slot->duration * RationalBeatTime (slots);
                 if (next != times.end() && duration.isValid())
                 {
                     const auto gap = *next - event.startTime;
@@ -5272,7 +5277,7 @@ bool CompositionLabComponent::editSelectedDurations (bool extend, bool relative)
             }
             else if (slot->duration < event.duration)
             {
-                duration = relative ? event.duration - slot->duration : slot->duration;
+                duration = relative ? event.duration - slot->duration * RationalBeatTime (slots) : slot->duration;
                 if (duration.isValid() && duration < slot->duration)
                     duration = slot->duration;
             }
@@ -5302,7 +5307,7 @@ bool CompositionLabComponent::editSelectedDurations (bool extend, bool relative)
         status.setText ("No selected notes need a duration change.", juce::dontSendNotification);
         return false;
     }
-    const juce::String label = extend ? (relative ? "Lengthen by one slot" : "Extend to next note")
+    const juce::String label = slots > 1 ? "Resize note" : extend ? (relative ? "Lengthen by one slot" : "Extend to next note")
                                       : (relative ? "Shorten by one slot" : "Shorten to one slot");
     if (! commitScoreTimingEdits (firstEdits, secondEdits, label))
         return false;

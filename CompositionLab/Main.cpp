@@ -13308,7 +13308,37 @@ private:
                 { return event.rhythmicProvenance.has_value() == (event.voiceId == 2); })
             && document.undo() && document.identity() == priorRealisation;
 
-        const bool ok = extended && reopened.success && undo && shortest && originalRestored
+        document.setComposition (score);
+        lab->refreshFromDocument();
+        auto& canvas = lab->scoreViewForTest();
+        const auto drag = [&] (float dx, RationalBeatTime expected)
+        {
+            const auto before = document.undoCount();
+            canvas.setSize (960, 400);
+            const auto start = canvas.eventBounds (1).getCentre();
+            const auto end = start.translated (dx, 0.0f);
+            canvas.pointerDown (0, start, juce::ModifierKeys::altModifier);
+            canvas.pointerMove (0, end);
+            const bool deferred = document.undoCount() == before;
+            canvas.pointerUp (0, end);
+            const bool changed = expected != score.events[1].duration;
+            const bool matches = deferred && canvas.activePointerCount() == 0
+                && edited.events[1].duration == expected && edited.events[1].startTime == score.events[1].startTime
+                && document.undoCount() == before + (changed ? 1 : 0);
+            if (! matches)
+                std::cout << "Duration drag dx=" << dx << " at " << start.x << "," << start.y
+                          << " expected " << expected.toDouble() << " got " << edited.events[1].duration.toDouble()
+                          << " undo " << before << " -> " << document.undoCount()
+                          << " selection " << canvas.eventReadoutForTest() << '\n';
+            if (changed && matches)
+                document.undo();
+            lab->refreshFromDocument();
+            return matches;
+        };
+        const bool dragged = drag (3, {1, 5}) && drag (48, {23, 40}) && drag (-48, {1, 8});
+        if (! dragged)
+            std::cout << "FAIL Alt-drag duration editing\n";
+        const bool ok = dragged && extended && reopened.success && undo && shortest && originalRestored
             && relative && working && lastUnaffected && detached;
         if (! ok)
             std::cout << "FAIL duration edit: extension=" << extended << " reload=" << reopened.success

@@ -471,7 +471,7 @@ private:
     void deleteSelectedEvent (bool secondLayer, guerrero::EventId id);
     void deleteSelectedEvents();
     void makeSelectedGraceNotes();
-    bool editSelectedDurations (bool extend, bool relative);
+    bool editSelectedDurations (bool extend, bool relative, int slots = 1);
     bool scrollSelectedNotes (bool right, bool toLimit);
     bool commitScoreTimingEdits (const std::vector<guerrero::MusicalEvent>& firstEdits,
                                  const std::vector<guerrero::MusicalEvent>& secondEdits, const juce::String& label);

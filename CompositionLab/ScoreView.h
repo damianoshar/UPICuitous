@@ -221,6 +221,7 @@ public:
     std::function<void (bool pitches)> onRedrawScore;
     std::function<void()> onToggleMeasures;
     std::function<bool (const juce::KeyPress&)> onToolShortcut;
+    std::function<void(int)> onDurationDrag;
     std::function<void()> onNoteTap;
     std::function<void (bool secondLayer, guerrero::EventId id)> onLongPressEvent;
 
@@ -417,6 +418,8 @@ private:
     float pinchStartDx = 1.0f, pinchStartDy = 1.0f;
     double pinchStartTimeZoom = 1.0, pinchStartPitchZoom = 1.0;
     double pinchStartTimeOffset = 0.0, pinchStartPitchOffset = 0.0;
+    std::optional<EventRef> durationTarget;
+    int durationSteps = 0;
     bool plainPress = false;
     bool longPressEventValid = false;
     bool longPressEventSecond = false;

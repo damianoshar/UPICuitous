@@ -209,6 +209,7 @@ private:
 void ScoreView::setComposition (const guerrero::Composition* newComposition, bool keepView)
 {
     const bool changed = newComposition != composition;
+    durationTarget.reset();
     composition = newComposition;
     hoveredEvent = -1;
     if (changed && ! keepView)
@@ -2928,7 +2929,10 @@ void ScoreView::paint (juce::Graphics& g)
     juce::String text;
     bool secondLayer = false;
     const auto* inspected = inspectedEvent (secondLayer);
-    if (inspected != nullptr)
+    if (durationTarget)
+        text << "Duration change requested  " << (durationSteps > 0 ? "+" : "") << durationSteps
+             << " slots    Drag horizontally, release to apply";
+    else if (inspected != nullptr)
         text = eventSummary (*inspected, secondLayer);
     else if (selection.size() > 1)
     {
@@ -3081,6 +3085,7 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
     if (! plot.contains (pos))
         return;
 
+    durationTarget.reset();
     activePointers[pointerIndex] = pos;
     if (activePointers.size() == 1)
     {
@@ -3101,6 +3106,16 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
             selectEvent (second, hit, toggle);
             if (! toggle)
             {
+                const auto& note = (second ? composition->secondLayer : composition->events)[(size_t) hit];
+                if (mods.isAltDown() && ! mods.isRightButtonDown() && ! mods.isMiddleButtonDown()
+                    && onDurationDrag && note.pitch && ! note.isGraceNote())
+                {
+                    durationTarget = EventRef {second, note.id};
+                    durationSteps = 0;
+                    grabKeyboardFocus();
+                    repaint();
+                    return;
+                }
                 longPressEventValid = true;
                 longPressEventSecond = second;
                 longPressEventId =
@@ -3212,6 +3227,13 @@ void ScoreView::pointerMove (int pointerIndex, juce::Point<float> pos)
             stopTimer();
             longPressEventValid = false;
         }
+        if (durationTarget)
+        {
+            // Fixed sensitivity lets short slots stay editable even at full-score zoom.
+            durationSteps = juce::roundToInt ((pos.x - pressStart.x) / 16.0f);
+            repaint();
+            return;
+        }
         if (plot.getWidth() > 1.0f)
             viewTimeOffset = pressTimeStart
                 - (double) (pos.x - pressStart.x)
@@ -3236,6 +3258,19 @@ void ScoreView::pointerUp (int pointerIndex, juce::Point<float> pos)
     if (it == activePointers.end())
         return;
     it->second = pos;
+    if (durationTarget)
+    {
+        pointerMove (pointerIndex, pos);
+        const auto target = *durationTarget;
+        durationTarget.reset();
+        activePointers.erase (it);
+        gestureMoved = false;
+        lastTapTime = 0.0;
+        repaint();
+        if (durationSteps != 0 && selection.size() == 1 && selection.front() == target && onDurationDrag)
+            onDurationDrag (durationSteps);
+        return;
+    }
     const bool wasSingle = activePointers.size() == 1;
     const bool moved = gestureMoved;
     const bool fired = longPressFired;
