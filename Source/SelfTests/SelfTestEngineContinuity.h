@@ -2574,5 +2574,214 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      " the legal range. U37 row five's silent zero is therefore invisible here rather than an error.");
     }
 
+    // U39: U38's hand-off asked the one question its rows could not: is any of that collapse audible? The engine
+    // answers in two halves. UpicEngine.cpp:367-370 takes the arc's sample window as i0 = ceil ((arcStart - playhead)
+    // * sampleRate / rate) and i1 = floor (...), so the onset is quantised to WHOLE SAMPLES by a ceiling - a
+    // discontinuous function of exactly the number the file rewrites. And UpicEngine.cpp:500 derives each sample's
+    // page time from the block index (t = playhead + n * step), not from the arc's start, so a saved time shifts
+    // nothing but the window and the 12 ms edgeFade at :1059, whose derivative is at most 1.5 per unit: an error of
+    // 1e-15 s is worth 1.25e-13 of amplitude, and the sample a flipped ceiling lets in is worth about 1e-28. Row two
+    // counts how often a boundary time merges across a sample edge; rows three to five pin the sizes.
+    {
+        const double srU9 = 44100.0;
+        const int blkU9 = 512;
+        const int lenU9 = 8820;                     // 0.2 s of audio, an onset at sample 6615 inside it
+        const auto wavesU9 = upic::defaultWaveforms();
+        const auto envsU9 = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlotsU9;
+
+        auto bitsU9 = [] (double v) { juce::uint64 b = 0; std::memcpy (&b, &v, sizeof (b)); return b; };
+        auto upU9 = [&bitsU9] (double v, int k) { double r = 0; const juce::uint64 n = bitsU9 (v) + (juce::uint64) k;
+            std::memcpy (&r, &n, sizeof (r)); return r; };
+        auto writeU9 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
+        auto readU9 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
+        auto canonU9 = [&writeU9, &readU9] (double v) { return readU9 (writeU9 (v)); };
+        auto ceilU9 = [srU9] (double t) { return (juce::int64) std::ceil (t * srU9); };
+        auto crowdU9 = [&writeU9, &upU9] (double v) { const juce::String w = writeU9 (v); int k = 1;
+            while (k < 200000 && writeU9 (upU9 (v, k)) == w) ++k; return k; };
+        // The engine's own arithmetic, quoted as a string: an amplitude printed as 1e-28 needs its exponent, and the
+        // fixed formatter the series usually uses cannot show it.
+        auto magU9 = [] (double v) { return v > 0.0 ? juce::String ("1e") + juce::String (std::log10 (v), 1)
+                                                    : juce::String ("exactly 0"); };
+
+        auto mkArcU9 = [] (double s, double e, double hz)
+        {
+            upic::Arc a;
+            a.id = 3901; a.mode = 0; a.waveformId = 0; a.envelopeId = 0; a.intensity = 1.0f;
+            a.points = { { s, hz }, { e, hz } };
+            return a;
+        };
+        auto renderU9 = [&] (const upic::Arc& a, std::vector<float>& dest)
+        {
+            upic::Page pg; pg.durationSec = 1.0; pg.arcs.push_back (a);
+            UpicEngine e;
+            e.prepare (srU9, 8192);
+            e.setOverloadGuardEnabled (false);       // the clock must not decide a comparison (UpicEngine.h:433)
+            for (int done = 0; done < lenU9; done += blkU9)
+            {
+                const int n = std::min (blkU9, lenU9 - done);
+                e.render (pg, (double) done / srU9, wavesU9, envsU9, noSlotsU9,
+                          dest.data() + done, nullptr, n, 1.0f);
+            }
+        };
+        auto peakU9 = [] (const std::vector<float>& b) { double m = 0.0;
+            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i])); return m; };
+        auto diffU9 = [] (const std::vector<float>& x, const std::vector<float>& y) { double m = 0.0;
+            for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i])); return m; };
+        auto ndiffU9 = [] (const std::vector<float>& x, const std::vector<float>& y) { int n = 0;
+            for (size_t i = 0; i < x.size(); ++i) if (x[i] != y[i]) ++n; return n; };
+
+        // One: the collapse, heard. A start time and the double the file gives back for it.
+        const double vU9 = upU9 (6615.0 / srU9, -7);
+        const double cU9 = canonU9 (vU9);
+        std::vector<float> bStored (lenU9, 0.0f), bLoaded (lenU9, 0.0f);
+        renderU9 (mkArcU9 (vU9, vU9 + 0.05, 233.0), bStored);
+        renderU9 (mkArcU9 (cU9, cU9 + 0.05, 233.0), bLoaded);
+        const double dU9 = diffU9 (bStored, bLoaded);
+        const int nU9 = ndiffU9 (bStored, bLoaded);
+        check (writeU9 (vU9) == writeU9 (cU9) && bitsU9 (vU9) != bitsU9 (cU9) && std::abs (vU9 - cU9) < 1.1e-15
+                   && dU9 < 1e-9 && nU9 <= 8 && peakU9 (bStored) > 0.001 && peakU9 (bLoaded) > 0.001,
+               "U39 a saved start that shares its text with its neighbour renders the same sound",
+               "\"" + writeU9 (vU9) + "\" stands for both " + juce::String (vU9, 17) + " and "
+                   + juce::String (cU9, 17) + " - " + juce::String (std::abs (vU9 - cU9) * 1e15, 3)
+                   + " femtoseconds apart, and both peaks are audible (" + juce::String (peakU9 (bStored), 4) + " / "
+                   + juce::String (peakU9 (bLoaded), 4) + ") - yet the two 8,820-sample renders differ by "
+                   + magU9 (dU9) + " over " + juce::String (nU9) + " sample(s). edgeFade's slope is 1.5 per unit of"
+                     " t/0.012, so a 1e-15 s shift is worth 1.25e-13 and t itself comes from the block index at"
+                     " UpicEngine.cpp:500, not from the arc's start.");
+
+        // Two: the ceiling. Times that land on a sample edge are the ones a save can move a whole sample, and a page
+        // holds those times because the app computes them as k / sampleRate.
+        int hitsU9 = 0, totU9 = 0;
+        int hitK = 0, hitDiff = 0;
+        double hitV = 0.0, hitC = 0.0;
+        for (int k = 6000; k < 6128; ++k)
+        {
+            for (int j = 1; j <= 24; ++j)
+            {
+                const double v = upU9 ((double) k / srU9, (j & 1) ? j : -j);
+                const double c = canonU9 (v);
+                ++totU9;
+                if (ceilU9 (c) == ceilU9 (v)) continue;
+                ++hitsU9;
+                if (hitsU9 == 1) { hitK = k; hitV = v; hitC = c; hitDiff = (int) (ceilU9 (c) - ceilU9 (v)); }
+            }
+        }
+        std::vector<float> bHitA (lenU9, 0.0f), bHitB (lenU9, 0.0f);
+        if (hitsU9 > 0)
+        {
+            renderU9 (mkArcU9 (hitV, hitV + 0.05, 233.0), bHitA);
+            renderU9 (mkArcU9 (hitC, hitC + 0.05, 233.0), bHitB);
+        }
+        const double dCliff = diffU9 (bHitA, bHitB);
+        const int nCliff = ndiffU9 (bHitA, bHitB);
+        check (hitsU9 > 100 && hitsU9 < totU9 && hitK > 0 && std::abs (hitDiff) == 1
+                   && dCliff > 5e-3 && dCliff < 8e-2 && nCliff >= 2000 && nCliff <= lenU9,
+               "U39 the ceiling at an arc's start makes a save move the onset by a whole sample, and it happens often",
+               juce::String (hitsU9) + " of " + juce::String (totU9) + " times near a sample edge merge onto a saved"
+                   " double whose ceil ((start - playhead) * sampleRate) at UpicEngine.cpp:369 is one away - here the"
+                     " first one is k " + juce::String (hitK) + ", saved " + juce::String (hitDiff)
+                   + " sample(s): " + juce::String (hitV, 17) + " (" + juce::String (ceilU9 (hitV)) + ") against "
+                   + juce::String (hitC, 17) + " (" + juce::String (ceilU9 (hitC)) + "). That costs "
+                   + magU9 (dCliff) + " over " + juce::String (nCliff)
+                   + " sample(s), which is the whole arc, and the reason is not the fade but the accumulator: the loop"
+                     " at UpicEngine.cpp:565 runs n = i0..i1 and advances ph once per iteration at :651-653, so moving"
+                     " i0 by one re-phases every sample after it by one increment of freq/sampleRate = 0.005283 cycles"
+                     " at 233 Hz, and a sine moved by one increment differs by at most 2*sin(pi*0.005283) = 0.0332.");
+
+        // Three: the control, so the two rows above are not measuring a harness that cannot hear a sample.
+        const double vShift = (double) (6616) / srU9;
+        std::vector<float> bShift (lenU9, 0.0f);
+        renderU9 (mkArcU9 (vShift, vShift + 0.05, 233.0), bShift);
+        const double dStep = diffU9 (bStored, bShift);
+        const int nStep = ndiffU9 (bStored, bShift);
+        check (dStep > 1e-2 && dStep < 1e-1 && nStep >= 2000 && nStep <= lenU9 && peakU9 (bShift) > 0.001,
+               "U39 one sample of onset is worth a thousandth of the signal, so the harness would have seen it",
+               "the same arc moved by exactly one sample period (" + juce::String (vU9, 17) + " to "
+                   + juce::String (vShift, 17) + ", " + juce::String (std::abs (vShift - vU9) * srU9, 6)
+                   + " samples) differs by " + juce::String (dStep, 6) + " over " + juce::String (nStep)
+                   + " samples - the same one-increment re-phasing as row two, against the 0.0332 that"
+                     " 2*sin(pi*233/44100) predicts, and NOT the 1.5 * (1/44100) / 0.012 = 2.8e-3 that edgeFade's"
+                     " slope alone would allow (UpicEngine.cpp:1059-1064): the fade is not the limit. That is "
+                   + (dStep > 0.0 && dU9 > 0.0 ? juce::String (dStep / dU9, 0) : juce::String ("more than 1e12"))
+                   + " times the whole save's worst error, and the export that follows quantises at 3.05e-5.");
+
+        // Four: where the collapse can live at all. A fixed 1e-15 s step is finer than the double grid above about
+        // four seconds, so a long page time and every audible frequency round-trip bit-exactly.
+        double bU9 = 0.0;
+        const double candU9[7] = { 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 9.0 };
+        for (int i = 0; i < 7; ++i)
+            if (bU9 == 0.0 && crowdU9 (candU9[i]) == 1) bU9 = candU9[i];
+        const double fU9 = 220.1;
+        const double fcU9 = canonU9 (fU9);
+        std::vector<float> bDetA (lenU9, 0.0f), bDetB (lenU9, 0.0f);
+        renderU9 (mkArcU9 (0.15, 0.20, fU9), bDetA);
+        renderU9 (mkArcU9 (0.15, 0.20, fU9), bDetB);
+        check (bU9 >= 2.0 && bU9 <= 9.0 && crowdU9 (1.25) >= 2 && bitsU9 (fcU9) == bitsU9 (fU9)
+                   && crowdU9 (fU9) == 1 && diffU9 (bDetA, bDetB) == 0.0,
+               "U39 the merge lives below four seconds and never touches a frequency, and the engine is deterministic",
+               "the first of 1, 1.5, 2, 3, 4, 6, 9 s whose text stands for one double only is "
+                   + juce::String (bU9, 1) + " (at 1.25 s the crowd is " + juce::String (crowdU9 (1.25))
+                   + "), because ULP crosses the writer's absolute 1e-15 step between 2 and 4 s. A frequency of "
+                   + juce::String (fU9, 17) + " writes \"" + writeU9 (fU9) + "\" and comes back as the SAME BITS ("
+                   + juce::String (bitsU9 (fU9)) + "): the file cannot merge a frequency the ear can hear, and a whole"
+                     " hour at 220 Hz drifts only 1e-15 * 220 * 3600 = 4e-10 cycles. Two renders of one page differ by"
+                     " exactly " + magU9 (diffU9 (bDetA, bDetB)) + ", which is what makes the bands above mean"
+                     " something.");
+
+        // Five: the artifact a save can produce, measured in the file the user keeps. 16-bit at UpicEngine.cpp:1510.
+        const juce::File tmpU9 = juce::File::getSpecialLocation (juce::File::tempDirectory);
+        const juce::File fA = tmpU9.getChildFile ("upic_u39_stored.wav");
+        const juce::File fB = tmpU9.getChildFile ("upic_u39_loaded.wav");
+        fA.deleteFile();
+        fB.deleteFile();
+        upic::Page pA; pA.durationSec = 0.2; pA.arcs.push_back (mkArcU9 (hitV, hitV + 0.1, 233.0));
+        upic::Page pB; pB.durationSec = 0.2; pB.arcs.push_back (mkArcU9 (hitC, hitC + 0.1, 233.0));
+        const bool wA = writePageToWavFile (fA, pA, wavesU9, envsU9, noSlotsU9, srU9, 0.5f, 0, 0, 0,
+                                           nullptr, nullptr, -1, [] (int) { return true; }, true);
+        const bool wB = writePageToWavFile (fB, pB, wavesU9, envsU9, noSlotsU9, srU9, 0.5f, 0, 0, 0,
+                                           nullptr, nullptr, -1, [] (int) { return true; }, true);
+        auto bytesU9 = [] (const juce::File& f, juce::MemoryBlock& out)
+        {
+            juce::FileInputStream in (f);
+            if (! in.openedOk()) return false;
+            out.setSize (0, false);
+            for (;;)
+            {
+                juce::uint8 chunk[65536];
+                const int got = in.read (chunk, sizeof (chunk));
+                if (got <= 0) break;
+                out.append (chunk, (size_t) got);
+            }
+            return true;
+        };
+        juce::MemoryBlock mA, mB;
+        const bool rA = bytesU9 (fA, mA);
+        const bool rB = bytesU9 (fB, mB);
+        const juce::int64 szU9 = (juce::int64) mA.getSize();
+        const bool sameU9 = mA == mB;
+        juce::int64 diffBytesU9 = 0;
+        if (mA.getSize() == mB.getSize())
+        {
+            const juce::uint8* pA9 = static_cast<const juce::uint8*> (mA.getData());
+            const juce::uint8* pB9 = static_cast<const juce::uint8*> (mB.getData());
+            for (juce::int64 iU9 = 0; iU9 < szU9; ++iU9)
+                if (pA9[iU9] != pB9[iU9]) ++diffBytesU9;
+        }
+        check (hitsU9 > 0 && wA && wB && rA && rB && fA.getSize() == fB.getSize() && szU9 > 8000
+                   && !sameU9 && diffBytesU9 > 0 && diffBytesU9 < szU9 / 2,
+               "U39 the 16-bit export keeps the re-phasing: the page before a save and the page after it are different files",
+               "the two pages of row two's straddling pair export to " + juce::String (szU9) + " bytes each, written"
+                   " by writePageToWavFile at .withBitsPerSample (16) (UpicEngine.cpp:1508-1510) with the guard off"
+                     " (:1512, UpicEngine.h:433), and " + juce::String (diffBytesU9) + " of them DIFFER - the file a"
+                     " user keeps is not the same file after a save and a reload. One LSB there is 3.05e-5 against a"
+                   + " worst sample of " + magU9 (dCliff) + ", which is "
+                   + juce::String (dCliff / 3.0517578125e-5, 0) + " LSB, so the re-phasing is about four orders above"
+                     " the quantum the export uses and cannot be blamed on rounding. The bound booked here is only that"
+                     " the header and the silent margins still match, i.e. well under half the file.");
+        fA.deleteFile();
+        fB.deleteFile();
+    }
+
 }
 
