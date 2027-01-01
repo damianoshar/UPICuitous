@@ -1123,6 +1123,13 @@ public:
         };
         julia.onClick = [this]
         {
+            if (view.mode == "julia")
+            {
+                auto centred = view;
+                centred.x = centred.y = 0.0;
+                navigate (std::move (centred));
+                return;
+            }
             if (selected.x < 0 || view.mode != "mandelbrot")
                 return;
             auto next = view;
@@ -1886,7 +1893,12 @@ private:
         panDown.setEnabled (view.y > -2.0);
         defaultView.setEnabled (view.x != defaultCentreX() || view.y != 0.0
                                 || view.span != 3.0 || view.verticalSpan != 0.0);
-        julia.setEnabled (picked && inRange && view.mode == "mandelbrot");
+        const bool centreJulia = view.mode == "julia";
+        julia.setButtonText (centreJulia ? "Julia centered" : "Julia at point");
+        julia.setTooltip (centreJulia ? "Centre Julia on (0, 0) without changing zoom, filters or the Julia parameter"
+                                     : "Use the selected Mandelbrot point as the Julia parameter");
+        julia.setEnabled (centreJulia ? view.x != 0.0 || view.y != 0.0
+                                      : picked && inRange && view.mode == "mandelbrot");
         const auto sample = picked ? cell (selected) : Matrix::Cell {};
         soloColour.setEnabled (displayColour.has_value() || (picked && cellColour (sample).has_value()));
         soloColour.setButtonText (displayColour ? "Show all colours" : "Solo colour");
@@ -1966,6 +1978,26 @@ private:
                     << juce::String (view.juliaImag, 5) << ")";
         else
             message << separator << "Select a cell or drag an area";
+        juce::String scales;
+        if (isPairedFractalMode (view.mode))
+        {
+            const auto appendScale = [&scales] (const auto& data)
+            {
+                scales << (data.mode == "julia" ? "J. autoscale " : "M. autoscale ")
+                       << juce::String (data.span / 3.0, 8);
+                if (data.verticalSpan != data.span)
+                    scales << " / " << juce::String (data.verticalSpan / 3.0, 8);
+            };
+            appendScale (matrix);
+            if (comparisonVisible && comparison && areLinkedFractals (view.mode, comparison->viewport.mode))
+            {
+                scales << separator;
+                appendScale (comparison->matrix);
+            }
+            if (! picked && pendingArea.isEmpty() && transferError.isEmpty())
+                message << "\n" << scales;
+        }
+        editBounds.setTooltip (scales);
         details.setText (message, juce::dontSendNotification);
         details.setTooltip (message);
     }

@@ -5872,6 +5872,8 @@ public:
                             boundsOk = boundsOk && near ("centreX", -1.254)
                                 && near ("centreY", 0.3628) && near ("span", 0.12)
                                 && near ("fractalVerticalSpan", 0.14);
+                            auto* bounds = findLabButton (*view, "Bounds...");
+                            boundsOk = boundsOk && bounds && bounds->getTooltip() == "M. autoscale 0.04000000 / 0.04666667";
                         }
                         if (boundsDialog->isCurrentlyModal())
                             boundsDialog->exitModalState (0);
@@ -6032,7 +6034,25 @@ public:
                 drag ({280.0f, 85.0f}, {400.0f, 225.0f});
                 switchOk = switchOk && press ("Preserve area") && eventCount() > 0;
                 const auto juliaReading = panel.previewHashForTest();
-                switchOk = switchOk && press ("Work on Mandelbrot") && press ("Left")
+                const auto real = panel.getParameterNumberForTest ("juliaReal");
+                const auto imag = panel.getParameterNumberForTest ("juliaImag");
+                bool centred = press ("Up") && press ("Zoom out") && press ("Julia centered")
+                    && panel.getParameterNumberForTest ("centreX") == 0.0
+                    && panel.getParameterNumberForTest ("centreY") == 0.0
+                    && panel.getParameterNumberForTest ("span") == 6.0
+                    && panel.getParameterNumberForTest ("juliaReal") == real
+                    && panel.getParameterNumberForTest ("juliaImag") == imag
+                    && panel.getParameterChoiceTextForTest ("fractalArea") == "Preserve area"
+                    && ! press ("Julia centered");
+                auto* boundsButton = findLabButton (*view, "Bounds...");
+                centred = centred && boundsButton && boundsButton->getTooltip().contains ("J. autoscale 2.00000000")
+                    && boundsButton->getTooltip().contains ("M. autoscale 1.00000000")
+                    && press ("Back") && panel.getParameterNumberForTest ("centreX") == 0.75
+                    && panel.getParameterNumberForTest ("centreY") != 0.0
+                    && press ("Back") && press ("Back") && panel.previewHashForTest() == juliaReading;
+                if (! centred)
+                    std::cout << "FAIL Julia centring, paired autoscale or undo\n";
+                switchOk = switchOk && centred && press ("Work on Mandelbrot") && press ("Left")
                     && press ("Work on Julia") && press ("J. back")
                     && panel.getParameterChoiceTextForTest ("mode") == "Julia"
                     && panel.getParameterNumberForTest ("centreX") == 0.0
