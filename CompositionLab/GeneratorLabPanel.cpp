@@ -3720,6 +3720,7 @@ private:
         branchPalette.updateContent();
         viewChoice.setItemEnabled (5, ! paletteRows.empty());
         lastBranch = stage.drawing.lastBranch;
+        objectCount = stage.drawing.objectCount;
         drawingErrorText = stage.error;
         voiceErrorText = juce::String (stage.drawing.voiceError);
         branch.setRange (-1, static_cast<double> (lastBranch));
@@ -3749,16 +3750,19 @@ private:
     void updateBranch()
     {
         activeBranch = static_cast<std::int64_t> (branch.getValue());
-        std::int64_t count = 0;
+        size_t count = 0;
         for (size_t index = 0; index < branches.size(); ++index)
             if (shape.segmentVisible (index))
                 ++count;
         const juce::String range = "Branches 0–" + juce::String (static_cast<juce::int64> (lastBranch));
         const auto error = drawingColour.getSelectedId() == 5 && voiceErrorText.isNotEmpty()
             ? voiceErrorText : drawingErrorText;
+        const auto generated = objectCount > 1 && count == branches.size()
+            ? juce::String ((int) (count + objectCount)) + " points / " + juce::String ((int) objectCount) + " objects   "
+            : juce::String();
         summary.setText (error.isNotEmpty() ? error
             : count == 0 ? "No visible segments  ·  " + range
-                         : juce::String (static_cast<juce::int64> (count)) + " segments  ·  " + range,
+                         : generated + juce::String (static_cast<juce::int64> (count)) + " segments  ·  " + range,
             juce::dontSendNotification);
         allBranches.setEnabled (activeBranch >= 0);
         coordinates.setText ({}, juce::dontSendNotification);
@@ -3886,6 +3890,7 @@ private:
     std::vector<std::vector<guerrero::VoiceId>> assignedVoices;
     std::int64_t activeBranch = -1;
     std::int64_t lastBranch = 0;
+    size_t objectCount = 1;
     int generation, maxGeneration;
     std::function<Stage (int, int, const juce::StringArray&)> loadStage;
     juce::StringArray splitRows;
@@ -7834,6 +7839,7 @@ void GeneratorLabPanel::showGrammarModels()
     juce::PopupMenu menu;
     menu.addItem ("Campos Example 1", [safe] { if (safe != nullptr) safe->loadGrammarPreset (1); });
     menu.addItem ("Campos Example 1 (3 iterations)", [safe] { if (safe != nullptr) safe->loadGrammarPreset (3); });
+    menu.addItem ("Campos five-object tree", [safe] { if (safe != nullptr) safe->loadGrammarPreset (3, true); });
     menu.addItem ("Reset grammar to Lab defaults", [safe] { if (safe != nullptr) safe->loadGrammarPreset (0); });
     menu.addSeparator();
     menu.addItem ("Add current model", [safe] { if (safe != nullptr) safe->addGrammarModel(); });
@@ -7861,23 +7867,35 @@ void GeneratorLabPanel::showGrammarModels()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&grammarModelsButton));
 }
 
-bool GeneratorLabPanel::loadGrammarPreset (int passes)
+bool GeneratorLabPanel::loadGrammarPreset (int passes, bool radial)
 {
     const auto* generator = registry.find ("l-system");
     if (selectedId() != "l-system" || generator == nullptr)
         return false;
 
-    const auto grammar = grammarPreset (passes);
+    auto grammar = grammarPreset (passes);
+    if (radial)
+    {
+        using guerrero::generator::GeneratorParam;
+        grammar["axiom"] = GeneratorParam::makeText ("F+[F]");
+        grammar["rules"] = GeneratorParam::makeText ("F=F[+F-F[-F+F]+F-F[+F]]");
+    }
     if (passes > 0)
     {
         const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
-        setParameterBoolean ("lsystemPlusRight", true, false);
+        setParameterBoolean ("lsystemPlusRight", ! radial, false);
+        setParameterNumber ("lsystemObjects", radial ? 5 : 1, false);
+        setParameterNumber ("lsystemAdvanceZ", radial ? 72 : 0, false);
+        setParameterNumber ("lsystemAdvanceY", 0, false);
+        setParameterNumber ("lsystemAdvanceX", 0, false);
         setParameterNumber ("angleDegrees", 45, false);
         for (const auto* key : {"iterationAngleDegrees", "phiDegrees", "xAngleDegrees", "globalRotateX",
                                 "globalRotateY", "globalRotateZ", "stepNoise", "thetaNoise", "phiNoise", "xAngleNoise"})
             setParameterNumber (key, 0, false);
         setParameterNumber ("stepLength", 10, false);
-        setParameterNumber ("lsystemSystemScale", 1, false);
+        setParameterNumber ("lsystemSystemScale", radial ? 5 : 1, false);
+        if (radial)
+            setParameterNumber ("globalRotateZ", -90, false);
         setParameterChoice ("globalRotationOrder", "zyx", false);
         setParameterNumber ("branchContractor", 0.618, false);
     }

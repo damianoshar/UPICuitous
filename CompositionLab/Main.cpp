@@ -3361,7 +3361,31 @@ public:
             const auto file = destination.getFile();
             const auto defaultHash = panel.previewHashForTest();
             const juce::TemporaryFile threePassSettings (".json");
-            bool presetsOk = panel.setParameterText ("localRulesW", "F")
+            const bool radial = panel.loadGrammarPresetForTest (3, true)
+                && panel.getParameterNumberForTest ("lsystemObjects") == 5
+                && panel.getParameterNumberForTest ("lsystemAdvanceZ") == 72
+                && panel.writeExpandedGrammarForTest (file) && file.loadFileAsString().length() == 2925
+                && panel.previewEvents() && panel.previewEvents()->size() == 5120;
+            bool radialSummary = false;
+            if (auto* work = findLabButton (panel, "Work L-system..."))
+                work->onClick();
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent()))
+            {
+                for (auto* child : dialog->getContentComponent()->getChildren())
+                    if (auto* label = dynamic_cast<juce::Label*> (child);
+                        label && label->getTitle() == "L-system work summary")
+                        radialSummary = label->getText().contains ("5125 points / 5 objects")
+                            && label->getText().contains ("5120 segments");
+                dialog->exitModalState (0);
+            }
+            if (! radialSummary)
+                std::cout << "FAIL five-object tree work view count\n";
+            const auto radialHash = panel.previewHashForTest();
+            const juce::TemporaryFile radialFile (".json");
+            bool presetsOk = radial && radialSummary && panel.saveGeneratorSettingsForTest (radialFile.getFile())
+                && panel.loadGrammarPresetForTest (1) && panel.getParameterNumberForTest ("lsystemObjects") == 1
+                && panel.loadGeneratorSettingsForTest (radialFile.getFile()) && panel.previewHashForTest() == radialHash
+                && panel.setParameterText ("localRulesW", "F")
                 && panel.setParameterNumber ("stepNoise", 0.25)
                 && panel.setParameterNumber ("globalRotateX", 35)
                 && panel.loadGrammarPresetForTest (1)
@@ -3767,6 +3791,15 @@ public:
                  && panel.previewHashForTest() != zyx
                  && panel.setParameterChoice ("globalRotationOrder", "zyx")
                  && panel.previewHashForTest() == zyx;
+            recipe["globalRotateX"] = GeneratorParam::makeNumber (0);
+            recipe["lsystemObjects"] = GeneratorParam::makeInteger (2);
+            recipe["lsystemAdvanceX"] = GeneratorParam::makeNumber (90);
+            recipe["lsystemAdvanceY"] = GeneratorParam::makeNumber (90);
+            recipe["globalRotationOrder"] = GeneratorParam::makeText ("xyz");
+            guerrero::generator::LSystemDrawing copies;
+            ok = ok && engine.draw (recipe, 12345, copies).empty() && copies.segments.size() == 6
+                && std::abs (copies.segments[0].to.y - 0.1) < 1e-10
+                && std::abs (copies.segments[3].to.x - 0.1) < 1e-10;
             recipe["globalRotationOrder"] = GeneratorParam::makeText ("xxy");
             ok = ok && ! engine.generate (recipe, 12345).success;
             std::cout << (ok ? "L-system rotation: whole-shape rotation, axis order and degenerate projection"
