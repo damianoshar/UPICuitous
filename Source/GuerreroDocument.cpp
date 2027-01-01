@@ -170,6 +170,11 @@ namespace upic
             for (const auto& chordPitch : e.chord)
                 h.signedInteger ((std::int64_t) chordPitch.value);
             h.real (e.dynamics);
+            if (! legacy && e.sustain.code())
+            {
+                h.text ("sustain");
+                h.integer (e.sustain.code());
+            }
             h.integer (e.articulation);
             h.integer (e.flags);
             h.boolean (e.rhythmicProvenance.has_value());

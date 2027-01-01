@@ -180,7 +180,9 @@ void GuerreroEventRenderer::noteOn (const GuerreroCommand& command,
     target->releasing = false;
     target->phase01 = 0.0;
     target->increment = command.frequencyHz / sampleRate;
-    target->gain = kVoiceGain * std::clamp (command.velocity, 0.0f, 1.0f);
+    target->attackLevel = std::clamp (command.velocity, 0.0f, 1.0f);
+    target->sustain = command.sustain;
+    target->gain = command.sustain.shape.levels[0] ? kVoiceGain : kVoiceGain * target->attackLevel;
     target->envelope = 0.0f;
     target->eventId = command.eventId;
     target->secondLayer = command.secondLayer;
@@ -452,7 +454,9 @@ bool GuerreroEventRenderer::render (const GuerreroScheduleSnapshot* schedule,
                     voice.phase01 -= std::floor (voice.phase01);
             }
 
-            mix += oscillator * voice.envelope * hostEnvelope * voice.gain;
+            const float gain = voice.sustain.shape.levels[0]
+                ? voice.gain * (float) voice.sustain.level (position, voice.attackLevel) : voice.gain;
+            mix += oscillator * voice.envelope * hostEnvelope * gain;
         }
 
         if (std::abs (mix) > 1.0e-9f)

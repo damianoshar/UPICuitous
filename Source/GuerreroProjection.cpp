@@ -431,13 +431,31 @@ GuerreroProjectionResult projectCompositionEvents (
             report ("contour", "Linked source curve amplitude contour omitted");
 
         const float pressure = (float) std::clamp (event.dynamics, 0.0, 1.0);
+        std::array<double, 4> boundaries {};
+        const auto count = event.sustain.changes();
+        boundaries[count] = endSeconds;
+        for (size_t i = 0; i < count; ++i)
+            if (! beatsToSeconds (event.sustainBeat (i), composition, fallbackBpm, boundaries[i], conversionError))
+            {
+                skip ("time", conversionError);
+                return;
+            }
         auto projectTone = [&] (const guerrero::QuarterTonePitch& pitch)
         {
             const double frequency = pitch.toHz (440.0);
             GuerreroImportArc arc;
             arc.points.push_back ({ startSeconds, frequency, pressure });
-            arc.points.push_back ({ endSeconds, frequency, pressure });
-            arc.intensity = pressure;
+            auto level = pressure;
+            for (size_t i = 0; i < count; ++i)
+            {
+                const double at = std::clamp (boundaries[i], arc.points.back().t, endSeconds);
+                const double next = std::clamp (boundaries[i + 1], at, endSeconds);
+                arc.points.push_back ({ at, frequency, level });
+                level = event.sustain.levels[i] / 127.0f;
+                arc.points.push_back ({ std::min (at + 0.005, next), frequency, level });
+            }
+            arc.points.push_back ({ endSeconds, frequency, level });
+            arc.intensity = count ? 1.0f : pressure;
             arc.documentBinding.sourceEventId = event.id;
             arc.documentBinding.sourceIsSecondLayer = secondLayer;
             result.arcs.push_back (std::move (arc));

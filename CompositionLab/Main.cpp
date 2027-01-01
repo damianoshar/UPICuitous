@@ -11270,7 +11270,8 @@ public:
                     note.duration = {1, 1};
                     note.pitch = guerrero::QuarterTonePitch {80};
                     note.chord.push_back (guerrero::QuarterTonePitch {94});
-                    note.dynamics = 0.6;
+                    note.dynamics = i == 1 ? 0.0 : 0.6;
+                    note.sustain.levels[0] = 100;
                     (i == 2 ? colours.secondLayer : colours.events).push_back (note);
                 }
                 upic::GuerreroDocument doc;
@@ -11316,7 +11317,8 @@ public:
                     ok &= ! playing;
                 }
                 ok &= doc.composition().events[0].dynamics == 0.6
-                   && doc.composition().secondLayer[0].dynamics == 0.6;
+                   && doc.composition().secondLayer[0].dynamics == 0.6
+                   && doc.composition().secondLayer[0].sustain.levels[0] == 100;
             }
             guerrero::Composition score;
             score.tempoMap = {{{4, 1}, 60.0}, {{0, 1}, 120.0}, {{4, 1}, 90.0}};
@@ -13854,6 +13856,52 @@ private:
             std::cout << "FAIL written dynamics round-trip, playback preservation or MusicXML\n";
         ok = ok && marksOk;
 
+        {
+            auto held = score;
+            held.events.resize (2);
+            held.events[0].duration = {4, 1};
+            held.events[0].chord = {{64}, {68}};
+            held.events[0].materialId = held.secondLayer[0].materialId = 12;
+            held.events[1].materialId = 9;
+            held.secondLayer[0].duration = {2, 1};
+            upic::GuerreroDocument doc;
+            doc.setComposition (held);
+            auto editor = std::make_unique<CompositionLabComponent>();
+            editor->setSize (1280, 900);
+            editor->setDocument (&doc);
+            const auto select = [&]
+            {
+                return editor->selectEventInScoreForTest (false, 0)
+                    && editor->selectEventInScoreForTest (false, 1, true)
+                    && editor->selectEventInScoreForTest (true, 0, true);
+            };
+            const auto before = doc.identity();
+            const auto history = doc.undoCount();
+            const auto& result = doc.composition();
+            bool sustained = select() && ! editor->sustainForTest ("0", false)
+                && ! editor->sustainForTest ("23,128", false)
+                && ! editor->sustainForTest ("2,3,4,5", false)
+                && doc.identity() == before && doc.undoCount() == history
+                && editor->sustainForTest ("96, 16, 110", true, 12)
+                && doc.identity() != before && doc.undoCount() == history + 1
+                && result.events.size() == 2 && result.secondLayer.size() == 2
+                && result.events[0].chord == held.events[0].chord
+                && result.events[0].duration == held.events[0].duration
+                && result.events[0].dynamics == held.events[0].dynamics
+                && result.events[0].sustain.retrograde && result.events[0].sustain.levels[2] == 110
+                && result.events[0].sustain.code() == result.secondLayer[0].sustain.code()
+                && ! result.events[1].sustain.changes() && ! result.secondLayer[1].sustain.changes();
+            const auto changed = doc.identity();
+            const auto file = guerrero::saveComposition (result);
+            const auto read = guerrero::loadComposition (file.text);
+            sustained = sustained && file.success && read.success
+                && read.composition.secondLayer[0].sustain.code() == result.secondLayer[0].sustain.code()
+                && select() && editor->sustainForTest ("", false)
+                && ! result.events[0].sustain.changes() && ! result.secondLayer[0].sustain.changes()
+                && doc.undo() && doc.identity() == changed && doc.undo() && doc.identity() == before;
+            std::cout << (sustained ? "OK" : "FAIL") << " sustained dynamics: chord, material, layers, reload and undo\n";
+            ok = ok && sustained;
+        }
         // Measure the opening of each rendered wedge independently of the label font.
         auto hairpinScore = score;
         hairpinScore.events = {note (1, 0, 60, 0.25), note (2, 2, 64, 0.75), note (3, 4, 60, 0.25)};
@@ -13893,6 +13941,11 @@ private:
         hairpinsOk = hairpinsOk && openings().empty();
         hairpinScore.secondLayer.clear();
         hairpinsOk = hairpinsOk && openings().empty();
+        hairpinScore.events.resize (1);
+        hairpinScore.events[0].duration = {6, 1};
+        hairpinScore.events[0].sustain.levels[0] = 110;
+        const auto internal = openings();
+        hairpinsOk = hairpinsOk && internal.size() > 20 && internal.front() < internal.back();
         if (! hairpinsOk)
             std::cout << "FAIL dynamic hairpin direction, voice, layer or equal levels\n";
         ok = ok && hairpinsOk;

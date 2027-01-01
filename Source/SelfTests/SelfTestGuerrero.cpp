@@ -2651,6 +2651,35 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Guerrero renderer: silence after the release");
     }
 
+    {
+        auto held = c;
+        held.events = {note (1, 1, 0, 1, 6, 1, false, 220)};
+        held.events[0].sustain.levels = {32, 96, 0};
+        const auto shaped = upic::buildGuerreroSchedule (held, options);
+        // 30/23 and 90/23 beats. The tempo halves at beat two.
+        t.check (shaped.success && shaped.commands.size() == 2
+                 && shaped.commands.front().sustain.starts[0] == 652
+                 && shaped.commands.front().sustain.starts[1] == 2913,
+                 "Guerrero schedule: two internal levels across a tempo change, one attack");
+        upic::GuerreroScheduleSnapshot snap;
+        snap.generation = 1;
+        snap.commands = shaped.commands;
+        upic::GuerreroEventRenderer renderer;
+        renderer.prepare (1000.0);
+        juce::AudioBuffer<float> audio (2, 4000);
+        audio.clear();
+        renderer.render (&snap, nullptr, true, 4000, audio.getWritePointer (0), audio.getWritePointer (1));
+        const auto peak = audio.getMagnitude (0, 100, 400);
+        t.check (peak > 0 && std::abs (audio.getMagnitude (0, 700, 400) / peak - 32.0 / 127) < 0.001
+                 && std::abs (audio.getMagnitude (0, 3000, 400) / peak - 96.0 / 127) < 0.001,
+                 "Guerrero renderer: sustained dynamics follow the live score");
+        const auto projected = upic::projectCompositionEvents (held, 10.0);
+        t.check (projected.success && projected.arcs.size() == 1 && projected.arcs.front().points.size() == 6
+                 && std::abs (projected.arcs.front().points[2].i - 32.0 / 127) < 0.00001
+                 && std::abs (projected.arcs.front().points[3].t - 67.0 / 23) < 0.00001,
+                 "Guerrero projection: a single arc carries both dynamic transitions");
+    }
+
     // P0.2c: when the snapshot provides the host material, the renderer uses
     // its waveform and envelope instead of the fallback sine.
     {

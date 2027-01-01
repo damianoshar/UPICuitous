@@ -3138,6 +3138,8 @@ namespace upic
                 event.startTime = edited.startTime;
                 event.duration = edited.duration;
                 event.pitch = edited.pitch;
+                if (! event.pitch)
+                    event.sustain = {};
                 if (event.dynamics != edited.dynamics)
                     event.notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
                 event.dynamics = edited.dynamics;

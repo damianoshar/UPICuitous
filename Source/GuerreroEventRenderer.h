@@ -98,6 +98,8 @@ namespace upic
             double phase01 = 0.0;   // one cycle = 1
             double increment = 0.0; // cycles per sample
             float gain = 0.0f;
+            float attackLevel = 0.0f;
+            guerrero::SustainPlayback sustain {};
             float envelope = 0.0f;  // built-in attack/release
             std::int64_t eventId = 0;
             bool secondLayer = false;

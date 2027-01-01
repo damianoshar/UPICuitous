@@ -537,6 +537,7 @@ bool samePouredShape (const guerrero::MusicalEvent& a,
         && a.pitch == b.pitch
         && a.chord == b.chord
         && a.dynamics == b.dynamics
+        && a.sustain.code() == b.sustain.code()
         && a.articulation == b.articulation
         && a.flags == b.flags;
 }
@@ -3437,7 +3438,7 @@ std::set<guerrero::MaterialId> CompositionLabComponent::playbackMaterials() cons
         const auto& score = tupletMeshPreview != nullptr ? *tupletMeshPreview : document->composition();
         for (const auto* layer : { &score.events, &score.secondLayer })
             for (const auto& event : *layer)
-                if (! event.isRest() && ! event.isGraceNote() && event.dynamics > 0)
+                if (! event.isRest() && ! event.isGraceNote() && (event.dynamics > 0 || event.sustain.changes()))
                     ids.insert (event.materialId);
     }
     return ids;
@@ -3488,7 +3489,10 @@ void CompositionLabComponent::togglePlayback()
         for (auto* layer : { &filtered->events, &filtered->secondLayer })
             for (auto& event : *layer)
                 if (mutedMaterials.count (event.materialId))
+                {
                     event.dynamics = 0.0;
+                    event.sustain = {};
+                }
     }
     const auto& composition = filtered ? *filtered : source;
 
@@ -5749,6 +5753,7 @@ void CompositionLabComponent::makeSelectedGraceNotes()
         });
         if (event == events.end() || event->isRest() || event->isGraceNote())
             continue;
+        event->sustain = {};
         event->notationFlags |= guerrero::MusicalEvent::kFlagGraceNote;
         event->duration = guerrero::RationalBeatTime (0, 1);
         event->rhythmicProvenance.reset();
@@ -6567,7 +6572,8 @@ namespace expressionMenu
     constexpr int removeRepeats = writtenOffset + (int) guerrero::WrittenDynamic::Ff;
     constexpr int balance = removeRepeats + 1;
     constexpr int contour = balance + 1;
-    constexpr int pattern = contour + 1;
+    constexpr int sustain = contour + 1;
+    constexpr int pattern = sustain + 1;
     constexpr int buildPattern = pattern + 1;
     constexpr int mouseMode = buildPattern + 1;
     constexpr int openPalette = mouseMode + 1;
@@ -6950,6 +6956,8 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
         menu.addSeparator();
         menu.addItem (buildPattern, "Build pattern from selection", hasPitchedSelection);
         menu.addItem (pattern, "Apply pattern...", hasPitchedSelection);
+        menu.addItem (sustain, "Sustained dynamics...", std::any_of (selected.begin(), selected.end(),
+            [] (const auto& event) { return event.pitch && ! event.isGraceNote(); }));
         menu.addItem (balance, "Balance dynamics...", hasPitchedSelection);
         menu.addItem (contour, "Follow pitch contour...", hasPitchedSelection);
         menu.addItem (removeRepeats, "Hide repeated dynamics");
@@ -6972,6 +6980,8 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
                 safe->buildDynamicsPattern (material);
             else if (item == pattern)
                 safe->showDynamicsPattern (material);
+            else if (item == sustain)
+                safe->showSustain (material);
             else if (item == balance || item == contour)
                 safe->showDynamicsShape (item == contour, material);
             else if (item == removeRepeats)
@@ -6979,6 +6989,85 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
             else
                 safe->chooseExpressionMark (item, material, byMouse);
         });
+}
+
+void CompositionLabComponent::showSustain (std::optional<guerrero::MaterialId> material)
+{
+    const auto notes = selectedPitchedEvents (material);
+    const auto first = std::find_if (notes.begin(), notes.end(), [] (auto* note) { return ! note->isGraceNote(); });
+    if (first == notes.end())
+        return;
+    const auto shape = (*first)->sustain;
+    juce::StringArray levels;
+    for (size_t i = 0; i < shape.changes(); ++i)
+        levels.add (juce::String ((int) shape.levels[i]));
+    auto* window = new juce::AlertWindow ("Sustained dynamics",
+        "Keep each attack. Enter one to three later levels (1 to 127) for two to four spans. "
+        "Only the first weights needed are used. The fields start from the first selected pitched note.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("levels", levels.joinIntoString (", "), "Levels after attack");
+    window->addComboBox ("weights", {"Forward   5 : 10 : 8 : 3", "Retrograde   3 : 8 : 10 : 5"}, "Duration weights");
+    window->getComboBoxComponent ("weights")->setSelectedId (shape.retrograde ? 2 : 1, juce::dontSendNotification);
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Clear changes", 2);
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window), material,
+         owner = document, revision = document->revision(), selected = scoreView.selectedEvents()] (int choice)
+        {
+            if (choice == 0 || ! safe || ! dialog || safe->document != owner
+                || owner->revision() != revision || safe->scoreView.selectedEvents() != selected)
+                return;
+            const auto text = dialog->getTextEditorContents ("levels").trim();
+            if (choice == 1 && text.isEmpty())
+            {
+                safe->status.setText ("Enter later levels or choose Clear changes.", juce::dontSendNotification);
+                return;
+            }
+            safe->setSustain (choice == 2 ? juce::String() : text,
+                              dialog->getComboBoxComponent ("weights")->getSelectedId() == 2, material);
+        }), true);
+}
+
+bool CompositionLabComponent::setSustain (const juce::String& text, bool reverse,
+                                          std::optional<guerrero::MaterialId> material)
+{
+    guerrero::SustainDynamics shape;
+    if (text.isNotEmpty())
+    {
+        const auto tokens = juce::StringArray::fromTokens (text, ",", {});
+        size_t index = 0;
+        for (const auto& token : tokens)
+        {
+            std::uint32_t level = 0;
+            if (index >= shape.levels.size() || ! readFilterId (token.trim().toStdString(), 1, level) || level > 127)
+            {
+                status.setText ("Use one to three comma-separated levels from 1 to 127.", juce::dontSendNotification);
+                return false;
+            }
+            shape.levels[index++] = static_cast<uint8_t> (level);
+        }
+        shape.retrograde = reverse;
+    }
+    int changed = 0;
+    for (auto* note : selectedPitchedEvents (material))
+    {
+        if (note->isGraceNote() || note->sustain.code() == shape.code())
+            continue;
+        note->sustain = shape;
+        ++changed;
+    }
+    if (! changed)
+    {
+        status.setText ("No sustained notes needed changing.", juce::dontSendNotification);
+        return true;
+    }
+    if (! recordDocumentChange ("Edit sustained dynamics"))
+        return false;
+    refreshAfterEdit();
+    status.setText ("Updated sustained dynamics on " + juce::String (changed) + " events.", juce::dontSendNotification);
+    return true;
 }
 
 void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<guerrero::MaterialId> material)

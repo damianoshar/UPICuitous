@@ -56,6 +56,7 @@ namespace upic
         double frequencyHz = 0.0;
         float velocity = 1.0f;
         bool secondLayer = false;
+        guerrero::SustainPlayback sustain {};
     };
 
     struct GuerreroScheduleOptions

@@ -386,6 +386,8 @@ public:
                                       const juce::String& shortest = {}, const juce::String& longest = {},
                                       const juce::String& every = "0")
     { return applyDynamicsPattern (text, material, shortest, longest, every); }
+    bool sustainForTest (const juce::String& text, bool reverse, std::optional<guerrero::MaterialId> material = {})
+    { return setSustain (text, reverse, material); }
     bool shapeDynamicsForTest (bool contour, const juce::String& a, const juce::String& b,
                                std::optional<guerrero::MaterialId> material = std::nullopt, bool smooth = false,
                                bool separate = false, const juce::String& sections = {})
@@ -458,6 +460,8 @@ private:
                                                    guerrero::RationalBeatTime shortest = {},
                                                    guerrero::RationalBeatTime longest = {});
     bool buildDynamicsPattern (std::optional<guerrero::MaterialId> material);
+    void showSustain (std::optional<guerrero::MaterialId> material);
+    bool setSustain (const juce::String&, bool reverse, std::optional<guerrero::MaterialId> material);
     void showDynamicsPattern (std::optional<guerrero::MaterialId> material);
     bool applyDynamicsPattern (const juce::String& text, std::optional<guerrero::MaterialId> material,
                                const juce::String& shortest, const juce::String& longest, const juce::String& every);

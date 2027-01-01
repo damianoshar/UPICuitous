@@ -218,6 +218,16 @@ GuerreroScheduleResult buildGuerreroSchedule (
             return false;
         }
 
+        guerrero::SustainPlayback sustain;
+        for (size_t i = 0; i < event.sustain.changes(); ++i)
+        {
+            const auto beat = event.startTime + event.duration * event.sustain.boundary (i);
+            long double seconds = 0;
+            if (! beatToSeconds (beat, composition, options, seconds, result.error)
+                || ! toSample (seconds, options.sampleRate, sustain.starts[i], result.error))
+                return false;
+        }
+        sustain.prepare (event.sustain, off, options.sampleRate);
         const float velocity = (float) std::clamp (event.dynamics, 0.0, 1.0);
         auto addTone = [&] (const guerrero::QuarterTonePitch& pitch)
         {
@@ -230,7 +240,7 @@ GuerreroScheduleResult buildGuerreroSchedule (
 
             commands.push_back ({ on, off - on, GuerreroCommandKind::NoteOn,
                                   (std::int64_t) event.voiceId, (std::int64_t) event.id,
-                                  frequency, velocity, secondLayer });
+                                  frequency, velocity, secondLayer, sustain });
             commands.push_back ({ off, 0, GuerreroCommandKind::NoteOff,
                                   (std::int64_t) event.voiceId, (std::int64_t) event.id,
                                   frequency, velocity, secondLayer });

@@ -2710,7 +2710,7 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
                     drawDurationStroke (g, area, x, end, clip.getY() + 2, 2, secondLayer);
                 }
             }
-            if (! event.hasDynamicMark() || x < area.getX() || x >= area.getRight())
+            if (! event.hasDynamicMark() || (x < area.getX() && ! event.sustain.changes()) || x >= area.getRight())
                 continue;
             int y = clip.getY() + (rulerLines ? 5 : 0);
             if (lanes)
@@ -2741,15 +2741,24 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
                 if (y < clip.getY() || y + height > clip.getBottom())
                     continue;
             }
-            auto& mark = marks[{(int) x, y}];
-            const int level = (int) std::lround (event.dynamics * 127.0);
-            if (! mark.labels.isEmpty() && (mark.voice != (int) event.voiceId
-                || mark.overlay != secondLayer || mark.level != level))
-                mark.ambiguous = true;
-            mark.voice = (int) event.voiceId;
-            mark.overlay = secondLayer;
-            mark.level = level;
-            mark.labels.addIfNotAlreadyThere (guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()));
+            const auto addMark = [&] (float at, double dynamics, guerrero::WrittenDynamic written)
+            {
+                if (at < area.getX() || at >= area.getRight())
+                    return;
+                auto& mark = marks[{(int) at, y}];
+                const int level = (int) std::lround (dynamics * 127.0);
+                if (! mark.labels.isEmpty() && (mark.voice != (int) event.voiceId
+                    || mark.overlay != secondLayer || mark.level != level))
+                    mark.ambiguous = true;
+                mark.voice = (int) event.voiceId;
+                mark.overlay = secondLayer;
+                mark.level = level;
+                mark.labels.addIfNotAlreadyThere (guerrero::dynamicMarkName (dynamics, written));
+            };
+            addMark (x, event.dynamics, event.writtenDynamic());
+            for (size_t i = 0; i < event.sustain.changes(); ++i)
+                addMark (xForTime (event.sustainBeat (i)), event.sustain.levels[i] / 127.0,
+                         guerrero::WrittenDynamic::Automatic);
         }
     };
     collect (composition->events, false);
