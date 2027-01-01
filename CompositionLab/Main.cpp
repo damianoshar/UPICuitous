@@ -8034,7 +8034,7 @@ public:
             view.setPlotPointerForTest (chordTone);
             ok = ok && view.pointerPitchText().isEmpty();
             view.setShowPointerPitch (true);
-            ok = ok && view.pointerPitchText() == "A4   90 q.t.   440.00 Hz";
+            ok = ok && view.pointerPitchText() == "A4   90 q.t.   440.00 Hz   N: 70";
             view.setShowStaff (true);
             ok = ok && view.pointerPitchText().isEmpty();
             view.setShowStaff (false);
@@ -8043,6 +8043,28 @@ public:
             view.setShowPitch (true);
             view.setPlotPointerForTest ({300.0f, 375.0f});
             ok = ok && view.pointerPitchText().isEmpty();
+            score.rhythmGrids = {{1, {{0, {4, 4, 4, 4}}}}, {2, {{0, {8, 8, 8, 8}}}}};
+            score.events[0].pitch = guerrero::QuarterTonePitch {94};
+            score.events[0].chord = {{106}, {126}};
+            score.events[0].notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
+            score.secondLayer[0].id = score.events[0].id;
+            score.events[0].startTime = {1, 1};
+            view.setComposition (&score);
+            view.selectEventForTest (false, 0);
+            const auto names = view.selectedPitchInformation();
+            bool coordinates = view.eventReadoutForTest().contains ("B4 F5 Eb6  N: 72")
+                && names.contains ("F5   106 q.t.") && names.contains ("N: 78")
+                && names.contains ("Eb6   126 q.t.") && names.contains ("N: 88");
+            view.selectEventForTest (true, 0, true);
+            coordinates = coordinates && view.selectionRangeText() == "Y voices 1-2  X slots 5-9";
+            score.secondLayer[0].startTime = {2, 1};
+            view.setComposition (&score, true);
+            coordinates = coordinates && view.selectionRangeText() == "Y voices 1-2  X slots 5-17";
+            view.selectEventForTest (true, 0, true);
+            coordinates = coordinates && view.selectionRangeText().isEmpty();
+            if (! coordinates)
+                std::cout << "FAIL Campos N or selection coordinates " << names << '\n';
+            ok = ok && coordinates;
             std::cout << (ok ? "Pitch information: display toggle, pointer, chord selection and both score layers"
                              : "FAIL pointer or selected pitch information") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
@@ -8942,7 +8964,7 @@ public:
             view.setShowPointerPitch (true);
             const auto chord = hover ({root.x, root.y + (other.y - root.y) * (17.0f / 8.0f)});
             const auto flatPitch = view.pointerPitchText();
-            bool pointerOk = flatPitch.startsWith ("Db-4   73 q.t.") && flatPitch.endsWith (" Hz");
+            bool pointerOk = flatPitch.startsWith ("Db-4   73 q.t.") && flatPitch.endsWith (" Hz   N: 61.5");
             view.setShowStaff (true);
             const auto staffRoot = view.eventBounds (0).getCentre();
             // E3 to written D4 spans six diatonic steps at five pixels each.

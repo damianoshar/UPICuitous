@@ -131,10 +131,17 @@ juce::String noteName (int quarterTone, bool preferFlats)
          + accidentalText (spelling.accidentalQuarters) + juce::String (spelling.octave);
 }
 
+// Frames 182850, 173053 and 173035 give B4=72, F5=78 and Eb6=88.
+// Interpolate half steps in N for pitches between semitones.
+juce::String camposNumber (guerrero::QuarterTonePitch pitch)
+{
+    return "N: " + juce::String (61.0 + (pitch.value - 72) * 0.5, pitch.value % 2 == 0 ? 0 : 1);
+}
+
 juce::String pitchInformation (guerrero::QuarterTonePitch pitch, bool preferFlats)
 {
     return noteName (pitch.value, preferFlats) + "   " + juce::String (pitch.value) + " q.t.   "
-        + juce::String (pitch.toHz(), 2) + " Hz";
+        + juce::String (pitch.toHz(), 2) + " Hz   " + camposNumber (pitch);
 }
 
 bool filterIncludes (const ScoreView::IdRanges& ranges, std::uint32_t id)
@@ -211,6 +218,7 @@ void ScoreView::setComposition (const guerrero::Composition* newComposition, boo
     const bool changed = newComposition != composition;
     durationTarget.reset();
     composition = newComposition;
+    cachedSelectionRange.reset();
     hoveredEvent = -1;
     if (changed && ! keepView)
     {
@@ -783,6 +791,7 @@ void ScoreView::clearSelection()
 {
     if (selection.empty()) return;
     selection.clear();
+    cachedSelectionRange.reset();
     if (onSelectionChanged) onSelectionChanged();
     repaint();
 }
@@ -804,6 +813,7 @@ void ScoreView::selectTreeEvents (const std::vector<EventRef>& events, bool isol
         for (const auto& event : events)
             treeFilter.emplace (event.secondLayer, event.id);
     selection = events;
+    cachedSelectionRange.reset();
     hoveredEvent = -1;
     cacheMonoDynamics();
     if (onSelectionChanged)
@@ -943,6 +953,7 @@ void ScoreView::selectEvent (bool secondLayer, int index, bool toggle)
         selection.clear();
         selection.push_back (ref);
     }
+    cachedSelectionRange.reset();
     if (onSelectionChanged)
         onSelectionChanged();
     grabKeyboardFocus();
@@ -1074,6 +1085,7 @@ void ScoreView::computeExtents()
                 { return event.id == ref.id; });
         };
         const auto before = selection.size();
+        cachedSelectionRange.reset();
         selection.erase (
             std::remove_if (selection.begin(), selection.end(),
                             [&stillThere] (const EventRef& ref)
@@ -1675,6 +1687,56 @@ juce::String ScoreView::pointerTupletText (const TupletGuides& guides) const
         + "  Position " + juce::String (position);
 }
 
+juce::String ScoreView::selectionRangeText() const
+{
+    if (composition == nullptr || selection.size() < 2)
+        return {};
+    if (cachedSelectionRange)
+        return *cachedSelectionRange;
+
+    // Slot numbers belong to a voice. Resolve the outer onsets separately
+    // for each grid, even when two voices start at precisely the same beat.
+    using namespace guerrero;
+    std::set<std::pair<bool, EventId>> selected;
+    for (const auto& ref : selection)
+        selected.emplace (ref.secondLayer, ref.id);
+    std::map<VoiceId, std::pair<RationalBeatTime, RationalBeatTime>> spans;
+    const auto collect = [&] (const auto& events, bool second)
+    {
+        for (const auto& event : events)
+        {
+            if (! selected.count ({second, event.id}))
+                continue;
+            auto& span = spans.try_emplace (event.voiceId, event.startTime, event.startTime).first->second;
+            span.first = std::min (span.first, event.startTime);
+            span.second = std::max (span.second, event.startTime);
+        }
+    };
+    collect (composition->events, false);
+    collect (composition->secondLayer, true);
+    if (spans.empty())
+        return {};
+    juce::String text;
+    text << "Y voices " << juce::String (spans.begin()->first) << "-" << juce::String (spans.rbegin()->first);
+    std::uint32_t low = 0, high = 0;
+    for (const auto& [voice, span] : spans)
+    {
+        const auto first = positionAtBeat (voice, span.first);
+        const auto last = span.first == span.second ? first : positionAtBeat (voice, span.second);
+        if (! first || ! last)
+        {
+            high = 0;
+            break;
+        }
+        low = low == 0 ? first->slot : std::min (low, first->slot);
+        high = std::max (high, last->slot);
+    }
+    if (high != 0)
+        text << "  X slots " << juce::String (low) << "-" << juce::String (high);
+    cachedSelectionRange = text;
+    return text;
+}
+
 juce::String ScoreView::selectedPitchInformation() const
 {
     if (composition == nullptr || selection.empty())
@@ -2164,6 +2226,8 @@ juce::String ScoreView::eventSummary (const guerrero::MusicalEvent& event, bool 
         text << "  " << noteName (event.pitch->value, event.prefersFlats()) << " (" << event.pitch->value << ")";
     else
         text << "  Rest";
+    if (event.pitch)
+        text << "  " << camposNumber (*event.pitch);
     if (! event.chord.empty())
         text << "  Chord (" << (int) event.chord.size() + 1 << ")";
     text << "  Material " << juce::String (event.materialId);
@@ -2940,7 +3004,7 @@ void ScoreView::paint (juce::Graphics& g)
                                                [] (const auto& ref) { return ref.secondLayer; });
         text = juce::String ((int) selection.size())
                + " events selected (" + juce::String (secondCount)
-               + " in layer 2)   [Del: delete selection, Esc: clear]";
+               + " in layer 2)   " + selectionRangeText() + "   [Del: delete selection, Esc: clear]";
     }
     else if (const auto* segment = findSelectedSegment())
     {
@@ -2978,6 +3042,8 @@ void ScoreView::paint (juce::Graphics& g)
             details << "   |   ";
         details << value;
     };
+    if (inspected != nullptr && selection.size() > 1)
+        appendDetail (selectionRangeText());
     appendDetail (pointerTimeText());
     appendDetail (pointerTupletText (tupletGuides));
     if (inspected != nullptr)

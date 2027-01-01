@@ -99,6 +99,7 @@ public:
     std::map<guerrero::RationalBeatTime, ScoreMatrixRow> scoreMatrix() const;
     std::vector<std::uint32_t> densityCounts() const;
     juce::String eventReadoutForTest() const;
+    juce::String selectionRangeText() const;
     juce::Colour eventColourForTest (const guerrero::MusicalEvent& event) const
     {
         return eventColour (event, juce::Colours::grey);
@@ -405,6 +406,7 @@ private:
     double viewTimeZoom = 1.0, viewTimeOffset = 0.0;
     double viewPitchZoom = 1.0, viewPitchOffset = 0.0;
     std::vector<EventRef> selection;
+    mutable std::optional<juce::String> cachedSelectionRange;
     std::set<std::pair<bool, guerrero::EventId>> treeFilter;
     guerrero::EventId selectedSegmentId = 0;
 
