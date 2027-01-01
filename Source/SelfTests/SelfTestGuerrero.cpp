@@ -16,6 +16,7 @@
 #include "../GuerreroProjection.h"
 #include "guerrero/core/Curves.h"
 #include "guerrero/core/CompositionIO.h"
+#include "guerrero/core/Modulation.h"
 #include "guerrero/core/GenerationProvenance.h"
 #include "guerrero/upic/GuerreroUpicPlan.h"
 #include "guerrero/upic/CompositionMusicXml.h"
@@ -2678,6 +2679,35 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  && std::abs (projected.arcs.front().points[2].i - 32.0 / 127) < 0.00001
                  && std::abs (projected.arcs.front().points[3].t - 67.0 / 23) < 0.00001,
                  "Guerrero projection: a single arc carries both dynamic transitions");
+        const auto checkModulation = [&] (guerrero::ModulationKind kind, double amount, bool mute)
+        {
+            guerrero::ModulationSpec spec;
+            spec.kind = kind;
+            spec.scale = amount;
+            const auto modulated = guerrero::modulateEvents (held.events, {}, spec);
+            if (! modulated.success)
+                return false;
+            auto changed = held;
+            changed.events = modulated.events;
+            const auto schedule = upic::buildGuerreroSchedule (changed, options);
+            const auto arcs = upic::projectCompositionEvents (changed, 10.0);
+            if (! schedule.success || schedule.commands.size() != 2 || ! arcs.success || arcs.arcs.size() != 1
+                || arcs.arcs.front().points.size() != 6 || arcs.arcs.front().points[2].i != 0
+                || std::abs (arcs.arcs.front().points[4].i - (mute ? 0.0 : 56.0 / 127)) > 0.00001)
+                return false;
+            upic::GuerreroEventRenderer player;
+            player.prepare (1000.0);
+            snap.commands = schedule.commands;
+            audio.clear();
+            player.render (&snap, nullptr, true, 4000, audio.getWritePointer (0), audio.getWritePointer (1));
+            return mute ? audio.getMagnitude (0, 4000) == 0
+                        : audio.getMagnitude (0, 700, 2200) == 0
+                            && std::abs (audio.getMagnitude (0, 3000, 400) / peak - 56.0 / 127) < 0.001;
+        };
+        t.check (checkModulation (guerrero::ModulationKind::DynamicScale, 0, true),
+                 "Guerrero renderer and projection: scaling by zero silences all spans");
+        t.check (checkModulation (guerrero::ModulationKind::DynamicTranspose, -40.0 / 127, false),
+                 "Guerrero renderer and projection: silence in the middle preserves the return");
     }
 
     // P0.2c: when the snapshot provides the host material, the renderer uses

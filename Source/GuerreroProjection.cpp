@@ -451,7 +451,7 @@ GuerreroProjectionResult projectCompositionEvents (
                 const double at = std::clamp (boundaries[i], arc.points.back().t, endSeconds);
                 const double next = std::clamp (boundaries[i + 1], at, endSeconds);
                 arc.points.push_back ({ at, frequency, level });
-                level = event.sustain.levels[i] / 127.0f;
+                level = event.sustain.level (i) / 127.0f;
                 arc.points.push_back ({ std::min (at + 0.005, next), frequency, level });
             }
             arc.points.push_back ({ endSeconds, frequency, level });

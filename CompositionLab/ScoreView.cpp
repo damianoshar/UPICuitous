@@ -497,7 +497,7 @@ void ScoreView::cacheMonoDynamics()
                 if (! beat.isValid())
                     continue;
                 edges.push_back ({beat, level, false});
-                level = event.sustain.levels[i] / 127.0;
+                level = event.sustain.level (i) / 127.0;
                 edges.push_back ({beat, level, true});
             }
             edges.push_back ({end, level, false});
@@ -2524,7 +2524,7 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
             {
                 const auto beat = levelBoundary (event, i);
                 if (beat.isValid() && beat <= *at)
-                    dynamics = event.sustain.levels[i] / 127.0;
+                    dynamics = event.sustain.level (i) / 127.0;
             }
     }
     const auto instrument = colourMode == compositionlab::ScoreColourMode::Instrument
@@ -2567,7 +2567,7 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
     {
         s << (event.sustain.retrograde ? " retrograde" : " forward");
         for (size_t i = 0; i < event.sustain.changes(); ++i)
-            s << " > " << (int) event.sustain.levels[i];
+            s << " > " << (int) event.sustain.level (i);
     }
     if (! event.hasDynamicMark())
         s << " (unmarked)";
@@ -2841,7 +2841,7 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
             };
             addMark (x, event.dynamics, event.writtenDynamic());
             for (size_t i = 0; i < event.sustain.changes(); ++i)
-                addMark (xForTime (event.sustainBeat (i)), event.sustain.levels[i] / 127.0,
+                addMark (xForTime (event.sustainBeat (i)), event.sustain.level (i) / 127.0,
                          guerrero::WrittenDynamic::Automatic);
         }
     };

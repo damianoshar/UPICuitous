@@ -73,7 +73,8 @@ ModulationPanel::ModulationPanel()
 
     amountField.setCaptionWidth (170);
     amountField.setTooltip ("Pitch amounts are in quarter tones (2 = one semitone, "
-                            "24 = one octave).");
+                            "24 = one octave). Dynamic scale and transpose affect every level of a held note. "
+                            "A scale of zero silences the entire note.");
     amountField.setValue (2.0);
     addAndMakeVisible (amountField);
 

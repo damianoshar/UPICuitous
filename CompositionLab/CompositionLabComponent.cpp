@@ -3438,7 +3438,7 @@ std::set<guerrero::MaterialId> CompositionLabComponent::playbackMaterials() cons
         const auto& score = tupletMeshPreview != nullptr ? *tupletMeshPreview : document->composition();
         for (const auto* layer : { &score.events, &score.secondLayer })
             for (const auto& event : *layer)
-                if (! event.isRest() && ! event.isGraceNote() && (event.dynamics > 0 || event.sustain.changes()))
+                if (! event.isRest() && ! event.isGraceNote() && event.hasSoundingLevel())
                     ids.insert (event.materialId);
     }
     return ids;
@@ -6323,6 +6323,12 @@ struct ExpressionStep
             }
             if (dynamic)
                 return false;
+            if (token == "n")
+            {
+                level = 0.0;
+                dynamic = guerrero::WrittenDynamic::Automatic;
+                continue;
+            }
             // Keep the written sign independent of the velocity. The frames
             // establish specific pairs, not the boundaries of dynamic bands.
             if (token.startsWith ("mf@") || token.startsWith ("ff@") || token.startsWith ("fff@"))
@@ -6365,7 +6371,7 @@ void CompositionLabComponent::showDynamicsPattern (std::optional<guerrero::Mater
     auto* window = new juce::AlertWindow (patternTitle,
         "Separate attacks with commas. Use + to combine signs and . to skip an attack. "
         "The pattern repeats in each voice and layer.\n"
-        "Try mf+accent, ., p, sfz. Use mf@73, ff@93 or fff@116 for an explicit level (0-127).\n"
+        "Try mf+accent, ., p, sfz. Use n for a silent attack. Use mf@73, ff@93 or fff@116 for an explicit level (0-127).\n"
         "Use accent, staccato, staccatissimo, marcato, tenuto, trill, tremolo or fermata.\n"
         "Use beats such as 1/4 or 2. Zero removes a limit. Every 2 marks the first, third and fifth matching attacks.",
         juce::MessageBoxIconType::NoIcon, this);
@@ -6396,7 +6402,7 @@ std::vector<CompositionLabComponent::PatternLine> CompositionLabComponent::selec
     using Event = guerrero::MusicalEvent;
     std::set<Event*> pending;
     for (auto* note : selectedPitchedEvents (material))
-        if (! note->isGraceNote() && note->dynamics > 0.0)
+        if (! note->isGraceNote() && note->hasSoundingLevel())
             pending.insert (note);
     if (pending.empty())
     {
@@ -7000,9 +7006,9 @@ void CompositionLabComponent::showSustain (std::optional<guerrero::MaterialId> m
     const auto shape = (*first)->sustain;
     juce::StringArray levels;
     for (size_t i = 0; i < shape.changes(); ++i)
-        levels.add (juce::String ((int) shape.levels[i]));
+        levels.add (juce::String ((int) shape.level (i)));
     auto* window = new juce::AlertWindow ("Sustained dynamics",
-        "Keep each attack. Enter one to three later levels (1 to 127) for two to four spans. "
+        "Keep each attack. Enter one to three later levels (0 to 127, 0 is silent) for two to four spans. "
         "Only the first weights needed are used. The fields start from the first selected pitched note.",
         juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("levels", levels.joinIntoString (", "), "Levels after attack");
@@ -7041,12 +7047,12 @@ bool CompositionLabComponent::setSustain (const juce::String& text, bool reverse
         for (const auto& token : tokens)
         {
             std::uint32_t level = 0;
-            if (index >= shape.levels.size() || ! readFilterId (token.trim().toStdString(), 1, level) || level > 127)
+            if (index >= shape.levels.size() || ! readFilterId (token.trim().toStdString(), 0, level) || level > 127)
             {
-                status.setText ("Use one to three comma-separated levels from 1 to 127.", juce::dontSendNotification);
+                status.setText ("Use one to three comma-separated levels from 0 to 127.", juce::dontSendNotification);
                 return false;
             }
-            shape.levels[index++] = static_cast<uint8_t> (level);
+            shape.setLevel (index++, static_cast<uint8_t> (level));
         }
         shape.retrograde = reverse;
     }

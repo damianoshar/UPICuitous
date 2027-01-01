@@ -13947,17 +13947,18 @@ private:
             const auto before = doc.identity();
             const auto history = doc.undoCount();
             const auto& result = doc.composition();
-            bool sustained = select() && ! editor->sustainForTest ("0", false)
+            bool sustained = select() && ! editor->sustainForTest ("-1", false)
                 && ! editor->sustainForTest ("23,128", false)
                 && ! editor->sustainForTest ("2,3,4,5", false)
                 && doc.identity() == before && doc.undoCount() == history
-                && editor->sustainForTest ("96, 16, 110", true, 12)
+                && editor->sustainForTest ("96, 0, 110", true, 12)
                 && doc.identity() != before && doc.undoCount() == history + 1
                 && result.events.size() == 2 && result.secondLayer.size() == 2
                 && result.events[0].chord == held.events[0].chord
                 && result.events[0].duration == held.events[0].duration
                 && result.events[0].dynamics == held.events[0].dynamics
                 && result.events[0].sustain.retrograde && result.events[0].sustain.levels[2] == 110
+                && result.events[0].sustain.changes() == 3 && result.events[0].sustain.level (1) == 0
                 && result.events[0].sustain.code() == result.secondLayer[0].sustain.code()
                 && ! result.events[1].sustain.changes() && ! result.secondLayer[1].sustain.changes();
             const auto changed = doc.identity();
@@ -14540,6 +14541,7 @@ private:
         curves.events[7].voiceId = 2;
         curves.events[8].materialId = 3;
         curves.secondLayer = {note (1, 0, 110, 0.5), note (2, 1, 108, 0.5), note (3, 4, 102, 0.5)};
+        curves.secondLayer[0].sustain.levels[0] = 80;
         curves.secondLayer[1].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
         document.setComposition (curves);
         lab->refreshFromDocument();
@@ -14580,7 +14582,15 @@ private:
             std::cout << "FAIL explicit Campos dynamics, pattern capture, reload, MusicXML or undo\n";
             ok = false;
         }
-        bool patternOk = selectCurves();
+        bool patternOk = selectCurves() && lab->applyDynamicsPatternForTest ("n")
+            && document.composition().secondLayer[0].dynamics == 0
+            && document.composition().secondLayer[0].hasSoundingLevel()
+            && ! document.composition().secondLayer[2].hasSoundingLevel()
+            && lab->selectEventInScoreForTest (true, 0)
+            && lab->selectEventInScoreForTest (true, 2, true)
+            && lab->buildDynamicsPatternForTest() && lab->dynamicsPatternForTest() == "n";
+        lab->undoDocument();
+        patternOk = patternOk && document.identity() == curveIdentity && selectCurves();
         for (auto invalid : {"", "p,,f", "mf, f+", "sfz+ff", "p, unknown", "ff,", "trill+trill"})
             patternOk &= ! lab->applyDynamicsPatternForTest (invalid);
         patternOk = patternOk && document.identity() == curveIdentity && document.undoCount() == patternUndo
@@ -16844,9 +16854,10 @@ private:
     static bool checkRealisedModulations()
     {
         using namespace guerrero;
-        const auto fixture = makeRealisedScoreFixture();
+        auto fixture = makeRealisedScoreFixture();
         if (! fixture)
             return false;
+        fixture->events.front().sustain = {{96, SustainDynamics::silent, 64}, true};
 
         juce::TemporaryFile originalFile (".json");
         juce::TemporaryFile modifiedFile (".json");
@@ -16868,17 +16879,18 @@ private:
             {Kind::TransposePitch, 2, false}, {Kind::InvertPitch, 1, false},
             {Kind::RetrogradeTime, 1, true}, {Kind::ScaleDurations, 2, true},
             {Kind::OffsetTime, 1, true}, {Kind::DynamicTranspose, 0.1, false},
-            {Kind::DynamicScale, 0.5, false}, {Kind::ReassignMaterial, 1, true},
+            {Kind::DynamicScale, 0.5, false}, {Kind::DynamicScale, 0.0, false}, {Kind::ReassignMaterial, 1, true},
             {Kind::Fractalize, 1, true}, {Kind::CycleMaterial, 1, true},
             {Kind::RandomWeightedPitch, 12, false}, {Kind::SplineResample, 1, true},
             {Kind::ReversePitch, 1, false},
             {Kind::InvertPitchAlongAxis, 1, false},
         };
 
-        upic::GuerreroDocument document;
-        auto lab = std::make_unique<CompositionLabComponent>();
         for (const auto& test : cases)
         {
+            // Keep each undo assertion independent of the bounded history.
+            upic::GuerreroDocument document;
+            auto lab = std::make_unique<CompositionLabComponent>();
             document.setComposition (*fixture);
             lab->setDocument (&document);
             const auto initialIdentity = document.identity();
@@ -16896,6 +16908,21 @@ private:
                 std::cout << "FAIL " << modulationKindName (test.kind) << " preview: "
                           << panel.statusTextForTest() << '\n';
                 return false;
+            }
+            if (test.kind == Kind::DynamicScale || test.kind == Kind::DynamicTranspose)
+            {
+                const auto& first = preview->front();
+                const auto& shape = first.sustain;
+                const bool shift = test.kind == Kind::DynamicTranspose;
+                if (! shape.retrograde || shape.changes() != 3
+                    || shape.level (0) != (shift ? 109 : (int) (96 * test.amount))
+                    || shape.level (1) != (shift ? 13 : 0)
+                    || shape.level (2) != (shift ? 77 : (int) (64 * test.amount))
+                    || (test.amount == 0 && first.hasSoundingLevel()))
+                {
+                    std::cout << "FAIL sustained modulation preview\n";
+                    return false;
+                }
             }
             const auto previewHash = hashEventList (*preview);
             panel.applyForTest();
