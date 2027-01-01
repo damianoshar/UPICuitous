@@ -6869,7 +6869,13 @@ void GeneratorLabPanel::rebuildForGenerator()
                 row.browse->onClick = [this] { captureIfsScoreModel(); };
                 content.addAndMakeVisible (*row.browse);
                 row.capture = std::make_unique<juce::TextButton> ("Copy for paste");
-                row.capture->onClick = [this] { copyScorePreviewForPaste ("IFS", "ifs-score"); };
+                row.capture->onClick = [this]
+                {
+                    if (collectParams().at ("mode").text == "midpoint-score")
+                        copyScorePreviewForPaste ("Midpoint", "midpoint-score");
+                    else
+                        copyScorePreviewForPaste ("IFS", "ifs-score");
+                };
                 content.addAndMakeVisible (*row.capture);
             }
             if (spec.key == "path")
@@ -7712,8 +7718,10 @@ void GeneratorLabPanel::captureIfsScoreModel()
         return;
     }
 
+    const bool midpoints = collectParams().at ("mode").text == "midpoint-score";
     setParameterText ("ifsScoreModel", juce::String (model), false);
-    setParameterChoice ("mode", "ifs-score", false);
+    if (! midpoints)
+        setParameterChoice ("mode", "ifs-score", false);
     refreshPreviewNow();
 }
 

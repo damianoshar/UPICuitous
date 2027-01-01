@@ -2509,7 +2509,7 @@ public:
                              : "FAIL IFS object generation or station transfer") << '\n'
                       << (polygonOk ? "Chaos polygon: iteration X, vertex Z, scale, deltas and vertex voice/material routing in Station"
                                     : "FAIL Chaos polygon point cloud") << '\n'
-                      << (scoreOk ? "IFS score: capture, affine copies, chords, grace, limits, reload and paste"
+                      << (scoreOk ? "Chaos score: capture, affine copies, seeded midpoints, chords, grace, limits, reload and paste"
                                   : "FAIL IFS score model, settings or paste") << '\n';
             ok = ok && polygonOk && polygonScoreOk && scoreOk;
             setApplicationReturnValue (ok ? 0 : 1);
@@ -16641,8 +16641,51 @@ private:
                 && std::any_of (source->composition().events.begin(), source->composition().events.end(),
                                 [] (const auto& event) { return event.voiceId == 5 && event.startTime == RationalBeatTime (8, 1); });
         }
+        // A second anchor in the other layer shares the first voice.
+        auto end = chord;
+        end.id = 2;
+        end.startTime = {5};
+        end.pitch = QuarterTonePitch {80};
+        end.chord = {{84}};
+        fixture->secondLayer = {end};
+        source->setComposition (*fixture);
+        lab.setDocument (source.get());
+        lab.selectGenerator ("chaos-game");
+        const auto beforeMidpoints = source->identity();
+        capture = findLabButton (panel, "From score");
+        copy = findLabButton (panel, "Copy for paste");
+        bool midOk = capture && copy && lab.selectEventInScoreForTest (false, 0)
+            && lab.selectEventInScoreForTest (true, 0, true)
+            && panel.setParameterChoice ("mode", "midpoint-score")
+            && panel.setParameterNumber ("ifsScoreDepth", 2)
+            && panel.setParameterNumber ("chaosMidpointDelta", 0.2);
+        if (midOk)
+            capture->onClick();
+        const auto hash = panel.previewHashForTest();
+        const auto* expanded = panel.previewEvents();
+        midOk = midOk && panel.getParameterChoiceTextForTest ("mode") == "Score midpoints"
+            && expanded && expanded->size() == 5 && expanded->front().pitch == chord.pitch
+            && expanded->back().pitch == end.pitch && expanded->at (2).startTime == RationalBeatTime (1)
+            && expanded->back().startTime == RationalBeatTime (2) && source->identity() == beforeMidpoints;
+        if (midOk)
+        {
+            copy->onClick();
+            panel.sendToDocumentForTest();
+            const auto saved = guerrero::saveComposition (source->composition());
+            auto loaded = guerrero::loadComposition (saved.text);
+            auto replay = std::make_unique<GeneratorLabPanel>();
+            replay->setComposition (&loaded.composition);
+            midOk = saved.success && loaded.success && loaded.composition.events.size() == 6
+                && loaded.composition.generatorPassages.size() == 1
+                && replay->replayPassageForTest (0) && replay->previewHashForTest() == hash;
+            lab.undoDocument();
+            midOk = midOk && source->identity() == beforeMidpoints
+                && lab.pasteScoreAtSlotForTest (5, 33) && source->composition().events.size() == 6;
+        }
+        if (! midOk)
+            std::cout << "FAIL score midpoint capture, subdivision, replay, undo or paste " << panel.statusTextForTest() << '\n';
         lab.setDocument (nullptr);
-        return scoreOk;
+        return scoreOk && midOk;
     }
 
     bool requireCheckFixture (const juce::StringArray& args, int flagIndex)
