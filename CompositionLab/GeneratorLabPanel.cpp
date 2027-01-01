@@ -3001,6 +3001,7 @@ public:
         guerrero::generator::LSystemDrawing drawing;
         std::string text;
         std::string error;
+        juce::String graftSummary;
         juce::String materialText;
         juce::String instrumentText;
         std::vector<guerrero::generator::LSystemGenerator::SectionPlanEntry> plan;
@@ -3486,7 +3487,8 @@ private:
                                   juce::dontSendNotification);
         previousGeneration.setEnabled (graftSlot < 0 && generation > 0);
         nextGeneration.setEnabled (graftSlot < 0 && generation < maxGeneration);
-        generationLabel.setText (graftSlot >= 0 ? juce::String ("Isolated graft")
+        generationLabel.setText (stage.graftSummary.isNotEmpty() ? stage.graftSummary
+                                  : graftSlot >= 0 ? juce::String ("Isolated graft")
                                   : generation == 0 ? juce::String ("Axiom")
                                   : "Iteration " + juce::String (generation) + " of " + juce::String (maxGeneration),
                                   juce::dontSendNotification);
@@ -6383,7 +6385,7 @@ void GeneratorLabPanel::rebuildForGenerator()
                                          std::max (0.001, span / 10.0));
                 if (spec.key == "branchContractor" || spec.key == "stepLength")
                     interval = 0.001; // The reference uses three decimal places (e.g. 0.618).
-                if (spec.key.compare (0, 10, "graftScale") == 0 && spec.key != "graftScale")
+                if (spec.key.compare (0, 10, "graftScale") == 0)
                     interval = 0.01;
                 if (spec.key == "lsystemFillGap" || spec.key == "lsystemSystemScale"
                     || spec.key == "lsystemFitXExtent" || spec.key == "lsystemMinY"
@@ -7545,6 +7547,12 @@ void GeneratorLabPanel::showLSystemWork()
         else
             stepParams["iterations"] = GeneratorParam::makeInteger (generation);
         LSystemWorkView::Stage stage;
+        if (graftSlot >= 0)
+        {
+            const auto body = juce::String (stepParams.at (graftKeys[(size_t) graftSlot]).text).trim();
+            if (body.startsWith ("score:"))
+                stage.graftSummary = graftLabel (body);
+        }
         stage.error = LSystemGenerator::expandedText (stepParams, stage.text);
         if (stage.error.empty())
         {

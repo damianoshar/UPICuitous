@@ -3829,6 +3829,7 @@ public:
                 && std::abs (drawing.segments[1].dynamics - 5.0 / 6) < 1e-10
                 && panel.setParameterBoolean ("lsystemDynamicsZ", true);
             drawingOk = panel.setParameterList ("graftA", {"F"})
+                && panel.setParameterList ("graftC", {"score:0,1,0,0.5,4"})
                 && panel.setParameterText ("axiom", "Ff[A]") && drawingOk;
             const auto previewHash = panel.previewHashForTest();
             for (auto* child : panel.getChildren())
@@ -3849,12 +3850,15 @@ public:
                 juce::ComboBox* drawingColour = nullptr;
                 juce::Label* loudest = nullptr;
                 juce::ComboBox* drawingSource = nullptr;
+                juce::Label* generationLabel = nullptr;
                 juce::ListBox* branchPalette = nullptr;
                 compositionlab::ui::LabNumberField* branch = nullptr;
                 juce::TextButton* allBranches = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
                     if (auto* stationView = dynamic_cast<Station3DView*> (child)) shape = stationView;
+                    if (child->getTitle() == "L-system rewrite generation")
+                        generationLabel = dynamic_cast<juce::Label*> (child);
                     if (child->getTitle() == "L-system drawing scale")
                         scaleReadout = dynamic_cast<juce::Label*> (child);
                     if (child->getTitle() == "Drawing dynamics 127")
@@ -4028,8 +4032,12 @@ public:
                         drawingColour->setSelectedId (4, juce::sendNotificationSync);
                         drawingOk = drawingOk && shape->isVisible() && hover (0.05).contains ("Graft A")
                             && hover (0.25).isEmpty();
+                        drawingSource->setSelectedId (4, juce::sendNotificationSync);
+                        drawingOk = drawingOk && generationLabel != nullptr
+                            && generationLabel->getText() == "Score / 1 tone / 1 voice";
                         drawingSource->setSelectedId (1, juce::sendNotificationSync);
-                        drawingOk = drawingOk && branch->getValue() == 1 && hover (0.25).contains ("Graft A")
+                        drawingOk = drawingOk && ! generationLabel->getText().startsWith ("Score /")
+                            && branch->getValue() == 1 && hover (0.25).contains ("Graft A")
                             && cursorAt (0.05) && panel.previewHashForTest() == previewHash;
                     }
                 }
@@ -4857,10 +4865,23 @@ public:
                      { return std::abs (b.x - 1.5 * a.x) < 1e-10 && std::abs (b.y - 1.5 * a.y) < 1e-10 && b.z == a.z; })
                  && panel.setParameterNumber ("graftScaleB", 1);
             ok = ok && panel.setParameterNumber ("graftScaleB", 1.25)
+                 && panel.setParameterNumber ("graftScale", 0.05)
+                 && panel.getParameterBooleanForTest ("lsystemGraftScaleEnabled")
+                 && panel.previewHashForTest() != flatHash;
+            const auto smallGraft = panel.previewHashForTest();
+            ok = ok && panel.setParameterBoolean ("lsystemGraftScaleEnabled", false)
+                 && panel.seeGraftForTest (1) && panel.previewHashForTest() == flatHash
                  && panel.saveGeneratorSettingsForTest (graftRecipe.getFile())
                  && recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile())
                  && recipeReader.getParameterNumberForTest ("graftScaleB") == 1.25
-                 && recipeReader.previewHashForTest() == panel.previewHashForTest()
+                 && recipeReader.getParameterNumberForTest ("graftScale") == 0.05
+                 && ! recipeReader.getParameterBooleanForTest ("lsystemGraftScaleEnabled")
+                 && recipeReader.previewHashForTest() == flatHash
+                 && recipeReader.setParameterBoolean ("lsystemGraftScaleEnabled", true)
+                 && recipeReader.previewHashForTest() == smallGraft
+                 && panel.setParameterBoolean ("lsystemGraftScaleEnabled", true)
+                 && panel.previewHashForTest() == smallGraft
+                 && panel.setParameterNumber ("graftScale", 1)
                  && panel.setParameterNumber ("graftScaleB", 1)
                  && panel.setParameterChoice ("lsystemOutput", "score")
                  && panel.previewHashForTest() == frozen;
