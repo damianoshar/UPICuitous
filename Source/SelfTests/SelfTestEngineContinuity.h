@@ -19,6 +19,7 @@
 #include <cstring>
 #include "../AllocCounter.h"
 #include "../PageCodec.h"
+#include "../ScoreCoordinateMapper.h"
 
 
 void upic::runContinuityChecks (upic::SelfTest& t)
@@ -2579,9 +2580,14 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
     // * sampleRate / rate) and i1 = floor (...), so the onset is quantised to WHOLE SAMPLES by a ceiling - a
     // discontinuous function of exactly the number the file rewrites. And UpicEngine.cpp:500 derives each sample's
     // page time from the block index (t = playhead + n * step), not from the arc's start, so a saved time shifts
-    // nothing but the window and the 12 ms edgeFade at :1059, whose derivative is at most 1.5 per unit: an error of
-    // 1e-15 s is worth 1.25e-13 of amplitude, and the sample a flipped ceiling lets in is worth about 1e-28. Row two
-    // counts how often a boundary time merges across a sample edge; rows three to five pin the sizes.
+    // nothing but the window - and the window drives the phase, because the loop at :565 runs n = i0..i1 and advances
+    // the wavetable phase once per iteration at :651-653. A ceiling that flips therefore re-phases EVERY sample after
+    // it by one increment of freq / sampleRate = 0.005283 cycles at 233 Hz, worth at most 2 * sin (pi * 0.005283) =
+    // 0.0332 and measured at 0.0179. The fade bound in the draft of this comment (1.25e-13 for a 1e-15 s shift, from
+    // the 12 ms smoothstep at :1059-1064 whose derivative is at most 1.5 per unit) is row one's case, not row two's:
+    // a flipped ceiling does not shift t, which :500 keeps on the block index, it shifts the window the phase is
+    // accumulated over. Row two counts how often a boundary time merges across a sample edge; rows three to five pin
+    // the sizes.
     {
         const double srU9 = 44100.0;
         const int blkU9 = 512;
@@ -2776,12 +2782,293 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      " (:1512, UpicEngine.h:433), and " + juce::String (diffBytesU9) + " of them DIFFER - the file a"
                      " user keeps is not the same file after a save and a reload. One LSB there is 3.05e-5 against a"
                    + " worst sample of " + magU9 (dCliff) + ", which is "
-                   + juce::String (dCliff / 3.0517578125e-5, 0) + " LSB, so the re-phasing is about four orders above"
-                     " the quantum the export uses and cannot be blamed on rounding. The bound booked here is only that"
+                   + juce::String (dCliff / 3.0517578125e-5, 0) + " LSB, so the re-phasing is about six hundred times"
+                     " the quantum the export uses - three orders, not the four an earlier draft of this row claimed -"
+                     " and cannot be blamed on rounding. The bound booked here is only that"
                      " the header and the silent margins still match, i.e. well under half the file.");
         fA.deleteFile();
         fB.deleteFile();
     }
 
+    // U40: U39's scope section left one question open - does any production path yield a page time that the file
+    // rewrites ACROSS a sample edge? Yes, and the importer is the path that does it. The live route is
+    // GuerreroProjection.cpp's beatsToSeconds, called at :124 for curve knots and :388/:390 for events, whose :94/:99
+    // compute (position - previous) * 60.0L / bpm and narrow at :100. A time like (1 * 60.0) / 42.0 = 10/7 s is
+    // exactly 63,000 samples; the nearest double sits ABOVE the exact value and the writer keeps 15 PLACES after the
+    // point (serialiseDouble, juce_String.cpp:2274-2317), so the text rounds past the edge and its own ceiling is
+    // 63,001. That is the file's boundary, not the engine's: UpicEngine.cpp:367-369 takes i0 = ceil ((arcStart -
+    // playhead) * sampleRate / rate) with playhead = done / sampleRate, a subtraction of two nearby doubles whose
+    // rounding is the same size as the shift, so only part of the text's straddles ever move a window.
+    // Page::beatsToSeconds (Page.h:337-340) computes beat * (60.0 / bpm), which groups differently and straddles too,
+    // but it has no caller in the audio path (booked in the tree at SelfTestSnapshotPublisher.cpp:1306-1309), so it
+    // is not the reachable route. Row one sizes the live grid; row two shows the canvas cannot do it; row three runs
+    // the straddle through the arc transforms; row four rules out the long double and finds a redundant tempo marker
+    // moving an onset; row five counts which straddles survive the block arithmetic and hears one of those.
+    {
+        const double srU0 = 44100.0;
+        const int blkU0 = 512;
+        const int lenU0 = 198450;                   // 4.5 s, so the survivor's onset at sample 157,500 fits
+        const auto wavesU0 = upic::defaultWaveforms();
+        const auto envsU0 = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlotsU0;
+
+        auto bitsU0 = [] (double v) { juce::uint64 b = 0; std::memcpy (&b, &v, sizeof (b)); return b; };
+        auto writeU0 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
+        auto readU0 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
+        auto canonU0 = [&writeU0, &readU0] (double v) { return readU0 (writeU0 (v)); };
+        auto ceilU0 = [srU0] (double t) { return (juce::int64) std::ceil (t * srU0); };
+        // UpicEngine.cpp:367-369, on the block that holds the onset: subtract the block's own start time first.
+        auto engI0U0 = [srU0, blkU0] (double t) -> juce::int64
+        {
+            const juce::int64 absU0 = (juce::int64) std::ceil (t * srU0);
+            const juce::int64 doneU0 = (absU0 / blkU0) * blkU0;
+            return doneU0 + (juce::int64) std::ceil ((t - (double) doneU0 / srU0) * srU0);
+        };
+        auto stradU0 = [&canonU0, &ceilU0] (double t) { return ceilU0 (canonU0 (t)) != ceilU0 (t); };
+        // 60 * (k / 4) * 44100 = 661,500 * k, so a quarter-beat time is an exact sample count iff bpm divides that.
+        auto idealU0 = [] (int bpm, int k) -> long long
+        {
+            const long long num = 661500LL * k;
+            return (num % bpm == 0) ? (num / bpm) : -1;
+        };
+
+        auto mkArcU0 = [] (double s, double e, double hz)
+        {
+            upic::Arc a;
+            a.id = 4001; a.mode = 0; a.waveformId = 0; a.envelopeId = 0; a.intensity = 1.0f;
+            a.points = { { s, hz }, { e, hz } };
+            return a;
+        };
+        auto renderU0 = [&] (const upic::Arc& a, std::vector<float>& dest)
+        {
+            upic::Page pg; pg.durationSec = 4.6; pg.arcs.push_back (a);
+            UpicEngine e;
+            e.prepare (srU0, 8192);
+            e.setOverloadGuardEnabled (false);       // the clock must not decide a comparison (UpicEngine.h:433)
+            for (int done = 0; done < lenU0; done += blkU0)
+            {
+                const int n = std::min (blkU0, lenU0 - done);
+                e.render (pg, (double) done / srU0, wavesU0, envsU0, noSlotsU0,
+                          dest.data() + done, nullptr, n, 1.0f);
+            }
+        };
+        auto peakU0 = [] (const std::vector<float>& b) { double m = 0.0;
+            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i])); return m; };
+        auto diffU0 = [] (const std::vector<float>& x, const std::vector<float>& y) { double m = 0.0;
+            for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i])); return m; };
+        auto ndiffU0 = [] (const std::vector<float>& x, const std::vector<float>& y) { int n = 0;
+            for (size_t i = 0; i < x.size(); ++i) if (x[i] != y[i]) ++n; return n; };
+
+        // One: the live grid. The importer's own division, over the whole legal tempo range and the quarter-beat grid
+        // to 16 beats, with the exact-sample test done in integers so no floating point decides which times count.
+        int totU0 = 0, exactU0 = 0, hitsU0 = 0, tempiU0 = 0, survU0 = 0;
+        int firstBpmU0 = 0, firstKU0 = 0, firstCeilVU0 = 0, firstCeilCU0 = 0;
+        int firstSurvBpmU0 = 0, firstSurvKU0 = 0;
+        long long firstIdealU0 = -1, survCeilVU0 = 0, survCeilCU0 = 0;
+        double firstVU0 = 0.0, firstCU0 = 0.0, survVU0 = 0.0, survCU0 = 0.0;
+        for (int bpm = 40; bpm <= 240; ++bpm)
+        {
+            int h = 0;
+            for (int k = 1; k <= 64; ++k)
+            {
+                ++totU0;
+                const long long ideal = idealU0 (bpm, k);
+                if (ideal < 0) continue;
+                ++exactU0;
+                const double v = ((double) k / 4.0 * 60.0) / (double) bpm;    // GuerreroProjection.cpp:99
+                const double c = canonU0 (v);
+                if (ceilU0 (c) == ceilU0 (v)) continue;
+                ++h; ++hitsU0;
+                if (firstBpmU0 == 0)
+                {
+                    firstBpmU0 = bpm; firstKU0 = k; firstIdealU0 = ideal;
+                    firstVU0 = v; firstCU0 = c;
+                    firstCeilVU0 = (int) ceilU0 (v); firstCeilCU0 = (int) ceilU0 (c);
+                }
+                if (engI0U0 (v) != engI0U0 (c))
+                {
+                    ++survU0;
+                    if (firstSurvBpmU0 == 0)
+                    {
+                        firstSurvBpmU0 = bpm; firstSurvKU0 = k;
+                        survVU0 = v; survCU0 = c;
+                        survCeilVU0 = engI0U0 (v); survCeilCU0 = engI0U0 (c);
+                    }
+                }
+            }
+            if (h > 0) ++tempiU0;
+        }
+        check (exactU0 == 2340 && hitsU0 == 240 && tempiU0 == 38 && survU0 == 127
+                   && totU0 == 12864
+                   && firstBpmU0 == 42 && firstKU0 == 4 && firstIdealU0 == 63000
+                   && firstCeilVU0 == 63000 && firstCeilCU0 == 63001 && bitsU0 (firstVU0) != bitsU0 (firstCU0),
+               "U40 the tempo map lands a page time one ulp off a whole sample count, and the ceiling takes the sample",
+               "over bpm 40..240 x the quarter-beat grid to 16 beats (" + juce::String (totU0) + " times) the"
+                   " importer writes " + juce::String (exactU0) + " that are exact whole sample counts, and "
+                   + juce::String (hitsU0) + " of them come back from the file as a double whose own ceil"
+                     " (t * sampleRate) is a DIFFERENT sample - row five counts how many of those also move the"
+                     " engine's window at UpicEngine.cpp:367-369 - across "
+                   + juce::String (tempiU0) + " of the 201 tempi. The first is " + juce::String (firstBpmU0)
+                   + " bpm at beat " + juce::String ((double) firstKU0 / 4.0, 2) + ": that beat times 60.0 over "
+                   + juce::String (firstBpmU0) + " is exactly " + juce::String ((double) firstIdealU0, 0)
+                   + " samples, held as " + juce::String (firstVU0, 17) + " (ceil " + juce::String (firstCeilVU0)
+                   + ") and written as \"" + writeU0 (firstVU0) + "\" (ceil " + juce::String (firstCeilCU0) + ", "
+                   + juce::String (std::abs (firstVU0 - firstCU0) * 1e15, 3) + " fs apart). Nothing was manufactured"
+                     " here: the nearest double to a repeating decimal lies above the exact time, and the writer's 15"
+                     " places after the point round past the edge. The Page helper's beat * (60.0 / bpm) gives"
+                     " 0.30000000000000004 where this gives 0.3 at 150 bpm, but it has no caller in the audio path"
+                     " (SelfTestSnapshotPublisher.cpp:1308).");
+
+        // Two: the contrast. The canvas writes times too, and it is far more non-canonical than the tempo map, yet it
+        // never crosses a sample edge - because it is nowhere near one.
+        upic::score_coordinates::ScoreCoordinateMapper mpU0;
+        mpU0.plot = juce::Rectangle<float> (0.0f, 0.0f, 2000.0f, 600.0f);
+        mpU0.durationSec = 30.0;
+        mpU0.timeZoom = 1.0;
+        mpU0.timeOffset = 0.0;
+        int totCanvasU0 = 0, noncanonU0 = 0, stradCanvasU0 = 0;
+        bool inPageU0 = true;
+        double edgeU0 = 1e30;
+        for (int x = 0; x <= 2000; ++x)
+        {
+            const double t = mpU0.xToTime ((float) x);       // ScoreCoordinateMapper.h:57-61
+            ++totCanvasU0;
+            if (! (t >= 0.0 && t <= 30.0)) inPageU0 = false;
+            const double c = canonU0 (t);
+            if (bitsU0 (c) != bitsU0 (t))
+            {
+                ++noncanonU0;
+                const double eU0 = t * srU0;
+                edgeU0 = juce::jmin (edgeU0, std::abs (eU0 - (double) std::llround (eU0)));
+            }
+            if (ceilU0 (c) != ceilU0 (t)) ++stradCanvasU0;
+        }
+        check (stradCanvasU0 == 0 && noncanonU0 == 220 && totCanvasU0 == 2001
+                   && inPageU0 && edgeU0 >= 1e-6 && edgeU0 <= 1e-2,
+               "U40 a time read off the canvas never does it, because a float cursor is far wider than the ceiling's edge",
+               juce::String (noncanonU0) + " of the " + juce::String (totCanvasU0)
+                   + " cursor times through ScoreCoordinateMapper::xToTime are not the nearest double to their own"
+                     " text - about a tenth of the drawn cursor - and NOT ONE of them changes the"
+                     " ceiling: " + juce::String (stradCanvasU0) + " straddles. The closest a non-canonical cursor"
+                     " time comes to a sample edge is " + juce::String (edgeU0, 8) + " of a sample, while the writer"
+                     " rewrites times to within about 4.4e-11 of one (1e-15 s at 44,100 Hz). One pixel of a 2,000-px"
+                     " plot of 30 s is 661.5 samples, so the drawn cursor cannot reach the edge the tempo map lands"
+                     " on. Non-canonicity is not the trigger; sitting on an edge is.");
+
+        // Three: the transforms the editor offers, applied to the grid that straddles. A stretch and a mirror both
+        // move the times, so both must be counted; the earlier guess was that mirroring symmetries them away.
+        upic::Arc gridU0, stretchU0, mirrorU0;
+        for (int k = 1; k <= 64; ++k)
+            gridU0.points.push_back ({ ((double) k / 4.0 * 60.0) / 42.0, 233.0 });
+        stretchU0 = gridU0;
+        mirrorU0 = gridU0;
+        stretchU0.scaleTime (1.5);                           // Arc.h:299-307
+        mirrorU0.retrograde();                               // Arc.h:283-291
+        auto straddleInArcU0 = [&stradU0] (const upic::Arc& a)
+        {
+            int n = 0;
+            for (size_t i = 0; i < a.points.size(); ++i) if (stradU0 (a.points[i].t)) ++n;
+            return n;
+        };
+        const int stPlainU0 = straddleInArcU0 (gridU0);
+        const int stStretchU0 = straddleInArcU0 (stretchU0);
+        const int stMirrorU0 = straddleInArcU0 (mirrorU0);
+        check (stPlainU0 == 3 && stStretchU0 == 3 && stMirrorU0 == 0
+                   && (int) stretchU0.points.size() == 64 && (int) mirrorU0.points.size() == 64,
+               "U40 the transforms do not clean the page, and the retrograde erases the straddle outright",
+               "the bpm-42 grid holds " + juce::String (stPlainU0) + " straddling times; after Arc::scaleTime (1.5)"
+                   " (Arc.h:303, t0 + (t - t0) * factor) it holds " + juce::String (stStretchU0) + ", and after"
+                   " Arc::retrograde () (Arc.h:287, the mirror about the arc's own centre) it holds "
+                   + juce::String (stMirrorU0) + ". The stretch keeps all three, so the editor's time control does"
+                     " not clean the page; the mirror loses all three, because flipping the arc about its own centre"
+                     " moves every one of them off the whole sample count they used to be. The booking of this row"
+                     " changed twice before the gate - first erasing, then (on a wrong model of the writer, corrected"
+                     " in the ledger's THIRD CORRECTION) adding - and the tree's writer says erase: 3 in, 3 after the"
+                     " stretch, 0 after the mirror.");
+
+        // Four: why the extra precision in the projection is no rescue, and what a redundant tempo marker costs.
+        const double singleU0 = (0.75 * 60.0) / 150.0;       // one region: :99 with previous = 0
+        long double elapsedU0 = 0.0L;                        // :81
+        {
+            long double prevU0 = 0.0L;                       // :82
+            const long double bpmU0 = 150.0L;                // :83, tempoMap.front().bpm
+            const long double markerU0 = 0.25L;              // :88, the second marker's beat position
+            const long double targetU0 = 0.75L;              // :80
+            elapsedU0 += (markerU0 - prevU0) * 60.0L / bpmU0;   // :94
+            prevU0 = markerU0;
+            elapsedU0 += (targetU0 - prevU0) * 60.0L / bpmU0;   // :99
+        }
+        const double addedU0 = (double) elapsedU0;           // :100
+        int twoExactU0 = 0, twoHitsU0 = 0;
+        const long long bpmSetU0[10] = { 60, 72, 88, 100, 120, 140, 150, 180, 200, 240 };
+        for (int a = 0; a < 10; ++a)
+        {
+            for (int b = 0; b < 10; ++b)
+            {
+                const long long B0 = bpmSetU0[a], B1 = bpmSetU0[b];
+                for (int m = 1; m <= 64; ++m)
+                {
+                    for (int n = m + 1; n <= 64; ++n)       // the knot must lie past the marker to reach :99
+                    {
+                        const long long num = (15LL * m * B1 + 15LL * (n - m) * B0) * 44100LL;
+                        const long long den = B0 * B1;
+                        if (num % den != 0) continue;
+                        ++twoExactU0;
+                        const double v = ((double) m / 4.0 * 60.0) / (double) B0
+                                       + ((double) (n - m) / 4.0 * 60.0) / (double) B1;
+                        if (stradU0 (v)) ++twoHitsU0;
+                    }
+                }
+            }
+        }
+        check (sizeof (long double) == sizeof (double) && bitsU0 (singleU0) == bitsU0 (0.3)
+                   && ceilU0 (singleU0) == 13230 && bitsU0 (addedU0) != bitsU0 (canonU0 (addedU0))
+                   && ceilU0 (addedU0) == 13231 && ceilU0 (canonU0 (addedU0)) == 13230
+                   && twoExactU0 == 98914 && twoHitsU0 == 4444,
+               "U40 on this compiler the projection's extended precision is the double's, so nothing rescues the tempo grid",
+               "sizeof (long double) == sizeof (double) == " + juce::String ((int) sizeof (long double))
+                   + ", so the long double accumulation at GuerreroProjection.cpp:81-99 is the double's arithmetic"
+                     " and the narrowing at :100 loses nothing. It still matters which term is divided first: one"
+                     " region gives (0.75 * 60.0) / 150.0 = " + juce::String (singleU0, 17) + " (the nearest double"
+                     " to 0.3, ceil " + juce::String ((int) ceilU0 (singleU0)) + "), while a second marker at beat"
+                     " 0.25 makes it add 0.1 + 0.2 = " + juce::String (addedU0, 17) + " (ceil "
+                   + juce::String ((int) ceilU0 (addedU0)) + ", written \"" + writeU0 (addedU0) + "\" which reads"
+                     " back as ceil " + juce::String ((int) ceilU0 (canonU0 (addedU0))) + "). A redundant tempo"
+                     " marker - same bpm, changes nothing musically - moves the onset by a sample and then a save"
+                     " moves it back. Over two-region maps on the quarter grid the same test finds "
+                   + juce::String (twoHitsU0) + " straddling times among " + juce::String (twoExactU0)
+                   + " that are exact sample counts.");
+
+        // Five: the survivor. A text straddle only matters where the engine's own window moves with it.
+        const double vU0 = survVU0;
+        const double cU0 = survCU0;
+        std::vector<float> wA (lenU0, 0.0f), wB (lenU0, 0.0f);
+        renderU0 (mkArcU0 (vU0, vU0 + 0.05, 233.0), wA);
+        renderU0 (mkArcU0 (cU0, cU0 + 0.05, 233.0), wB);
+        const double dU0 = diffU0 (wA, wB);
+        const int nU0 = ndiffU0 (wA, wB);
+        check (survU0 == 127 && hitsU0 == 240 && firstSurvBpmU0 == 42 && firstSurvKU0 == 10
+                   && survCeilVU0 == 157500 && survCeilCU0 == 157501 && bitsU0 (vU0) != bitsU0 (cU0)
+                   && ceilU0 (vU0) != ceilU0 (cU0) && engI0U0 (vU0) != engI0U0 (cU0)
+                   && dU0 > 5e-3 && dU0 < 8e-2 && nU0 >= 1500 && nU0 <= 2210
+                   && peakU0 (wA) > 0.001 && peakU0 (wB) > 0.001,
+               "U40 half of those straddles are eaten by the engine's block arithmetic, and the survivor is heard",
+               juce::String (hitsU0) + " of the grid's times come back from the file on the far side of a sample"
+                   " edge and only " + juce::String (survU0) + " of them move the engine's i0 as well; the first is "
+                   + juce::String (firstSurvBpmU0) + " bpm at beat " + juce::String ((double) firstSurvKU0 / 4.0, 2)
+                   + " = " + juce::String (vU0, 17) + ", which the file writes as \"" + writeU0 (vU0) + "\" and reads"
+                     " back as " + juce::String (cU0, 17) + ": " + juce::String (survCeilVU0) + " against "
+                   + juce::String (survCeilCU0) + " under UpicEngine.cpp:367-369. The same 0.05 s arc at 233 Hz"
+                     " rendered from the two differs by " + juce::String (dU0, 6) + " over " + juce::String (nU0)
+                   + " of its " + juce::String (lenU0) + " samples, peaks " + juce::String (peakU0 (wA), 4) + " / "
+                   + juce::String (peakU0 (wB), 4) + ". The window moved as a whole: the loop at :565 runs"
+                     " n = i0..i1 and advances the phase at :651-653, so every sample after the onset is one"
+                     " increment late, which is the 0.0179 U39 row two measured rather than a fade artefact. The 113 that do"
+                     " NOT survive prove the distinction this row is about: a straddle in the text is not a straddle"
+                     " in the window, and the block-relative subtraction at :367 decides which is which. Unlike U39"
+                     " no ULP was manufactured - the value came from the projection's own division.");
+    }
+
 }
+
 
