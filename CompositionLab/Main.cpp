@@ -9480,6 +9480,59 @@ public:
                 view.showVerticalStaffWindow();
                 hover (view.eventBounds (1).getCentre());
                 floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat;
+
+                // Four written C4 variants cannot share one narrow row. Use a
+                // later single note as the pitch coordinate for the last tone.
+                guerrero::Composition splitScore;
+                auto splitChord = chordAcrossRegisters;
+                splitChord.pitch = QuarterTonePitch {72};
+                splitChord.chord = {{73}, {74}, {75}};
+                auto marker = splitChord;
+                marker.pitch = QuarterTonePitch {75};
+                marker.chord.clear();
+                marker.id = 2;
+                marker.startTime = {1, 1};
+                splitScore.events.push_back (marker);
+                view.setShowStaff (false);
+                view.setShowPitch (true);
+                view.setShowSecondLayer (true);
+                view.setColourMode (compositionlab::ScoreColourMode::Material);
+                const auto countHeads = [] (const juce::Image& shot)
+                {
+                    // Check a solid rectangle inside each C4 head so the
+                    // horizontal stroke of a sharp cannot count as a note.
+                    int count = 0, run = 0;
+                    for (int x = 25; x < shot.getWidth(); ++x)
+                    {
+                        const auto ink = compositionlab::materialColour (3);
+                        run = shot.getPixelAt (x, 309) == ink && shot.getPixelAt (x, 310) == ink
+                            && shot.getPixelAt (x, 311) == ink ? run + 1 : 0;
+                        if (run == 5)
+                            ++count;
+                    }
+                    return count;
+                };
+                for (bool secondary : {false, true})
+                {
+                    splitScore.events.resize (1);
+                    (secondary ? splitScore.secondLayer : splitScore.events).push_back (splitChord);
+                    view.setComposition (&splitScore);
+                    const auto anchor = view.eventBounds (secondary ? 0 : 1, secondary).getCentre();
+                    const auto lastTone = anchor.withY (view.eventBounds (0).getCentreY());
+                    hover (anchor);
+                    const auto firstPartImage = snapshot();
+                    hover (lastTone);
+                    const auto lastPartImage = snapshot();
+                    hover (anchor);
+                    const auto staffArea = guide->getLocalBounds().toFloat().withTrimmedTop (120);
+                    const bool followsTone = countHeads (firstPartImage) == 3 && countHeads (lastPartImage) == 1
+                        && ! differs (firstPartImage, snapshot(), staffArea);
+                    if (! followsTone)
+                        std::cout << "FAIL compact staff chord continuation on layer " << (secondary ? 2 : 1)
+                                  << " heads " << countHeads (firstPartImage) << "/" << countHeads (lastPartImage) << '\n';
+                    floatingOk = floatingOk && followsTone;
+                }
+                view.setComposition (&score);
                 staffWindow->closeButtonPressed();
             }
             if (! floatingOk)

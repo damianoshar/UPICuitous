@@ -1493,7 +1493,21 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
             const auto& event = events[(size_t) hoveredEvent];
             if (event.pitch && eventIsVisible (event, hoveredSecondLayer))
             {
-                const auto pitch = guerrero::spellQuarterTonePitch (*event.pitch, event.prefersFlats());
+                auto target = *event.pitch;
+                if (plotPointer && plotArea().contains (*plotPointer) && (showStaff || showPitch))
+                {
+                    const auto distance = [&] (guerrero::QuarterTonePitch tone)
+                    {
+                        const auto y = showStaff ? staffY (tone.value, (int) event.voiceId, event.prefersFlats())
+                                                 : yForPitch (tone.value);
+                        return std::abs (y - plotPointer->y);
+                    };
+                    // Identical staff positions keep the first written tone.
+                    for (const auto tone : displayedChordTones (event))
+                        if (distance (tone) < distance (target))
+                            target = tone;
+                }
+                const auto pitch = guerrero::spellQuarterTonePitch (target, event.prefersFlats());
                 const auto match = std::find_if (staves.begin(), staves.end(), [&] (const auto& row)
                 {
                     if (row.voice != event.voiceId)
