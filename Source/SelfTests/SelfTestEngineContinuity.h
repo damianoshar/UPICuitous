@@ -2426,5 +2426,153 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    "reads one stored time through the top-level entry point gets no failure and no time either.");
     }
 
+    // U38: U37 measured one step of the grid and left its shape unmeasured. A fifteen-place decimal is an absolute step
+    // of 1e-15 s, while the distance between representable times is proportional to the time, so the text a page
+    // moment gets stands for more doubles the nearer that moment is to zero. And juce_String.cpp:2278 hands
+    // |x| <= 1e-5 to a relative step instead, which turns the slope into a cliff three neighbours wide - the cliff sits
+    // directly under the shortest events a transformation can hold. The trimer is part of the story too:
+    // reduceLengthOfFloatString (:2201-2270) deletes an exponent made of zeros (:2247-2248) and leaves one fraction
+    // digit when it trims a tail (:2222-2223), so 0.0 reaches the file as "0.0" and 1e-5 as "1.0e-5". Row four closes
+    // U37's hand-off about the arc path at a third; row five joins the codec's own fallback zero to that lost scalar.
+    // Nothing here reads the engine or the flag, so the five rows must print identically in both builds.
+    {
+        auto mkArcU8 = [] (std::initializer_list<std::pair<double, double>> tf)
+        {
+            upic::Arc a;
+            for (const auto& q : tf)
+            {
+                upic::ArcPoint p;
+                p.t = q.first; p.freq = q.second; p.i = 1.0f;
+                a.points.push_back (p);
+            }
+            return a;
+        };
+        auto bitsU8 = [] (double v) { juce::uint64 b = 0; std::memcpy (&b, &v, sizeof (b)); return b; };
+        auto stepsU8 = [&bitsU8] (double a, double b)   // representable neighbours between two values
+        {
+            const juce::uint64 x = bitsU8 (a), y = bitsU8 (b);
+            return (int) (y > x ? y - x : x - y);
+        };
+        auto upU8 = [&bitsU8] (double v, int k)         // the k-th neighbour above, by bit pattern
+        {
+            double r = 0;
+            const juce::uint64 n = bitsU8 (v) + (juce::uint64) k;
+            std::memcpy (&r, &n, sizeof (r));
+            return r;
+        };
+        auto writeU8 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
+        auto readU8 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
+        auto thruFileU8 = [] (const upic::Arc& a)
+        {
+            return upic::arcFromVar (juce::JSON::parse (juce::JSON::toString (upic::arcToVar (a))));
+        };
+        // How many neighbours upward share one text. Capped so a wrong model of the writer cannot hang the suite; the
+        // cap is well above every figure this unit prints, and the cap is reported when a walk reaches it.
+        auto crowdU8 = [&writeU8, &upU8] (double v)
+        {
+            const juce::String w = writeU8 (v);
+            int k = 1;
+            while (k < 400000 && writeU8 (upU8 (v, k)) == w) ++k;
+            return k;
+        };
+
+        // One: the ladder. The coverage of one decimal against the time it stands for, at six page moments a
+        // transformation actually holds.
+        const int gA = crowdU8 (1.5e-4), gB = crowdU8 (1.5e-3), gC = crowdU8 (1.5e-2);
+        const int gD = crowdU8 (0.15), gE = crowdU8 (1.25), gF = crowdU8 (1800.5);
+        check (gA > 5000 && gA > 3 * gB && gB > 3 * gC && gC > 3 * gD && gD > gE && gE >= 2 && gF == 1,
+               "U38 the file's decimal covers more doubles the nearer a time is to zero, and the coverage grows about eightfold per decade down",
+               "the file writes 150 us as \"" + writeU8 (1.5e-4) + "\", a text " + juce::String (gA)
+                   + " representable times share; 1.5 ms as \"" + writeU8 (1.5e-3) + "\" with " + juce::String (gB)
+                   + "; 15 ms \"" + writeU8 (1.5e-2) + "\" with " + juce::String (gC) + "; 150 ms \"" + writeU8 (0.15)
+                   + "\" with " + juce::String (gD) + "; 1.25 s \"" + writeU8 (1.25) + "\" with " + juce::String (gE)
+                   + "; and 1800.5 s \"" + writeU8 (1800.5) + "\" with " + juce::String (gF)
+                   + ". So the grid is not a constant error: fifteen decimal places is 1e-15 s absolutely while ULP(x)"
+                     " grows with x, which is why each decade down multiplies the crowd by roughly eight here, and why"
+                     " the earliest events on a page are the ones a save cannot tell apart.");
+
+        // Two: the cliff. The branch that was written to keep tiny numbers readable moves the coverage by five orders
+        // of magnitude across three neighbours, and it moves it the wrong way for the larger half of the pair.
+        const double bU8 = 1.0e-5, bUp = upU8 (bU8, 3);
+        const juce::String bT = writeU8 (bU8), uT = writeU8 (bUp);
+        const int bC = crowdU8 (bU8), uC = crowdU8 (bUp);
+        check (bT == "1.0e-5" && bC == 1 && readU8 (bT) == bU8 && uC > 100000 && ! uT.contains ("e")
+                   && stepsU8 (bU8, bUp) == 3 && bUp > bU8,
+               "U38 the writer's escape hatch is a cliff: at 1e-5 a text covers one double and three neighbours above it covers hundreds of thousands",
+               "\"" + bT + "\" is the file's text for one hundred microseconds, because juce_String.cpp:2278 sends"
+                   " |x| <= 1e-5 to std::scientific, where the step is relative rather than absolute; "
+                   + juce::String (bC) + " double writes it and it reads back to " + juce::String (readU8 (bT), 17)
+                   + ". Three neighbours up, at " + juce::String (bUp, 17) + ", the value clears the branch by "
+                   + juce::String (bUp - bU8, 22) + " s and the fixed fifteen places give \"" + uT + "\", a text "
+                   + juce::String (uC) + " doubles share. One branch is exact, the other is coarse by a factor of "
+                   + juce::String ((double) uC / (double) (bC > 0 ? bC : 1), 0)
+                   + ", and the two are three bits apart - the file's precision is not a monotone function of time.");
+
+        // Three: what the cliff costs a page. Two events a microsecond apart near the start, and the same pair a
+        // thousand times later, both sent through the whole arc path rather than a bare double.
+        const double xU8 = 1.5e-4, yU8 = upU8 (xU8, 1);
+        const upic::Arc pU8 = thruFileU8 (mkArcU8 ({ { xU8, 440.0 }, { 1.0, 880.0 } }));
+        const upic::Arc qU8 = thruFileU8 (mkArcU8 ({ { yU8, 440.0 }, { 1.0, 880.0 } }));
+        const double rU8 = 1800.5, sU8 = upU8 (rU8, 1);
+        const upic::Arc rU8F = thruFileU8 (mkArcU8 ({ { rU8, 440.0 }, { 1801.0, 880.0 } }));
+        const upic::Arc sU8F = thruFileU8 (mkArcU8 ({ { sU8, 440.0 }, { 1801.0, 880.0 } }));
+        check (stepsU8 (xU8, yU8) == 1 && writeU8 (xU8) == writeU8 (yU8) && pU8.points.size() == 2
+                   && qU8.points.size() == 2 && bitsU8 (pU8.points[0].t) == bitsU8 (qU8.points[0].t)
+                   && pU8.points[0].t == xU8 && crowdU8 (xU8) > 1000
+                   && bitsU8 (rU8F.points[0].t) != bitsU8 (sU8F.points[0].t) && rU8F.points[0].t == rU8
+                   && sU8F.points[0].t == sU8,
+               "U38 a save merges two neighbouring events near the start of a page and keeps two a second apart, so what the file loses is sub-millisecond timing",
+               "two arcs differing only in their first time, " + juce::String (xU8, 17) + " and its next neighbour "
+                   + juce::String (yU8, 17) + " - " + juce::String (yU8 - xU8, 22) + " s apart - both write \""
+                   + writeU8 (xU8) + "\" at ArcCodec.h:91, so after arcToVar, toString, parse and arcFromVar the two"
+                     " loaded arcs hold the same first time " + juce::String (pU8.points[0].t, 17) + " and the merge"
+                     " lands on the lower of the pair. The same single-neighbour pair at 1800.5 s writes \""
+                   + writeU8 (rU8) + "\" and \"" + writeU8 (sU8) + "\", and each loaded arc keeps its own bits ("
+                   + juce::String (bitsU8 (rU8F.points[0].t)) + " against " + juce::String (bitsU8 (sU8F.points[0].t))
+                   + "). So the save does not lose time uniformly: it loses it where the times are short, which is"
+                     " where a page's transients are.");
+
+        // Four: U37's hand-off, asked of the whole arc rather than of one double.
+        upic::Arc tU8 = mkArcU8 ({ { 1.0 / 3.0, 333.0 }, { 2.0 / 3.0, 555.0 } });
+        upic::Arc tR = tU8; tR.retrograde();
+        const upic::Arc tF = thruFileU8 (tR);
+        const double tsU8 = tU8.points[1].t, tdU8 = tR.points[1].t, tfU8 = tF.points[1].t;
+        check (stepsU8 (tsU8, tdU8) == 1 && bitsU8 (tfU8) != bitsU8 (tsU8) && bitsU8 (tfU8) != bitsU8 (tdU8)
+                   && stepsU8 (tsU8, tfU8) == 3 && stepsU8 (tdU8, tfU8) == 2 && tfU8 == readU8 (writeU8 (tdU8))
+                   && writeU8 (tfU8) == writeU8 (tdU8),
+               "U38 the third value survives the whole arc path too, so the time shown after reopening is neither the stored one nor the drift",
+               "the retrograde leaves slot 1 at " + juce::String (tdU8, 17) + ", one neighbour above the stored "
+                   + juce::String (tsU8, 17) + "; sent through arcToVar, toString, parse and arcFromVar the loaded slot"
+                     " 1 is " + juce::String (tfU8, 17) + " - " + juce::String (stepsU8 (tsU8, tfU8))
+                   + " neighbours above the stored value and " + juce::String (stepsU8 (tdU8, tfU8))
+                   + " above the drift, equal to neither, and re-writing it gives \"" + writeU8 (tfU8)
+                   + "\" again, so the file snaps the pair onto a third value once and keeps it. It is the same double"
+                     " the single value reaches through toString and fromString, which is what ArcCodec.h:91 and :181"
+                     " promise: the arc stores the time as a var holding a double and reads it back through the same"
+                     " serialiseDouble, so the arc adds no formatting step of its own and no rescue either.");
+
+        // Five: the two zeros. The trimer collapses an all-zero exponent, and the codec's fallback for a missing time
+        // is the same number - so a lost time is not an error in this format, it is the start of the page.
+        const juce::String zT = writeU8 (0.0);
+        const int zC = crowdU8 (0.0);
+        const upic::Arc zF = thruFileU8 (mkArcU8 ({ { 0.0, 220.0 }, { 0.25, 440.0 } }));
+        const upic::Arc zM = upic::arcFromVar (juce::JSON::parse (
+            "{\"points\":[{\"t\":0.0,\"freq\":220.0},{\"freq\":440.0}]}"));
+        check (zT == "0.0" && ! zT.contains ("e") && bitsU8 (readU8 (zT)) == 0 && zC == 1
+                   && zF.points.size() == 2 && bitsU8 (zF.points[0].t) == 0
+                   && zM.points.size() == 2 && bitsU8 (zM.points[1].t) == 0,
+               "U38 a time of zero takes the scientific branch whose exponent the trimer deletes, so the page start writes as 0.0 and cannot be told from a lost time",
+               "0.0 satisfies |x| <= 1e-5 at juce_String.cpp:2278, so std::scientific writes \"0.000000000000000e+00\""
+                   " and reduceLengthOfFloatString drops the exponent because it is all zeros (:2247-2248) and one"
+                     " fraction digit remains because of :2222-2223, leaving \"" + zT + "\" - " + juce::String (zC)
+                   + " double writes it, and it reads back to bits " + juce::String (bitsU8 (readU8 (zT)))
+                   + ". An arc whose first point really is 0.0 loads with bits " + juce::String (bitsU8 (zF.points[0].t))
+                   + ", and a point whose \"t\" is missing altogether loads through pv.getProperty (\"t\", 0) at"
+                     " ArcCodec.h:181 with bits " + juce::String (bitsU8 (zM.points[1].t))
+                   + ". Three different facts - a real page start, a value the grid rounded down to it, and a time that"
+                     " is not in the file - arrive as one number, and clampFinite cannot object because zero is inside"
+                     " the legal range. U37 row five's silent zero is therefore invisible here rather than an error.");
+    }
+
 }
 
