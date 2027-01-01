@@ -3707,7 +3707,40 @@ public:
             // All six display lines transcribed from 181359, excluding visual wraps.
             const auto expanded = file.loadFileAsString();
             const auto threePassHash = panel.previewHashForTest();
-            presetsOk = presetsOk && expanded.length() == 700
+            const auto loadDraft = [&] (int choice, bool apply)
+            {
+                auto* open = findLabButton (panel, "Build L-system...");
+                if (! open)
+                    return false;
+                open->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                if (! dialog)
+                    return false;
+                auto& editor = *dialog->getContentComponent();
+                auto* examples = dynamic_cast<juce::ComboBox*> (editor.findChildWithID ("grammarExamples"));
+                auto* finish = findLabButton (editor, apply ? "Apply" : "Cancel");
+                if (examples)
+                    examples->setSelectedId (choice, juce::sendNotificationSync);
+                auto* option = findLabButton (editor, choice == 3 ? "Use five-object tree settings"
+                                                                : "Use Example 1 drawing settings");
+                if (! examples || ! finish || ! option || ! option->isEnabled() || option->getToggleState())
+                {
+                    dialog->exitModalState (0);
+                    return false;
+                }
+                option->setToggleState (true, juce::sendNotificationSync);
+                finish->onClick();
+                return juce::Component::getCurrentlyModalComponent() != dialog;
+            };
+            const bool drawingOk = loadDraft (3, false) && panel.previewHashForTest() == threePassHash
+                && loadDraft (3, true) && panel.previewHashForTest() == radialHash
+                && panel.getParameterChoiceTextForTest ("growthReverseAxes") == "Theta (Z)"
+                && panel.previewEvents() && panel.previewEvents()->size() == 5120
+                && loadDraft (2, true) && panel.previewHashForTest() == threePassHash
+                && panel.getParameterNumberForTest ("lsystemObjects") == 1;
+            if (! drawingOk)
+                std::cout << "FAIL Build L-system example drawing settings or cancel\n";
+            presetsOk = presetsOk && drawingOk && expanded.length() == 700
                 && (juce::uint64) expanded.hashCode64() == 0xe785b3821a6915e6ULL
                 && panel.getParameterBooleanForTest ("lsystemPlusRight")
                 && panel.saveGeneratorSettingsForTest (threePassSettings.getFile())
@@ -3822,7 +3855,7 @@ public:
                     dialog->exitModalState (0);
                     return false;
                 }
-                auto* example = findLabButton (editor, "Campos Example 1");
+                auto* example = dynamic_cast<juce::ComboBox*> (editor.findChildWithID ("grammarExamples"));
                 auto* defaults = findLabButton (editor, "Default grammar");
                 auto* alphabet = findLabButton (editor, "Alphabet");
                 auto* validate = findLabButton (editor, "Validate axiom");
@@ -3836,7 +3869,7 @@ public:
                 axiom->setText ("FW", false);
                 defaults->onClick();
                 bool valid = w->getText().isEmpty() && axiom->getText() == "F" && count->getSelectedId() == 4;
-                example->onClick();
+                example->setSelectedId (1, juce::sendNotificationSync);
                 validate->onClick();
                 valid = valid && production->getText() == "F[+F[--F]-F]" && axiom->getText() == "F+[F-F]"
                     && count->getSelectedId() == 2 && output->getText().length() == 40;
@@ -3896,7 +3929,8 @@ public:
                 auto* z = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthAxesZ"));
                 auto* y = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthAxesY"));
                 auto* reverseY = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthReverseAxesY"));
-                if (! grow || ! reserve || ! restore || ! skip || ! z || ! y || ! reverseY)
+                auto* reverseZ = dynamic_cast<juce::ToggleButton*> (editor.findChildWithID ("growthReverseAxesZ"));
+                if (! grow || ! reserve || ! restore || ! skip || ! z || ! y || ! reverseY || ! reverseZ)
                 {
                     dialog->exitModalState (0);
                     return false;
@@ -3909,7 +3943,8 @@ public:
                     return false;
                 }
                 valid = valid && growth->getSelectedItemIndex() == 0 && skip->getToggleState()
-                    && z->getToggleState() && ! y->getToggleState() && ! alternateY->getToggleState();
+                    && z->getToggleState() && ! y->getToggleState() && ! alternateY->getToggleState()
+                    && reverseZ->getToggleState() && ! reverseY->getToggleState();
                 grow->onClick();
                 valid = valid && ! restore->isEnabled() && w->getText() == "+F"
                     && output->getText() == "F[+F[--F]-F]+F";
@@ -3920,6 +3955,7 @@ public:
                 valid = valid && ! grow->isEnabled() && ! apply->isEnabled();
                 z->setToggleState (true, juce::sendNotificationSync);
                 y->setToggleState (true, juce::sendNotificationSync);
+                reverseZ->setToggleState (false, juce::sendNotificationSync);
                 reverseY->setToggleState (true, juce::sendNotificationSync);
                 production->setText ("FFF", false);
                 grow->onClick();

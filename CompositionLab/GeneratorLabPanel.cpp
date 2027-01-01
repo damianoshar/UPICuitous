@@ -2471,7 +2471,31 @@ void openTerritoryCopyDialog (juce::Component& target, int levels, bool contour,
 
 using GrammarParams = guerrero::generator::GeneratorParams;
 
-GrammarParams grammarPreset (int passes)
+enum class ExampleDrawing { keep, tutorial, tree };
+
+void applyExampleDrawing (GeneratorLabPanel& panel, ExampleDrawing drawing)
+{
+    if (drawing == ExampleDrawing::keep)
+        return;
+    const bool radial = drawing == ExampleDrawing::tree;
+    panel.setParameterBoolean ("lsystemPlusRight", ! radial, false);
+    panel.setParameterNumber ("lsystemObjects", radial ? 5 : 1, false);
+    panel.setParameterNumber ("lsystemAdvanceZ", radial ? 72 : 0, false);
+    panel.setParameterNumber ("lsystemAdvanceY", 0, false);
+    panel.setParameterNumber ("lsystemAdvanceX", 0, false);
+    panel.setParameterNumber ("angleDegrees", 45, false);
+    for (const auto* key : {"iterationAngleDegrees", "phiDegrees", "xAngleDegrees", "globalRotateX",
+                            "globalRotateY", "globalRotateZ", "stepNoise", "thetaNoise", "phiNoise", "xAngleNoise"})
+        panel.setParameterNumber (key, 0, false);
+    panel.setParameterNumber ("stepLength", 10, false);
+    panel.setParameterNumber ("lsystemSystemScale", radial ? 5 : 1, false);
+    if (radial)
+        panel.setParameterNumber ("globalRotateZ", -90, false);
+    panel.setParameterChoice ("globalRotationOrder", "zyx", false);
+    panel.setParameterNumber ("branchContractor", 0.618, false);
+}
+
+GrammarParams grammarPreset (int passes, bool radial = false)
 {
     using guerrero::generator::GeneratorParam;
     guerrero::generator::GeneratorParams grammar;
@@ -2491,12 +2515,14 @@ GrammarParams grammarPreset (int passes)
     if (passes > 0)
     {
         // Tutorial 09 shows the same grammar at one and three rewrites (181312, 181359).
-        grammar["axiom"] = GeneratorParam::makeText ("F+[F-F]");
-        grammar["rules"] = GeneratorParam::makeText ("F=F[+F[--F]-F]");
+        grammar["axiom"] = GeneratorParam::makeText (radial ? "F+[F]" : "F+[F-F]");
+        grammar["rules"] = GeneratorParam::makeText (radial ? "F=F[+F-F[-F+F]+F-F[+F]]" : "F=F[+F[--F]-F]");
         grammar["iterations"] = GeneratorParam::makeInteger (passes);
         grammar["growthIterations"] = GeneratorParam::makeInteger (0);
         grammar["growthAvoidFirst"] = GeneratorParam::makeBoolean (true);
         grammar["growthAlternateAxes"] = GeneratorParam::makeText ("z");
+        // The third row ("Change toggle") is also checked for Z in both examples.
+        grammar["growthReverseAxes"] = GeneratorParam::makeText ("z");
     }
     return grammar;
 }
@@ -2574,11 +2600,11 @@ public:
     LSystemGrammarEditor (const Params& input, const std::optional<Params>& saved,
                           const std::vector<Params>& bank, std::optional<size_t> selected,
                           std::function<void (const Params&, const std::optional<Params>&,
-                                              const std::vector<Params>&, std::optional<size_t>)> commit)
+                                              const std::vector<Params>&, std::optional<size_t>, ExampleDrawing)> commit)
         : models (bank), current (selected), settings (modelSettings (input)),
           reserved (saved)
     {
-        hint.setText ("Enter the F production alone or use explicit rules such as F=FF;A=F[+F].",
+        hint.setText ("Enter the F production or rules like F=FF;A=F[+F].",
                       juce::dontSendNotification);
         addAndMakeVisible (hint);
         for (size_t i = 0; i < fields.size(); ++i)
@@ -2717,15 +2743,32 @@ public:
             const auto candidate = parameters();
             if (expand (candidate))
             {
-                commit (candidate, reserved, models, current);
+                commit (candidate, reserved, models, current,
+                        useDrawing.getToggleState() ? drawing : ExampleDrawing::keep);
                 close (1);
             }
         };
         cancel.onClick = [this] { close (0); };
-        for (auto* button : {&defaults, &example, &alphabet, &validate})
+        for (auto* button : {&defaults, &alphabet, &validate})
             addAndMakeVisible (*button);
         defaults.onClick = [this] { loadPreset (0); };
-        example.onClick = [this] { loadPreset (1); };
+        examples.setTitle ("Campos examples");
+        examples.setComponentID ("grammarExamples");
+        examples.setTextWhenNothingSelected ("Load example...");
+        examples.addItem ("Campos Example 1", 1);
+        examples.addItem ("Example 1 (3 iterations)", 2);
+        examples.addItem ("Five-object tree", 3);
+        examples.onChange = [this]
+        {
+            const auto choice = examples.getSelectedId();
+            if (choice > 0)
+                loadPreset (choice == 1 ? 1 : 3, choice == 3);
+            examples.setSelectedId (0, juce::dontSendNotification);
+        };
+        addAndMakeVisible (examples);
+        useDrawing.setEnabled (false);
+        useDrawing.setTooltip ("Also apply the example's scale, turns, noise, rotations and object count on Apply.");
+        addAndMakeVisible (useDrawing);
         guide.setTitle ("L-system alphabet");
         guide.setMultiLine (true, true);
         guide.setReadOnly (true);
@@ -2747,10 +2790,12 @@ public:
         auto body = getLocalBounds().reduced (12);
         auto presets = body.removeFromTop (34).reduced (0, 3);
         defaults.setBounds (presets.removeFromLeft (154));
-        example.setBounds (presets.removeFromLeft (168).reduced (4, 0));
+        examples.setBounds (presets.removeFromLeft (182).reduced (4, 0));
         alphabet.setBounds (presets.removeFromRight (128));
         validate.setBounds (presets.reduced (4, 0));
-        hint.setBounds (body.removeFromTop (28));
+        auto guidance = body.removeFromTop (28);
+        useDrawing.setBounds (guidance.removeFromRight (254));
+        hint.setBounds (guidance);
         for (size_t i = 0; i < fields.size(); ++i)
         {
             auto row = body.removeFromTop (i < 2 ? 52 : 30).reduced (0, 2);
@@ -2806,11 +2851,22 @@ private:
         alphabet.setButtonText (visible ? "Show result" : "Alphabet");
     }
 
-    void loadPreset (int depth)
+    void setDrawingOption (ExampleDrawing option)
+    {
+        drawing = option;
+        useDrawing.setToggleState (false, juce::dontSendNotification);
+        useDrawing.setEnabled (option != ExampleDrawing::keep);
+        useDrawing.setButtonText (option == ExampleDrawing::tree ? "Use five-object tree settings"
+            : option == ExampleDrawing::tutorial ? "Use Example 1 drawing settings" : "Use example drawing settings");
+    }
+
+    void loadPreset (int depth, bool radial = false)
     {
         current.reset();
         refreshModels();
-        const auto preset = grammarPreset (depth);
+        setDrawingOption (depth == 0 ? ExampleDrawing::keep
+            : radial ? ExampleDrawing::tree : ExampleDrawing::tutorial);
+        const auto preset = grammarPreset (depth, radial);
         showGrowth (preset);
         showGrammar (preset);
     }
@@ -2846,6 +2902,7 @@ private:
             return;
         current = index;
         const auto& snapshot = models[index];
+        setDrawingOption (ExampleDrawing::keep);
         settings = modelSettings (snapshot);
         showGrammar (snapshot);
         refreshModels();
@@ -2963,7 +3020,10 @@ private:
     std::array<juce::Label, 6> labels;
     std::array<juce::TextEditor, 6> fields;
     juce::TextEditor result, guide;
-    juce::TextButton defaults {"Default grammar"}, example {"Campos Example 1"}, alphabet {"Alphabet"}, validate {"Validate axiom"};
+    ExampleDrawing drawing = ExampleDrawing::keep;
+    juce::ComboBox examples;
+    juce::ToggleButton useDrawing {"Use example drawing settings"};
+    juce::TextButton defaults {"Default grammar"}, alphabet {"Alphabet"}, validate {"Validate axiom"};
     juce::ComboBox iterations;
     juce::TextButton rules {"Validate rules"}, work {"Work"}, apply {"Apply"}, cancel {"Cancel"};
 };
@@ -6754,7 +6814,7 @@ void GeneratorLabPanel::rebuildForGenerator()
                     juce::DialogWindow::LaunchOptions options;
                     options.content.setOwned (new LSystemGrammarEditor (collectParams(), reservedRules,
                         grammarModels, grammarModelIndex, [safe] (const auto& grammar, const auto& saved,
-                                                                  const auto& bank, auto selected)
+                                                                  const auto& bank, auto selected, ExampleDrawing drawing)
                         {
                             if (! safe || safe->selectedId() != "l-system")
                                 return;
@@ -6764,6 +6824,7 @@ void GeneratorLabPanel::rebuildForGenerator()
                             safe->updateGrammarModelNavigation();
                             safe->reservedRules = saved;
                             safe->restoreRulesButton.setEnabled (saved.has_value());
+                            applyExampleDrawing (*safe, drawing);
                             safe->applyRules (grammar, true);
                         }));
                     options.dialogTitle = "Build L-system";
@@ -8056,32 +8117,10 @@ bool GeneratorLabPanel::loadGrammarPreset (int passes, bool radial)
     if (selectedId() != "l-system" || generator == nullptr)
         return false;
 
-    auto grammar = grammarPreset (passes);
-    if (radial)
-    {
-        using guerrero::generator::GeneratorParam;
-        grammar["axiom"] = GeneratorParam::makeText ("F+[F]");
-        grammar["rules"] = GeneratorParam::makeText ("F=F[+F-F[-F+F]+F-F[+F]]");
-    }
+    const auto grammar = grammarPreset (passes, radial);
+    const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
     if (passes > 0)
-    {
-        const juce::ScopedValueSetter<bool> guard (suppressPreview, true);
-        setParameterBoolean ("lsystemPlusRight", ! radial, false);
-        setParameterNumber ("lsystemObjects", radial ? 5 : 1, false);
-        setParameterNumber ("lsystemAdvanceZ", radial ? 72 : 0, false);
-        setParameterNumber ("lsystemAdvanceY", 0, false);
-        setParameterNumber ("lsystemAdvanceX", 0, false);
-        setParameterNumber ("angleDegrees", 45, false);
-        for (const auto* key : {"iterationAngleDegrees", "phiDegrees", "xAngleDegrees", "globalRotateX",
-                                "globalRotateY", "globalRotateZ", "stepNoise", "thetaNoise", "phiNoise", "xAngleNoise"})
-            setParameterNumber (key, 0, false);
-        setParameterNumber ("stepLength", 10, false);
-        setParameterNumber ("lsystemSystemScale", radial ? 5 : 1, false);
-        if (radial)
-            setParameterNumber ("globalRotateZ", -90, false);
-        setParameterChoice ("globalRotationOrder", "zyx", false);
-        setParameterNumber ("branchContractor", 0.618, false);
-    }
+        applyExampleDrawing (*this, radial ? ExampleDrawing::tree : ExampleDrawing::tutorial);
     applyRules (grammar, true);
     return true;
 }
