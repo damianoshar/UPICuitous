@@ -20,6 +20,11 @@ constexpr float kDynamicsRulerHeight = 18.0f;
 constexpr int kDynamicLabelHeight = 13;
 constexpr float kMinLabelLane = kDynamicLabelHeight + 8.0f;
 
+bool compactLineLabels (float laneHeight)
+{
+    return laneHeight >= 10.0f && laneHeight < kMinLabelLane;
+}
+
 struct VerticalStaffRegister
 {
     int bottomLine;
@@ -1824,8 +1829,10 @@ void ScoreView::drawDurationLine (juce::Graphics& g, const guerrero::MusicalEven
     if (end < area.getX() || start >= area.getRight())
         return;
     const auto laneHeight = area.getHeight() / (float) std::max (size_t {1}, voices.size());
-    const int y = (int) std::floor (bounds.getCentreY());
-    const int radius = juce::jlimit (0, 3, (int) ((laneHeight - 1.0f) * 0.5f));
+    // Keep the original hit area while reserving the lower part of a dense lane for text.
+    const bool compact = showDynamics && dynamicsBesideNotes && compactLineLabels (laneHeight);
+    const int y = (int) std::floor (compact ? bounds.getY() : bounds.getCentreY());
+    const int radius = compact ? 2 : juce::jlimit (0, 3, (int) ((laneHeight - 1.0f) * 0.5f));
     const auto left = (int) std::floor (start);
     const auto right = (int) std::floor (end);
     const int x0 = std::max (left, (int) std::ceil (area.getX()));
@@ -2300,7 +2307,9 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     const bool ruler = placement == DynamicPlacement::Ruler;
     const bool lanes = placement == DynamicPlacement::Duration || placement == DynamicPlacement::Overview;
     const float laneHeight = area.getHeight() / (float) std::max (size_t {1}, voices.size());
-    const int height = ruler ? clip.getHeight() - 3 : kDynamicLabelHeight;
+    const bool compact = lanes && durationLines && compactLineLabels (laneHeight);
+    const int height = ruler ? clip.getHeight() - 3
+                     : compact ? std::min (kDynamicLabelHeight, (int) (laneHeight * 0.8f) - 1) : kDynamicLabelHeight;
     if (clip.isEmpty() || height <= 0)
         return;
     juce::Graphics::ScopedSaveState clipState (g);
@@ -2333,10 +2342,10 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
                 if (! durationLines)
                     g.drawVerticalLine ((int) x, std::max (laneEnd - laneHeight, bar.getY() - 1.0f),
                                         std::min (laneEnd, bar.getBottom() + 1.0f));
-                if (laneHeight < kMinLabelLane)
+                if (! compact && laneHeight < kMinLabelLane)
                     continue;
-                y = (int) std::floor (laneEnd) - height - 1;
-                if (durationLines)
+                y = (int) std::floor (laneEnd) - height - (compact ? 0 : 1);
+                if (durationLines && ! compact)
                     y = std::min (y, (int) std::floor (bar.getCentreY()) + 4);
                 if (y < clip.getY() || y + height > clip.getBottom())
                     continue;
@@ -2369,7 +2378,7 @@ void ScoreView::drawDynamicMarks (juce::Graphics& g, juce::Rectangle<float> area
     if (showSecondLayer)
         collect (composition->secondLayer, true);
 
-    const juce::Font font (juce::FontOptions (12.0f, juce::Font::italic));
+    const juce::Font font (juce::FontOptions (compact ? std::min (12.0f, (float) height) : 12.0f, juce::Font::italic));
     g.setFont (font);
     std::vector<int> nextLabel ((size_t) clip.getHeight(), clip.getX());
     struct LastLabel { const Mark* mark; int right, centre; };

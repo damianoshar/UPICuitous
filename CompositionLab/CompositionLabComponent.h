@@ -363,6 +363,7 @@ public:
     bool shapeDynamicsForTest (bool contour, const juce::String& a, const juce::String& b,
                                std::optional<guerrero::MaterialId> material = std::nullopt, bool smooth = false)
     { return shapeDynamics (contour, a, b, material, smooth); }
+    juce::DocumentWindow* openExpressionPaletteForTest() { showExpressionPalette(); return expressionPalette.get(); }
     void armExpressionForTest (const juce::String& label, std::optional<guerrero::MaterialId> material = std::nullopt);
     bool editSelectedDynamicsForTest (std::optional<double> level,
                                       guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
@@ -437,6 +438,8 @@ private:
                         std::optional<guerrero::MaterialId> material, bool smooth);
     void showDynamicsEditor (std::optional<guerrero::MaterialId> material = std::nullopt, bool byMouse = false);
     void chooseExpressionMark (int item, std::optional<guerrero::MaterialId> material, bool byMouse);
+    void showExpressionPalette();
+    void fitExpressionPalette();
     bool stopMouseExpression();
     bool editSelectedDynamics (std::optional<double> level,
                                guerrero::WrittenDynamic written = guerrero::WrittenDynamic::Automatic,
@@ -588,6 +591,7 @@ private:
     juce::TextButton setFlavourButton {"Set flavour..."};
     static constexpr auto expressionTooltip = "Assign dynamics, articulations or techniques, or hide repeated dynamics in the score selection";
     juce::TextButton editDynamicsButton {"Set dynamics..."};
+    std::unique_ptr<juce::DocumentWindow> expressionPalette;
     juce::TextButton enharmonyButton {"Enharmony..."};
     juce::TextButton zoomTimeOutButton {"T -"};
     juce::TextButton zoomTimeInButton {"T +"};

@@ -12488,6 +12488,51 @@ private:
             mouseOk = mouseOk && mouseDoc.composition().events[1].writtenTechnique == 1
                 && mouseDoc.composition().events[1].writtenDynamic() == guerrero::WrittenDynamic::Sfz
                 && mouseDoc.composition().events[1].dynamics == 0.26;
+            auto* palette = editor->openExpressionPaletteForTest();
+            const auto press = [palette] (const juce::String& name)
+            {
+                auto* mark = palette ? findLabButton (*palette, name) : nullptr;
+                if (! mark || ! mark->isEnabled() || ! mark->onClick)
+                    return false;
+                mark->onClick();
+                return true;
+            };
+            auto* mouse = palette ? findLabButton (*palette, "By mouse") : nullptr;
+            auto* viewport = palette ? dynamic_cast<juce::Viewport*> (palette->getContentComponent()) : nullptr;
+            juce::ComboBox* materials = nullptr;
+            if (viewport && viewport->getViewedComponent())
+                for (auto* child : viewport->getViewedComponent()->getChildren())
+                    if (child->getTitle() == "Palette material")
+                        materials = dynamic_cast<juce::ComboBox*> (child);
+            bool paletteOk = materials && mouse && palette->isVisible() && materials->getNumItems() == 3;
+            if (paletteOk)
+            {
+                click (0, false);
+                const auto prior = mouseDoc.undoCount();
+                paletteOk = press ("ffff") && mouseDoc.composition().events[0].dynamics == 1.0
+                    && mouseDoc.undoCount() == prior + 1 && palette->isVisible();
+                click (1, false);
+                paletteOk = paletteOk && press ("Pedal down") && mouseDoc.composition().events[1].writtenTechnique == 31
+                    && press ("Trill") && mouseDoc.composition().events[1].hasWrittenArticulation (guerrero::WrittenArticulation::Trill);
+                mouse->setToggleState (true, juce::sendNotificationSync);
+                materials->setSelectedItemIndex (2, juce::sendNotificationSync);
+                paletteOk = paletteOk && press ("pp");
+                click (1, false);
+                click (0, true);
+                paletteOk = paletteOk && mouseDoc.composition().events[1].dynamics == 0.26
+                    && mouseDoc.composition().secondLayer[0].dynamics == 0.25;
+                editor->setSize (440, 340);
+                paletteOk = paletteOk && editor->getLocalBounds().contains (palette->getBounds())
+                    && viewport->getViewedComponent()->getWidth() > viewport->getWidth();
+                palette->closeButtonPressed();
+                paletteOk = paletteOk && ! canvas.onNoteTap && ! palette->isVisible();
+                juce::Component::SafePointer<juce::DocumentWindow> reopened (editor->openExpressionPaletteForTest());
+                editor->setDocument (&mouseDoc);
+                paletteOk = paletteOk && reopened == nullptr;
+            }
+            if (! paletteOk)
+                std::cout << "FAIL floating dynamics and articulation palette\n";
+            mouseOk = mouseOk && paletteOk;
             editor->armExpressionForTest ("pppp");
             editor->setDocument (&document);
             click (0, false);
@@ -12765,6 +12810,21 @@ private:
                 }
             }
         lanesOk = lanesOk && foundTick;
+        // The narrow line style leaves room for small labels in the same eight lanes.
+        lanes.setDurationLines (true);
+        const auto bareLines = compactSnapshot();
+        laneScore.secondLayer[0].setWrittenDynamic (WrittenDynamic::Sfz);
+        laneScore.secondLayer[0].notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
+        const auto withText = compactSnapshot();
+        bool compactText = false;
+        for (int y = 0; y < compact.getHeight(); ++y)
+            for (int x = 0; x < compact.getWidth(); ++x)
+                if (bareLines.getPixelAt (x, y) != withText.getPixelAt (x, y))
+                {
+                    compactText = true;
+                    lanesOk = lanesOk && y >= compact.getHeight() / 8 && y < (compact.getHeight() + 3) / 4;
+                }
+        lanesOk = lanesOk && compactText;
         if (! lanesOk)
             std::cout << "FAIL voice dynamics in duration view or overview\n";
         ok = ok && lanesOk;

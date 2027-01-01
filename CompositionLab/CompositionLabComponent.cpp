@@ -794,6 +794,7 @@ CompositionLabComponent::CompositionLabComponent()
             menu.addItem (fullScreen);
         }
         menu.addSeparator();
+        menu.addItem (37, "Dynamics and articulations palette...", hasComposition());
         menu.addItem (12, "Duration overview", hasComposition(), scoreView.showsDurationOverview());
         menu.addItem (36, "Duration lines with end ticks", hasComposition(), scoreView.showsDurationLines());
         menu.addItem (13, "Measure bar below score", hasComposition(), scoreView.isMeasureBarBelowScore());
@@ -868,6 +869,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->setMutedMaterials ({});
             else if (item == 27 || item == 28)
                 safe->replaceNoteWithCopy (item == 28);
+            else if (item == 37)
+                safe->showExpressionPalette();
             else if (item == 30)
                 safe->scoreView.setShowSealed (! safe->scoreView.showsSealed());
             else if (item == 31 || item == 32)
@@ -1574,6 +1577,7 @@ CompositionLabComponent::CompositionLabComponent()
 
 void CompositionLabComponent::setDocument (upic::GuerreroDocument* newDocument)
 {
+    expressionPalette.reset();
     stopMouseExpression();
     stopPlayback();
     workingTupletMesh = false;
@@ -6163,9 +6167,140 @@ namespace expressionMenu
     constexpr int pattern = contour + 1;
     constexpr int buildPattern = pattern + 1;
     constexpr int mouseMode = buildPattern + 1;
-    constexpr int firstArticulation = mouseMode + 1;
+    constexpr int openPalette = mouseMode + 1;
+    constexpr int firstArticulation = openPalette + 1;
     constexpr int firstTechnique = firstArticulation + (int) std::size (guerrero::kWrittenArticulations);
     constexpr int firstMaterial = firstTechnique + (int) std::size (guerrero::kWrittenTechniques);
+}
+
+namespace
+{
+class ExpressionPalette final : public juce::DocumentWindow
+{
+public:
+    using Material = std::optional<guerrero::MaterialId>;
+    ExpressionPalette (const guerrero::Composition& score, std::function<void()> stop,
+                       std::function<void (int, Material, bool)> choose)
+        : DocumentWindow ("Dynamics & Articulations", juce::Colour (0xff20232d), closeButton, false),
+          stopEditing (std::move (stop))
+    {
+        using namespace expressionMenu;
+        setAlwaysOnTop (true);
+        setResizable (false, false);
+        setResizeLimits (1, 1, 592, 434);
+        getConstrainer()->setMinimumOnscreenAmounts (0x10000, 90, 28, 90);
+        setContentNonOwned (&viewport, false);
+        viewport.setViewedComponent (&panel, false);
+        panel.setSize (576, 390);
+        panel.addAndMakeVisible (mouse);
+        mouse.setBounds (10, 6, 112, 28);
+        mouse.onClick = [this] { stopEditing(); };
+        panel.addAndMakeVisible (materials);
+        materials.setBounds (128, 6, 160, 28);
+        materials.setTitle ("Palette material");
+        materials.addItem ("All materials", 1);
+        std::set<guerrero::MaterialId> ids;
+        for (const auto* layer : {&score.events, &score.secondLayer})
+            for (const auto& event : *layer)
+                if (event.pitch)
+                    ids.insert (event.materialId);
+        for (auto id : ids)
+        {
+            materialIds.push_back (id);
+            materials.addItem ("Material " + juce::String (id), (int) materialIds.size() + 1);
+        }
+        materials.setSelectedId (1, juce::dontSendNotification);
+        materials.onChange = [this] { stopEditing(); };
+        panel.addAndMakeVisible (hint);
+        hint.setBounds (296, 6, 276, 28);
+        hint.setText ("Choose a mark for the selection", juce::dontSendNotification);
+        const auto add = [this, choose] (int item, const juce::String& name, int index, int columns, int top)
+        {
+            auto& button = *marks.add (new juce::TextButton (name));
+            panel.addAndMakeVisible (button);
+            const auto width = (panel.getWidth() - 12) / columns;
+            button.setBounds (8 + index % columns * width, top + index / columns * 32, width - 4, 28);
+            button.setTooltip (name);
+            button.onClick = [this, item, name, choose]
+            {
+                const auto choice = materials.getSelectedId() - 2;
+                const auto material = choice < 0 ? Material {} : Material {materialIds[(size_t) choice]};
+                if (mouse.getToggleState())
+                    hint.setText ("Click notes for " + name, juce::dontSendNotification);
+                choose (item, material, mouse.getToggleState());
+            };
+        };
+        for (int i = 0; i < writtenOffset; ++i)
+            add (i + 1, guerrero::dynamicMarkName (levels[(size_t) i]), i, 10, 44);
+        for (int i = 1; i < (int) guerrero::kWrittenDynamicNames.size(); ++i)
+            add (writtenOffset + i, guerrero::kWrittenDynamicNames[(size_t) i], writtenOffset + i - 1, 10, 44);
+        for (int i = firstArticulation; i < firstTechnique; ++i)
+            add (i, guerrero::kWrittenArticulations[i - firstArticulation].label, i - firstArticulation, 4, 118);
+        for (int i = firstTechnique; i < firstMaterial; ++i)
+            add (i, i == firstTechnique ? "Clear technique" : guerrero::kWrittenTechniques[i - firstTechnique],
+                 i - firstTechnique, 6, 192);
+    }
+
+    ~ExpressionPalette() override { clearContentComponent(); }
+
+    void resetHint()
+    {
+        hint.setText (mouse.getToggleState() ? "Choose a mark, then click notes" : "Choose a mark for the selection",
+                      juce::dontSendNotification);
+    }
+
+    void closeButtonPressed() override
+    {
+        stopEditing();
+        setVisible (false);
+    }
+
+private:
+    std::function<void()> stopEditing;
+    juce::Component panel;
+    juce::Viewport viewport;
+    juce::ToggleButton mouse {"By mouse"};
+    juce::ComboBox materials;
+    juce::Label hint;
+    std::vector<guerrero::MaterialId> materialIds;
+    juce::OwnedArray<juce::TextButton> marks;
+};
+}
+
+void CompositionLabComponent::showExpressionPalette()
+{
+    if (! hasComposition())
+        return;
+    if (! expressionPalette || ! expressionPalette->isVisible())
+    {
+        stopMouseExpression();
+        expressionPalette = std::make_unique<ExpressionPalette> (document->composition(),
+            [this] { stopMouseExpression(); },
+            [this] (int item, auto material, bool byMouse)
+            {
+                if (! hasComposition())
+                    return;
+                if (! byMouse && ! scoreView.hasSelection())
+                {
+                    status.setText ("Select notes or turn on By mouse.", juce::dontSendNotification);
+                    return;
+                }
+                chooseExpressionMark (item, material, byMouse);
+            });
+        addAndMakeVisible (*expressionPalette);
+        expressionPalette->setTopLeftPosition (std::max (0, getWidth() - 606), std::max (0, getHeight() - 450));
+        fitExpressionPalette();
+    }
+    expressionPalette->toFront (true);
+}
+
+void CompositionLabComponent::fitExpressionPalette()
+{
+    if (expressionPalette)
+    {
+        const auto bounds = expressionPalette->getBounds().withSize (std::min (592, getWidth()), std::min (434, getHeight()));
+        expressionPalette->setBounds (bounds.constrainedWithin (getLocalBounds()));
+    }
 }
 
 void CompositionLabComponent::armExpressionForTest (const juce::String& label, std::optional<guerrero::MaterialId> material)
@@ -6187,6 +6322,8 @@ void CompositionLabComponent::armExpressionForTest (const juce::String& label, s
 
 bool CompositionLabComponent::stopMouseExpression()
 {
+    if (expressionPalette)
+        static_cast<ExpressionPalette*> (expressionPalette.get())->resetHint();
     if (! scoreView.onNoteTap)
         return false;
     scoreView.onNoteTap = nullptr;
@@ -6249,6 +6386,8 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
     juce::PopupMenu menu;
     auto selected = selectedScoreEvents();
     std::vector<guerrero::MaterialId> materials;
+    if (! byMouse && ! material)
+        menu.addItem (openPalette, "Open palette...");
     if (byMouse)
         menu.addSectionHeader ("Choose a mark, then click notes");
     else
@@ -6333,7 +6472,9 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
             if (item == 0 || safe == nullptr || safe->document != owner || owner->revision() != revision
                 || safe->scoreView.selectedEvents() != selection)
                 return;
-            if (item >= firstMaterial)
+            if (item == openPalette)
+                safe->showExpressionPalette();
+            else if (item >= firstMaterial)
                 safe->showDynamicsEditor (materials[(size_t) (item - firstMaterial)]);
             else if (item == mouseMode)
                 safe->showDynamicsEditor (material, true);
@@ -7072,6 +7213,7 @@ void CompositionLabComponent::paint (juce::Graphics& g)
 
 void CompositionLabComponent::resized()
 {
+    fitExpressionPalette();
     labViewport.setBounds (getLocalBounds());
 
     const int shellMargin = srf::labShellMargin;
