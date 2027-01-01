@@ -9871,6 +9871,31 @@ public:
                     std::cout << "FAIL harmonic register limits, sealed voice or range rollback\n";
                     ok = false;
                 }
+                score.events[0].pitch.reset();
+                score.events[1].pitch.reset();
+                auto pending = score.events[0];
+                pending.id = 2;
+                pending.voiceId = 5;
+                score.secondLayer.push_back (pending);
+                doc.setComposition (score);
+                lab->setDocument (&doc);
+                const auto beforePitching = doc.identity();
+                const bool pitched = pickAttacks() && lab->selectEventInScoreForTest (true, 1, true)
+                    && ! lab->fitHarmonyForTest ("0", "4")
+                    && ! lab->fitHarmonyForTest ("0", "4", true, "", "1 97 108", false, true)
+                    && doc.identity() == beforePitching
+                    && lab->fitHarmonyForTest ("0", "4", true, "7", "1 96 108 | 5 42 54", false, true)
+                    && doc.composition().events[0].pitch == guerrero::QuarterTonePitch {96}
+                    && doc.composition().events[1].isRest()
+                    && doc.composition().secondLayer[1].pitch == guerrero::QuarterTonePitch {48}
+                    && doc.composition().secondLayer[0].isSealed()
+                    && doc.composition().secondLayer[1].duration == pending.duration;
+                lab->undoDocument();
+                if (! pitched || doc.identity() != beforePitching)
+                {
+                    std::cout << "FAIL assigning pitches to selected durations, material, ranges or undo\n";
+                    ok = false;
+                }
             }
             const auto taste = [&fallback] (int material, std::uint8_t flavour)
             {

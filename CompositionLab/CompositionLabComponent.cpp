@@ -5718,10 +5718,12 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
         window->addTextEditor ("tones", "6", "Tones per shape");
     }
     window->addTextEditor ("material", "", "Material ID (optional)");
-    window->addComboBox ("scope", {"Sounding selection", "New attacks only"}, "Match pitches");
+    window->addComboBox ("scope", {"Sounding selection", "New attacks only",
+                                    "Sounding + pitch selected rests", "Attacks + pitch selected rests"}, "Match pitches");
     window->getComboBoxComponent ("scope")->setSelectedId (1, juce::dontSendNotification);
     window->getComboBoxComponent ("scope")->setTooltip (
-        "Sounding selection includes earlier fitted pitches until release. Only new attacks move.");
+        "Sounding includes earlier fitted pitches until release. Pitch selected rests turns each selected rest "
+        "into a note near middle C or the centre of its range. Rests do not influence chord ranking.");
     window->addComboBox ("repeats", {"Avoid repeats on ties", "Avoid repeats on refit"}, "Consecutive chords");
     window->getComboBoxComponent ("repeats")->setSelectedId (1, juce::dontSendNotification);
     window->getComboBoxComponent ("repeats")->setTooltip (
@@ -5745,17 +5747,18 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
             std::optional<std::pair<juce::String, juce::String>> settings;
             if (fromScale)
                 settings.emplace (dialog->getTextEditorContents ("interval"), dialog->getTextEditorContents ("tones"));
+            const int scope = dialog->getComboBoxComponent ("scope")->getSelectedId();
             safe->editHarmonicGuides (std::nullopt, dialog->getTextEditorContents ("shapes"),
                                       dialog->getTextEditorContents ("material"), settings,
-                                      dialog->getComboBoxComponent ("scope")->getSelectedId() == 1,
+                                      scope == 1 || scope == 3,
                                       dialog->getTextEditorContents ("seed"), dialog->getTextEditorContents ("ranges"),
-                                      dialog->getComboBoxComponent ("repeats")->getSelectedId() == 2);
+                                      dialog->getComboBoxComponent ("repeats")->getSelectedId() == 2, scope == 3 || scope == 4);
         }), true);
 }
 
 bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text,
     const juce::String& material, std::optional<std::pair<juce::String, juce::String>> scaleSettings,
-    bool sounding, const juce::String& seed, const juce::String& ranges, bool avoidRepeatsOnRefit)
+    bool sounding, const juce::String& seed, const juce::String& ranges, bool avoidRepeatsOnRefit, bool pitchRests)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
@@ -5775,9 +5778,11 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
     {
         for (auto& event : layer)
         {
-            if (event.isRest() || event.isGraceNote() || (restricted && event.materialId != materialId))
+            if (event.isGraceNote() || (restricted && event.materialId != materialId))
                 continue;
             const bool selected = ids.count (event.id) != 0;
+            if (event.isRest() && (seal.has_value() || ! pitchRests || ! selected || event.isSealed()))
+                continue;
             if (seal ? (selected && event.isSealed() != *seal) : (selected || event.isSealed()))
             {
                 refs.push_back (&event);
@@ -5837,6 +5842,7 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
         guerrero::HarmonyFitOptions options;
         options.includeSustains = sounding;
         options.avoidRepeatsOnRefit = avoidRepeatsOnRefit;
+        options.pitchRests = pitchRests;
         if (ranges.trim().isNotEmpty())
         {
             std::set<guerrero::VoiceId> eligible;

@@ -348,8 +348,8 @@ public:
     bool sealForTest (bool on) { return editHarmonicGuides (on); }
     bool fitHarmonyForTest (const juce::String& shapes, const juce::String& material = {},
                             bool sounding = true, const juce::String& seed = {}, const juce::String& ranges = {},
-                            bool avoidRepeatsOnRefit = false)
-    { return editHarmonicGuides (std::nullopt, shapes, material, {}, sounding, seed, ranges, avoidRepeatsOnRefit); }
+                            bool avoidRepeatsOnRefit = false, bool pitchRests = false)
+    { return editHarmonicGuides (std::nullopt, shapes, material, {}, sounding, seed, ranges, avoidRepeatsOnRefit, pitchRests); }
     bool fitScaleForTest (const juce::String& scale, const juce::String& interval,
                           const juce::String& tones, const juce::String& material)
     { return editHarmonicGuides (std::nullopt, scale, material, std::make_pair (interval, tones)); }
@@ -424,7 +424,7 @@ private:
                              const juce::String& material = {},
                              std::optional<std::pair<juce::String, juce::String>> scaleSettings = {},
                              bool sounding = true, const juce::String& seed = {}, const juce::String& ranges = {},
-                             bool avoidRepeatsOnRefit = false);
+                             bool avoidRepeatsOnRefit = false, bool pitchRests = false);
     bool setSelectedCategory (const juce::String& text, bool isFlavour);
     using PatternLine = std::vector<std::vector<guerrero::MusicalEvent*>>;
     std::vector<PatternLine> selectedPatternLines (std::optional<guerrero::MaterialId> material,
