@@ -1035,7 +1035,7 @@ public:
                 history.push_back ({view, comparisonVisible});
             selected = {-1, -1};
             pendingArea = {};
-            displayReading (next, std::move (imported), false);
+            displayReading (next, std::move (imported), false, "Imported score selection");
         };
         const auto addTile = [this] (std::optional<guerrero::MaterialId> colour)
         {
@@ -1140,6 +1140,27 @@ public:
             next.exclusionLines.clear();
             update (next);
         };
+        lastAction.setTooltip ("Information about the latest matrix calculation and its score reading");
+        lastAction.onClick = [this]
+        {
+            auto report = std::make_unique<juce::TextEditor>();
+            report->setTitle ("Latest matrix action");
+            report->setMultiLine (true, true);
+            report->setReadOnly (true);
+            report->setSize (510, 310);
+            report->setText (actionReport, false);
+            report->moveCaretToTop (false);
+            juce::DialogWindow::LaunchOptions options;
+            options.content.setOwned (report.release());
+            options.dialogTitle = "Information about the latest action";
+            options.componentToCentreAround = this;
+            options.escapeKeyTriggersCloseButton = true;
+            options.useNativeTitleBar = true;
+            options.launchAsync();
+        };
+        addAndMakeVisible (lastAction);
+        currentSummary = readingSummary (matrix, events, transferError);
+        actionReport = "Opened work matrix\n\n" + currentSummary;
         details.setBorderSize ({0, 4, 0, 4});
         details.setFont (juce::FontOptions (13.0f));
         addAndMakeVisible (details);
@@ -1333,8 +1354,9 @@ public:
         editColourFilter.setBounds (actions.reduced (2, 0));
         auto detailRow = area.removeFromBottom (30);
         soloColour.setBounds (detailRow.removeFromRight (110).reduced (2, 2));
-        details.setBounds (detailRow);
         cursorReadout.setBounds (detailRow);
+        lastAction.setBounds (detailRow.removeFromRight (92).reduced (2, 2));
+        details.setBounds (detailRow);
         auto cloudActions = area.removeFromBottom (28);
         compareSource.setBounds (cloudActions.removeFromLeft (96).reduced (2, 0));
         matrixBack.setVisible (isPairedFractalMode (view.mode));
@@ -1499,6 +1521,7 @@ public:
 
     void hideCursor()
     {
+        lastAction.setVisible (true);
         cursorReadout.setVisible (false);
         details.setVisible (true);
     }
@@ -1552,6 +1575,7 @@ public:
             text << "   " << sourceDescription (data, sample);
         cursorReadout.setText (text, juce::dontSendNotification);
         details.setVisible (false);
+        lastAction.setVisible (false);
         cursorReadout.setVisible (true);
     }
 
@@ -1786,7 +1810,14 @@ private:
             || (reading && (reading->palette.first != scoreReading.palette.first
                          || reading->palette.last != scoreReading.palette.last)))
             displayColour.reset();
-        displayReading (next, std::move (replacement), showComparison);
+        const auto action = iterationEdit ? "Changed iteration settings"
+            : view.mode != next.mode ? "Switched matrix"
+            : view.scoreModel != next.scoreModel ? "Restored score selection"
+            : view.juliaReal != next.juliaReal || view.juliaImag != next.juliaImag ? "Changed Julia point"
+            : view.x != next.x || view.y != next.y || view.span != next.span || view.verticalSpan != next.verticalSpan
+                ? "Changed matrix bounds"
+            : reading ? "Updated matrix and score reading" : "Updated matrix filters";
+        displayReading (next, std::move (replacement), showComparison, action);
         const bool samplingChanged = iterationEdit
             && (sampling.maxIterations != iterationEdit->sampling.maxIterations
                 || sampling.escapeRadius != iterationEdit->sampling.escapeRadius
@@ -1812,8 +1843,82 @@ private:
         return true;
     }
 
-    void displayReading (const FractalViewport& next, Reading replacement, std::optional<bool> showComparison)
+    static juce::String readingSummary (const Matrix& data, const Events& notes, const juce::String& error)
     {
+        const auto mode = data.mode == "mandelbrot" ? "Mandelbrot" : data.mode == "julia" ? "Julia"
+                        : data.mode == "score-model" ? "Score model" : "Inverse Julia";
+        int classified = 0, transferred = 0, pitches = 0;
+        for (const auto& sample : data.cells)
+        {
+            classified += sample.sourceClass >= 0;
+            transferred += sample.transferred;
+        }
+        std::set<guerrero::VoiceId> voices;
+        for (const auto& event : notes)
+        {
+            voices.insert (event.voiceId);
+            if (event.pitch)
+                pitches += 1 + (int) event.chord.size();
+        }
+        juce::String result;
+        result << mode << "    " << data.columns << " x " << data.rows << "\n"
+               << "Classified cells  " << classified << "     Transferable cells  " << transferred << "\n"
+               << "Score events  " << (int) notes.size() << "     Pitches  " << pitches
+               << "     Voices  " << (int) voices.size();
+        if (error.isNotEmpty())
+            result << "\n" << error;
+        return result;
+    }
+
+    static juce::String actionChanges (const Recipe& before, const Recipe& after)
+    {
+        using Param = guerrero::generator::GeneratorParam;
+        static const auto descriptor = guerrero::generator::FractalScapeGenerator().describe();
+        juce::String changes;
+        for (const auto& spec : descriptor.params)
+        {
+            const auto prior = before.params.find (spec.key), next = after.params.find (spec.key);
+            if (prior == before.params.end() || next == after.params.end())
+                continue;
+            const auto format = [&spec] (const Param& value) -> juce::String
+            {
+                if (value.kind == Param::Kind::Boolean)
+                    return value.boolean ? "On" : "Off";
+                if (value.kind == Param::Kind::Integer)
+                    return juce::String ((juce::int64) value.integer);
+                if (value.kind == Param::Kind::Number)
+                    return juce::String (value.number, 10).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+                for (const auto& choice : spec.choices)
+                    if (choice.value == value.text)
+                        return juce::String (choice.label);
+                if (value.text.empty())
+                    return "None";
+                if (spec.isList && (spec.key == "fractalScoreModel" || value.text.size() > 64))
+                    return juce::String ((int) splitListItems (juce::String (value.text), spec.listSeparator).size()) + " rows";
+                return juce::String (value.text);
+            };
+            const auto oldValue = format (prior->second), newValue = format (next->second);
+            if (oldValue == newValue && prior->second.text == next->second.text)
+                continue;
+            const auto name = spec.label.empty() ? paramMeta (spec.key).label : juce::String (spec.label);
+            changes << "\n" << name << "    " << oldValue;
+            if (oldValue == newValue)
+                changes << " (contents changed)";
+            else
+                changes << "  ->  " << newValue;
+        }
+        return changes;
+    }
+
+    void displayReading (const FractalViewport& next, Reading replacement, std::optional<bool> showComparison,
+                         const juce::String& action)
+    {
+        const auto previousSummary = currentSummary;
+        currentSummary = readingSummary (replacement.matrix, replacement.events, replacement.transferError);
+        actionReport = action + "\n\nCurrent\n" + currentSummary + "\n\nPrevious\n" + previousSummary;
+        const auto changes = actionChanges (recipe, replacement.recipe);
+        if (changes.isNotEmpty())
+            actionReport << "\n\nChanged settings" << changes;
         if (areLinkedFractals (view.mode, next.mode))
         {
             comparison = Comparison {view, std::move (matrix)};
@@ -2234,6 +2339,8 @@ private:
     std::optional<juce::Colour> displayColour;
     juce::TextButton soloColour {"Solo colour"};
     juce::Label details, cursorReadout;
+    juce::TextButton lastAction {"Last action"};
+    juce::String currentSummary, actionReport;
 };
 
 guerrero::generator::GeneratorResult generateVisibleSpectrum (
@@ -8957,7 +9064,11 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
             reading.recipe = panel.previewResult.provenance;
         }
         else if (! reading.matrix.cells.empty())
+        {
+            // Keep the settings available for comparisons even when no events can be sent.
+            reading.recipe.params = panel.collectParams();
             reading.transferError = panel.status.getText();
+        }
         return reading;
     };
     auto reading = refreshReading (*this);

@@ -5782,6 +5782,23 @@ public:
             auto* importInMatrix = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "From score") : nullptr;
             auto* backToMatrix = sourceMatrix != nullptr ? findLabButton (*sourceMatrix, "Back") : nullptr;
             const auto mandelbrotHash = panel.previewHashForTest();
+            const auto lastReport = [&]() -> juce::String
+            {
+                auto* button = sourceMatrix ? findLabButton (*sourceMatrix, "Last action") : nullptr;
+                if (! button || ! button->isVisible() || button->getBounds().isEmpty())
+                    return {};
+                const auto before = panel.previewHashForTest();
+                button->onClick();
+                auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                if (! dialog)
+                    return {};
+                auto* text = dynamic_cast<juce::TextEditor*> (dialog->getContentComponent());
+                const auto report = text && text->isReadOnly() ? text->getText() : juce::String();
+                dialog->exitModalState (0);
+                return before == panel.previewHashForTest() ? report : juce::String();
+            };
+            const auto initialReport = lastReport();
+            bool reportOk = initialReport.contains ("Opened work matrix") && initialReport.contains ("Mandelbrot");
             bool matrixImportOk = importInMatrix != nullptr && importInMatrix->isEnabled() && backToMatrix != nullptr;
             if (matrixImportOk)
             {
@@ -5790,12 +5807,16 @@ public:
                 importInMatrix->onClick();
                 matrixImportOk = panel.previewHashForTest() == mandelbrotHash
                     && panel.getParameterListForTest ("fractalScoreModel") == originalModel
-                    && ! backToMatrix->isEnabled();
+                    && ! backToMatrix->isEnabled() && lastReport() == initialReport;
                 panel.getSelectedScoreEvents = [&selection] { return selection; };
                 importInMatrix->onClick();
                 matrixImportOk = matrixImportOk && panel.getParameterChoiceTextForTest ("mode") == "Score model"
                     && panel.getParameterNumberForTest ("centreX") == -0.5
                     && panel.previewEvents() != nullptr && panel.previewEvents()->size() == 3 && backToMatrix->isEnabled();
+                const auto importReport = lastReport();
+                reportOk = reportOk && importReport.contains ("Imported score selection")
+                    && importReport.contains ("Current\nScore model") && importReport.contains ("Previous\nMandelbrot")
+                    && importReport.contains ("Transferable cells  3") && importReport.contains ("Score events  3");
                 const auto firstImportHash = panel.previewHashForTest();
                 panel.getSelectedScoreEvents = [&selection]
                 {
@@ -5933,6 +5954,9 @@ public:
                 && updateModel (0.1, 0.2, 0, 1, false, 2)
                 && ! panel.getParameterBooleanForTest ("fractalFill")
                 && panel.getParameterChoiceTextForTest ("fractalModelAxes") == "Take X only";
+            const auto axesReport = lastReport();
+            reportOk = reportOk && axesReport.contains ("Condensation    5  ->  1")
+                && axesReport.contains ("Interaction axes    Take X and Y  ->  Take X only");
             const auto* changed = panel.previewEvents();
             modelControlsOk = modelControlsOk && changed != nullptr && changed->size() == 2
                 && changed->front().materialId == 0 && panel.previewHashForTest() != originalModelHash
@@ -5940,10 +5964,13 @@ public:
                 && panel.getParameterChoiceTextForTest ("fractalModelAxes") == "Take Y only"
                 && panel.getParameterNumberForTest ("fractalModelSteps") == 1
                 && panel.previewEvents() == nullptr
+                && lastReport().contains ("Score events  0")
                 && updateModel (0, 0, 0, 0, true, 2) && panel.previewHashForTest() == originalModelHash;
             if (! modelControlsOk)
                 std::cout << "FAIL Work matrix model settings, empty view or restore\n";
-            ok = ok && modelControlsOk;
+            if (! reportOk)
+                std::cout << "FAIL Last action summary or settings changes " << axesReport << '\n';
+            ok = ok && modelControlsOk && reportOk;
             sourceMatrix.reset();
             juce::TemporaryFile recipe (".json");
             auto restored = std::make_unique<GeneratorLabPanel>();
