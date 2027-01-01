@@ -6745,7 +6745,7 @@ void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<gue
         shapeTitle << " (material " << juce::String (*material) << ")";
     auto* window = new juce::AlertWindow (shapeTitle,
         contour ? "Set levels from 1 to 127 for the lowest and highest pitches. Chords follow their top note."
-                : "Centre levels around a target from 1 to 127. Use 100% to keep the current spread or 0% for a flat level. Spread narrows if needed to fit.",
+                : "Enter a level (1 to 127) or a sign such as p, mf or ff@93. Named targets replace steady signs. Use 100% to keep the spread or 0% for a flat level.",
         juce::MessageBoxIconType::NoIcon, this);
     const auto mean = std::clamp (juce::roundToInt (127.0 * sum / count), 1, 127);
     window->addTextEditor ("a", juce::String (contour ? 32 : mean), contour ? "Low pitch level" : "Target level");
@@ -6756,7 +6756,7 @@ void CompositionLabComponent::showDynamicsShape (bool contour, std::optional<gue
         const auto countText = juce::String ((int) document->composition().sections.size());
         window->addTextEditor ("sections", "", "Override target by section (" + countText + " levels in time order, - skips)");
         window->getTextEditor ("sections")->setTooltip (
-            "Optional. Enter one level per section, e.g. 40 65 - 80. Notes outside those sections stay unchanged.");
+            "Optional. Enter one target per section, e.g. p 65 - mf. Notes outside those sections stay unchanged.");
     }
     if (! contour && ! material)
     {
@@ -6863,21 +6863,42 @@ bool smoothContourLayer (const std::vector<guerrero::MusicalEvent>& saved,
     }
     return true;
 }
+
+struct BalanceTarget
+{
+    std::uint32_t level = 0;
+    std::optional<guerrero::WrittenDynamic> sign;
+
+    bool parse (const juce::String& text, bool allowSign = true)
+    {
+        if (readUnsignedNumber (text, level))
+            return level >= 1 && level <= 127;
+        ExpressionStep step;
+        if (! allowSign || ! step.parse (text.trim()) || ! step.level || ! step.dynamic
+            || step.articulations || guerrero::isDynamicAccent (*step.dynamic))
+            return false;
+        level = static_cast<std::uint32_t> (std::lround (*step.level * 127.0));
+        sign = step.dynamic;
+        return level >= 1 && level <= 127;
+    }
+};
 }
 
 bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a, const juce::String& b,
                                               std::optional<guerrero::MaterialId> material, bool smooth,
                                               bool separate, const juce::String& sectionLevels)
 {
-    std::uint32_t first = 0, second = 0;
-    if (! readUnsignedNumber (a, first) || first == 0 || first > 127
+    BalanceTarget defaultTarget;
+    std::uint32_t second = 0;
+    if (! defaultTarget.parse (a, ! contour)
         || ! readUnsignedNumber (b, second) || (contour ? second == 0 || second > 127 : second > 400))
     {
         status.setText (contour ? "Use whole levels from 1 to 127."
-                                : "Use a level from 1 to 127 and a spread from 0 to 400 percent.",
+                                : "Use a steady sign or level from 1 to 127 and a spread from 0 to 400 percent.",
                         juce::dontSendNotification);
         return false;
     }
+    const auto first = defaultTarget.level;
     auto notes = selectedPitchedEvents (material);
     notes.erase (std::remove_if (notes.begin(), notes.end(), [] (auto* note)
         { return note->isGraceNote() || note->dynamics <= 0.0; }), notes.end());
@@ -6906,10 +6927,10 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
     struct Group
     {
         std::vector<guerrero::MusicalEvent*> notes;
-        unsigned target = 0;
+        BalanceTarget target;
     };
     std::map<std::pair<size_t, guerrero::MaterialId>, Group> groups;
-    const auto add = [&] (auto* note, size_t index, unsigned target)
+    const auto add = [&] (auto* note, size_t index, BalanceTarget target)
     {
         auto& group = groups[{index, ! contour && separate ? note->materialId : 0}];
         group.target = target;
@@ -6918,7 +6939,7 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
     if (contour || sectionLevels.trim().isEmpty())
     {
         for (auto* note : notes)
-            add (note, 0, first);
+            add (note, 0, defaultTarget);
     }
     else
     {
@@ -6930,7 +6951,7 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
             { return left->startTime < right->startTime; });
         auto tokens = juce::StringArray::fromTokens (sectionLevels, " ,\t", {});
         tokens.removeEmptyStrings();
-        std::vector<std::uint32_t> targets (sections.size());
+        std::vector<BalanceTarget> targets (sections.size());
         if (sections.empty() || (size_t) tokens.size() != sections.size())
         {
             status.setText ("Enter one level per section in time order. Use - to skip a section.", juce::dontSendNotification);
@@ -6939,9 +6960,9 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
         for (size_t i = 0; i < sections.size(); ++i)
         {
             const auto& token = tokens[(int) i];
-            if (token != "-" && (! readUnsignedNumber (token, targets[i]) || targets[i] < 1 || targets[i] > 127))
+            if (token != "-" && ! targets[i].parse (token))
             {
-                status.setText ("Use section levels from 1 to 127 or - to skip.", juce::dontSendNotification);
+                status.setText ("Use steady signs, levels from 1 to 127 or - to skip.", juce::dontSendNotification);
                 return false;
             }
             const auto end = sections[i]->startTime + sections[i]->duration;
@@ -6972,7 +6993,7 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
                 if (next == sections.begin())
                     continue;
                 const auto i = (size_t) (next - sections.begin() - 1);
-                if (targets[i] && time < sections[i]->startTime + sections[i]->duration)
+                if (targets[i].level && time < sections[i]->startTime + sections[i]->duration)
                     add (&note, i, targets[i]);
             }
         };
@@ -7003,9 +7024,9 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
         {
             // Reduce both sides by the same factor to keep the requested centre.
             if (mean > low)
-                spread = std::min (spread, (group.target - 1.0) / (mean - low));
+                spread = std::min (spread, (group.target.level - 1.0) / (mean - low));
             if (high > mean)
-                spread = std::min (spread, (127.0 - group.target) / (high - mean));
+                spread = std::min (spread, (127.0 - group.target.level) / (high - mean));
         }
         for (auto* note : group.notes)
         {
@@ -7013,13 +7034,20 @@ bool CompositionLabComponent::shapeDynamics (bool contour, const juce::String& a
             const auto fraction = high == low ? 0.5 : (value - low) / (high - low);
             const auto level = ! ramps.empty() ? ramps.at (note)
                              : contour ? first + ((double) second - first) * fraction
-                                       : group.target + (value - mean) * spread;
-            const double output = std::clamp (std::lround (level), 1L, 127L) / 127.0;
-            if (output == note->dynamics)
+                                       : group.target.level + (value - mean) * spread;
+            const auto velocity = static_cast<unsigned> (std::clamp (std::lround (level), 1L, 127L));
+            const double output = velocity / 127.0;
+            auto written = note->writtenDynamic();
+            // An explicit pair describes only its own level. Do not infer a
+            // band of neighbouring velocities from a single observed pair.
+            if (group.target.sign && ! guerrero::isDynamicAccent (written))
+                written = velocity == group.target.level ? *group.target.sign : guerrero::WrittenDynamic::Automatic;
+            else if (written == guerrero::WrittenDynamic::Ffff && output < 1.0)
+                written = guerrero::WrittenDynamic::Automatic;
+            if (output == note->dynamics && written == note->writtenDynamic())
                 continue;
             note->dynamics = output;
-            if (note->writtenDynamic() == guerrero::WrittenDynamic::Ffff && output < 1.0)
-                note->setWrittenDynamic (guerrero::WrittenDynamic::Automatic);
+            note->setWrittenDynamic (written);
             ++changed;
         }
         minimumSpread = std::min (minimumSpread, spread);

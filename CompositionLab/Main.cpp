@@ -13801,6 +13801,9 @@ private:
                             note (3, 1, 65, 0.25), note (4, 2, 67, 0.5), note (5, 3, 69, 0.75)};
             plan->events[1].materialId = 2;
             plan->secondLayer = {note (1, 0, 74, 60.0 / 127)};
+            plan->events[0].setWrittenDynamic (WrittenDynamic::Fff);
+            plan->events[2].setWrittenDynamic (WrittenDynamic::Sfz);
+            plan->secondLayer[0].notationFlags |= guerrero::MusicalEvent::kFlagHideDynamicMark;
             document.setComposition (*plan);
             lab->refreshFromDocument();
             const auto selectPlan = [&]
@@ -13821,6 +13824,31 @@ private:
                 && document.composition().events[2].dynamics == 0.25
                 && document.composition().events[3].dynamics == 90.0 / 127
                 && document.composition().events[4].dynamics == 0.75;
+            lab->undoDocument();
+            planOk = planOk && document.identity() == beforePlan && selectPlan()
+                && ! balance ("p sfz pp") && ! balance ("mf@0 pp ff")
+                && ! balance ("p+accent pp ff") && ! balance ("mp ff@128 mf")
+                && document.identity() == beforePlan && balance ("ff@93 ppp mf@73")
+                && document.composition().events[0].dynamics == 73.0 / 127
+                && document.composition().events[0].writtenDynamic() == WrittenDynamic::Automatic
+                && document.composition().events[1].dynamics == 93.0 / 127
+                && document.composition().events[1].writtenDynamic() == WrittenDynamic::Ff
+                && document.composition().events[2].dynamics == 19.0 / 127
+                && document.composition().events[2].writtenDynamic() == WrittenDynamic::Sfz
+                && document.composition().events[3].dynamics == 73.0 / 127
+                && document.composition().events[3].writtenDynamic() == WrittenDynamic::Mf
+                && document.composition().secondLayer[0].dynamics == 113.0 / 127
+                && ! document.composition().secondLayer[0].hasDynamicMark();
+            const auto plannedXml = guerrero::exportCompositionMusicXml (document.composition());
+            planOk = planOk && plannedXml.success && plannedXml.text.find ("<ff/>") != std::string::npos
+                && plannedXml.text.find ("<mf/>") != std::string::npos;
+            lab->undoDocument();
+            planOk = planOk && document.identity() == beforePlan && selectPlan()
+                && lab->shapeDynamicsForTest (false, "ff@93", "0")
+                && document.composition().events.front().writtenDynamic() == WrittenDynamic::Ff
+                && document.composition().secondLayer.front().writtenDynamic() == WrittenDynamic::Ff
+                && ! document.composition().secondLayer.front().hasDynamicMark()
+                && document.composition().events[2].writtenDynamic() == WrittenDynamic::Sfz;
             lab->undoDocument();
             planOk = planOk && document.identity() == beforePlan;
             plan->sections[1].duration = {3, 2};
