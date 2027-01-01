@@ -592,6 +592,39 @@ std::map<guerrero::VoiceId, std::uint32_t> ScoreView::voicePitchPeaks() const
     return peaks;
 }
 
+ScoreView::VoiceAttributes ScoreView::voiceAttributes() const
+{
+    VoiceAttributes result;
+    if (composition == nullptr)
+        return result;
+    // Like peak polyphony, inspect the displayed timing across all voices
+    // before applying the existing score filters.
+    const auto collect = [&] (const auto& events)
+    {
+        for (const auto& event : events)
+        {
+            if (! event.pitch || event.isGraceNote())
+                continue;
+            const auto voice = event.voiceId;
+            result.pitches[event.pitch->value].insert (voice);
+            for (const auto tone : event.chord)
+                result.pitches[tone.value].insert (voice);
+            result.durations[event.duration].insert (voice);
+            result.dynamics[event.hasDynamicMark()
+                ? guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()) : "Unmarked"].insert (voice);
+            if (event.writtenArticulations == 0)
+                result.articulations["None"].insert (voice);
+            for (const auto& item : guerrero::kWrittenArticulations)
+                if (event.hasWrittenArticulation (item.mark))
+                    result.articulations[item.label].insert (voice);
+        }
+    };
+    collect (composition->events);
+    if (showSecondLayer)
+        collect (composition->secondLayer);
+    return result;
+}
+
 juce::String ScoreView::polyphonySummary() const
 {
     using namespace guerrero::station;
@@ -2188,8 +2221,8 @@ juce::String ScoreView::eventText (const guerrero::MusicalEvent& event) const
         s << " [" << (event.dynamics > 0 ? std::max (1, (int) std::lround (127.0 * event.dynamics)) : 0) << "/127]";
     if (! event.hasDynamicMark())
         s << " (unmarked)";
-    else if (event.writtenDynamic() != guerrero::WrittenDynamic::Automatic)
-        s << " (" << guerrero::writtenDynamicName (event.writtenDynamic()) << ")";
+    else if (event.pitch)
+        s << " (" << guerrero::dynamicMarkName (event.dynamics, event.writtenDynamic()) << ")";
     if (event.articulation != 0 || event.flags != 0)
         s << "  art " << (int) event.articulation << " flags " << (int) event.flags;
 

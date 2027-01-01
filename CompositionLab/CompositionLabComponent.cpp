@@ -54,7 +54,7 @@ public:
 
     ScoreVoicePicker (const std::set<guerrero::VoiceId>& available, const Selection& selection,
                       std::map<guerrero::VoiceId, std::uint32_t> peaks,
-                      std::function<void (Selection)> apply)
+                      ScoreView::VoiceAttributes attributes, std::function<void (Selection)> apply)
         : pitchPeaks (std::move (peaks))
     {
         for (const auto voice : available)
@@ -114,6 +114,51 @@ public:
             };
             addAndMakeVisible (button);
         }
+        attribute.setName ("Voice attribute");
+        attribute.addItemList ({"Pitch", "Dynamics", "Articulation", "Duration"}, 1);
+        value.setName ("Attribute value");
+        for (auto& [pitch, ids] : attributes.pitches)
+            choices[0].emplace_back (juce::String (pitch) + " q.t.", std::move (ids));
+        for (auto& [mark, ids] : attributes.dynamics)
+            choices[1].emplace_back (mark, std::move (ids));
+        for (auto& [mark, ids] : attributes.articulations)
+            choices[2].emplace_back (mark, std::move (ids));
+        for (auto& [duration, ids] : attributes.durations)
+            choices[3].emplace_back (juce::String (duration.numerator) + "/" + juce::String (duration.denominator)
+                                     + " beats", std::move (ids));
+        attribute.onChange = [this]
+        {
+            value.clear (juce::dontSendNotification);
+            if (attribute.getSelectedItemIndex() < 0)
+            {
+                match.setEnabled (false);
+                return;
+            }
+            const auto& items = choices[(size_t) attribute.getSelectedItemIndex()];
+            int id = 0;
+            for (const auto& item : items)
+                value.addItem (item.first, ++id);
+            value.setTextWhenNothingSelected ("No pitched notes");
+            value.setSelectedId (items.empty() ? 0 : 1, juce::dontSendNotification);
+            match.setEnabled (! items.empty());
+        };
+        match.onClick = [this]
+        {
+            if (attribute.getSelectedItemIndex() < 0)
+                return;
+            const auto& items = choices[(size_t) attribute.getSelectedItemIndex()];
+            const auto index = (size_t) value.getSelectedItemIndex();
+            if (index >= items.size())
+                return;
+            const auto& ids = items[index].second;
+            for (auto& [voice, toggle] : voices)
+                toggle->setToggleState (ids.count (voice) != 0, juce::dontSendNotification);
+            feedback.setText ("Matching voices: " + juce::String ((int) ids.size()), juce::dontSendNotification);
+        };
+        attribute.setSelectedId (1, juce::sendNotificationSync);
+        addAndMakeVisible (attribute);
+        addAndMakeVisible (value);
+        addAndMakeVisible (match);
         applyButton.onClick = [this, apply = std::move (apply)]
         {
             ScoreView::IdRanges selected;
@@ -124,7 +169,7 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (540, 124 + std::min (8, ((int) voices.size() + columns - 1) / columns) * rowHeight);
+        setSize (540, 156 + std::min (8, ((int) voices.size() + columns - 1) / columns) * rowHeight);
     }
 
     void resized() override
@@ -139,6 +184,10 @@ public:
         last.setBounds (rangeRow.removeFromLeft (98).reduced (2, 2));
         range.setBounds (rangeRow.removeFromLeft (112).reduced (2, 2));
         feedback.setBounds (rangeRow.reduced (2, 0));
+        auto attributesRow = area.removeFromBottom (32);
+        attribute.setBounds (attributesRow.removeFromLeft (132).reduced (2, 2));
+        match.setBounds (attributesRow.removeFromRight (128).reduced (2, 2));
+        value.setBounds (attributesRow.reduced (2, 2));
         auto polyphonyRow = area.removeFromBottom (28);
         const auto buttonWidth = polyphonyRow.getWidth() / static_cast<int> (polyphony.size());
         for (auto& button : polyphony)
@@ -173,6 +222,9 @@ private:
     std::vector<std::pair<guerrero::VoiceId, std::unique_ptr<juce::ToggleButton>>> voices;
     std::map<guerrero::VoiceId, std::uint32_t> pitchPeaks;
     std::array<juce::TextButton, 6> polyphony;
+    std::array<std::vector<std::pair<juce::String, ScoreView::VoiceAttributes::Voices>>, 4> choices;
+    juce::ComboBox attribute, value;
+    juce::TextButton match {"Select matches"};
     juce::TextEditor first, last;
     juce::TextButton range {"Select range"};
     juce::TextButton all {"Select all"};
@@ -2221,6 +2273,7 @@ void CompositionLabComponent::showScoreVoicePicker()
 
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned (new ScoreVoicePicker (voices, scoreView.scoreVoiceFilter(), scoreView.voicePitchPeaks(),
+        scoreView.voiceAttributes(),
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this), owner = document]
         (ScoreVoicePicker::Selection selected)
         {

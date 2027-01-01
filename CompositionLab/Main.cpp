@@ -13445,6 +13445,9 @@ private:
         score.events[1].materialId = 9;
         score.events[2].materialId = 11;
         score.secondLayer[0].materialId = 7;
+        score.secondLayer[0].duration = {2, 3};
+        score.secondLayer[0].writtenArticulations = (uint8_t) guerrero::WrittenArticulation::Staccato
+                                                 | (uint8_t) guerrero::WrittenArticulation::Accent;
         auto unassigned = score.events[0];
         unassigned.id = 5;
         unassigned.voiceId = 3;
@@ -13618,6 +13621,44 @@ private:
         byVoices = filteredView.scoreMatrix();
         pickerOk = pickerOk && byVoices.size() == 1 && byVoices.begin()->second.size() == 1
             && byVoices.begin()->second.count ({1, false}) == 1;
+        const auto byAttribute = [&] (int field, const juce::String& target, bool middleOnly)
+        {
+            return chooseVoices ([&] (auto& content)
+            {
+                juce::ComboBox* attribute = nullptr;
+                juce::ComboBox* value = nullptr;
+                for (auto* child : content.getChildren())
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child))
+                    {
+                        if (box->getName() == "Voice attribute") attribute = box;
+                        if (box->getName() == "Attribute value") value = box;
+                    }
+                auto* match = findLabButton (content, "Select matches");
+                if (! attribute || ! value || ! match || match->getBounds().isEmpty())
+                    return false;
+                attribute->setSelectedId (field, juce::sendNotificationSync);
+                value->setText (target, juce::sendNotificationSync);
+                if (value->getSelectedId() == 0)
+                    return false;
+                match->onClick();
+                for (int id = 1; id <= 3; ++id)
+                {
+                    auto* toggle = findLabButton (content, juce::String (id));
+                    if (! toggle || toggle->getToggleState() != ((id == 2) == middleOnly))
+                        return false;
+                }
+                return true;
+            });
+        };
+        pickerOk = byAttribute (1, "90 q.t.", false) && byAttribute (2, "mp", true)
+            && byAttribute (3, "Staccato", true) && byAttribute (3, "Accent", true)
+            && byAttribute (4, "2/3 beats", true) && pickerOk;
+        filteredView.setShowSecondLayer (false);
+        const auto attributes = filteredView.voiceAttributes();
+        pickerOk = pickerOk && ! attributes.pitches.count (100) && ! attributes.pitches.count (91)
+            && ! attributes.dynamics.count ("mp") && ! attributes.articulations.count ("Staccato")
+            && ! attributes.durations.count ({2, 3}) && ! attributes.durations.count ({1, 3});
+        filteredView.setShowSecondLayer (true);
         const auto chooseMono = [] (auto& content)
         {
             if (auto* mono = findLabButton (content, "Monophonic"))
