@@ -1709,6 +1709,8 @@ private:
                 const auto base = cellColour (sample);
                 if (sourceOnly && sample.sourceRgb != 0)
                     colour = juce::Colour (sample.sourceRgb);
+                else if (! displayColour && sample.backgroundRgb != 0)
+                    colour = juce::Colour (sample.backgroundRgb);
                 else if (base && (! displayColour || base == displayColour))
                 {
                     colour = *base;
@@ -2056,6 +2058,8 @@ private:
             if (sample.sourceRgb != 0)
             {
                 message << "\n" << sourceDescription (matrix, sample);
+                if (sample.backgroundRgb != 0)
+                    message << "   Work #" << juce::Colour (sample.backgroundRgb).toDisplayString (false);
             }
         }
         else if (transferError.isNotEmpty())

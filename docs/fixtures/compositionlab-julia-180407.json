@@ -19,6 +19,7 @@
     "juliaFilterGroup": true,
     "juliaFilterMin": 25,
     "juliaFilterMax": 44,
+    "juliaFilterBackground": "B9761C",
     "matrixRgbPalette": "25,207,120,28",
     "matrixMaterials": true,
     "fractalContractY": 0.25

@@ -5850,7 +5850,7 @@ public:
                 auto* source = work ? findLabButton (*work, "See source") : nullptr;
                 const auto* notes = panel->previewEvents();
                 const auto count = notes ? notes->size() : 0;
-                int orange = 0, tan = 0, blue = 0;
+                int orange = 0, tan = 0, blue = 0, darkOrange = 0;
                 if (source && source->isEnabled())
                 {
                     work->setSize (834, 733);
@@ -5863,12 +5863,14 @@ public:
                             orange += shot.getPixelAt (x, y) == juce::Colour (0xffcf781c);
                             tan += pixel == juce::Colour (0xffc8a176);
                             blue += pixel == juce::Colour (0xff001574);
+                            darkOrange += pixel == juce::Colour (0xff001574)
+                                       && shot.getPixelAt (x, y) == juce::Colour (0xffb9761c);
                         }
                 }
                 std::cout << "Julia 180407 notes " << count << " work " << orange
-                          << " source " << tan << " upper " << blue << " "
+                          << " source " << tan << " upper " << blue << " tinted " << darkOrange << " "
                           << panel->statusTextForTest() << '\n';
-                ok = ok && count == 90891 && orange == 90891 && tan == 90891 && blue == 4201;
+                ok = ok && count == 90891 && orange == 90891 && tan == 90891 && blue == 4201 && darkOrange == blue;
             }
             guerrero::generator::FractalWorkMatrix window;
             window.centreX = -0.75;
