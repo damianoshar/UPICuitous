@@ -4957,6 +4957,8 @@ public:
 
     ~SpectrumChart() override { stopListening(); }
 
+    int comparisonAxis() const { return std::max (3, chartView.getSelectedId()); }
+
     void setSource (std::string element, std::vector<Line> source)
     {
         stopListening();
@@ -5674,6 +5676,11 @@ class ElementPicker final : public juce::Component
                  {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)},
                  {"wideSpectrum", GeneratorParam::makeBoolean (wide)},
                  {"completeSpectrum", GeneratorParam::makeBoolean (complete)}}, error);
+            // Presets are often stored in intensity order. Match the chart's left-to-right order.
+            std::stable_sort (lines.begin(), lines.end(), [] (const auto& a, const auto& b)
+            {
+                return a.wavelengthNm < b.wavelengthNm;
+            });
             for (const auto& line : lines)
                 strongest = std::max (strongest, line.relativeIntensity);
         }
@@ -5687,6 +5694,7 @@ class ElementPicker final : public juce::Component
         }
 
         bool stacked = false, wideRange = false;
+        int stackAxis = 3;
         juce::String elementName, facts;
         juce::Colour stateColour;
 
@@ -5699,13 +5707,38 @@ class ElementPicker final : public juce::Component
         {
             g.setColour (juce::Colour (0xff0b0d11));
             g.fillRect (plot);
+            if (plot.isEmpty() || lines.empty())
+                return;
+            const bool intensity = stackAxis == 4;
+            const bool unknown = intensity && std::any_of (lines.begin(), lines.end(),
+                [] (const auto& line) { return line.relativeIntensity == 0; });
+            const int baseline = plot.getBottom() - 1;
+            const int span = plot.getHeight() - 1 - (unknown ? std::min (18, plot.getHeight() / 4) : 0);
+            // At thumbnail widths there may be more lines than pixels. Keep one
+            // segment per distinct band, ordered by its first wavelength.
+            std::map<int, std::vector<int>> rows;
             for (const auto& line : lines)
             {
-                const auto position = wavelengthPosition (line.wavelengthNm, wideRange);
-                const auto y = plot.getBottom() - 1 - juce::roundToInt (position * (plot.getHeight() - 1));
+                const double position = intensity ? (strongest > 0 ? (double) line.relativeIntensity / strongest : 0.0)
+                    : stackAxis == 6 ? line.wavelengthNm / 43000.0
+                    : stackAxis == 5 ? line.wavelengthNm / (wideRange ? 13000.0 : 2000.0)
+                    : wavelengthPosition (line.wavelengthNm, wideRange);
+                const int y = intensity && line.relativeIntensity == 0 ? baseline
+                    : plot.getY() + span - juce::roundToInt (position * span);
+                auto& colours = rows[y];
                 const auto band = line.dynamicBand();
-                g.setColour (juce::Colour (band < 0 ? 0xffabb2bc : bandColours[(size_t) band]));
-                g.fillRect (plot.getX(), y, plot.getWidth(), 1);
+                if (std::find (colours.begin(), colours.end(), band) == colours.end())
+                    colours.push_back (band);
+            }
+            for (const auto& [y, colours] : rows)
+            {
+                const auto x = [&] (int i) { return plot.getX() + i * plot.getWidth() / (int) colours.size(); };
+                for (int i = 0; i < (int) colours.size(); ++i)
+                {
+                    const auto band = colours[(size_t) i];
+                    g.setColour (juce::Colour (band < 0 ? 0xffabb2bc : bandColours[(size_t) band]));
+                    g.fillRect (x (i), y, x (i + 1) - x (i), 1);
+                }
             }
         }
 
@@ -5771,12 +5804,20 @@ class ElementPicker final : public juce::Component
     };
 
 public:
-    ElementPicker (std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide, bool complete)
+    ElementPicker (std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide, bool complete, int axis)
     {
         hint.setText (presetsOnly ? "Choose an element with a preset spectrum."
                                   : "Choose an element. Empty plots require custom wavelengths.",
                       juce::dontSendNotification);
         addAndMakeVisible (hint);
+        comparison.setTitle ("Compare axis");
+        comparison.addItemList ({"Log wavelength (nm)", "Intensity (%)", "Linear wavelength (nm)",
+                                 "Linear 0-43000 nm (estimate)"}, 3);
+        comparison.setSelectedId (axis, juce::dontSendNotification);
+        comparison.setTooltip ("Compare full presets. Shared rows show each visible dynamic band once. "
+                               "Intensity is relative to each element's strongest line. Grey means unknown.");
+        comparison.onChange = [this] { resized(); repaint(); };
+        addChildComponent (comparison);
         compare.onClick = [this] { resized(); repaint(); };
         addAndMakeVisible (compare);
         // Use the tile palette itself so the legend and the table agree.
@@ -5874,10 +5915,16 @@ public:
         compare.setBounds (top.removeFromRight (148));
         hint.setBounds (top);
         const bool stacked = compare.getToggleState();
+        hint.setVisible (! stacked);
+        comparison.setVisible (stacked);
+        comparison.setBounds (top.removeFromLeft (240).reduced (0, 2));
         for (auto& label : familyLabels)
             label.setVisible (! stacked);
         for (auto& button : buttons)
+        {
             button.stacked = stacked;
+            button.stackAxis = comparison.getSelectedId();
+        }
         if (stacked)
         {
             area.removeFromBottom (28);
@@ -5929,15 +5976,16 @@ public:
 private:
     juce::Label hint;
     juce::ToggleButton compare {"Compare spectra"};
+    juce::ComboBox comparison;
     juce::Rectangle<int> previewArea;
     size_t previewIndex = 0;
     std::array<juce::Label, 10> familyLabels;
     std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };
 
-void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide, bool complete)
+void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide, bool complete, int axis = 3)
 {
-    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly, expanded, wide, complete);
+    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly, expanded, wide, complete, axis);
     const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (target.getScreenBounds());
     const auto width = display != nullptr
         ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
@@ -8453,7 +8501,7 @@ void GeneratorLabPanel::showSpectrumChart()
                      {"completeSpectrum", GeneratorParam::makeBoolean (complete)}}, sourceError);
                 if (! preset.empty())
                     openChart->setSource (element.name, std::move (preset));
-            }, true, expanded, wide, complete);
+            }, true, expanded, wide, complete, spectrum.comparisonAxis());
         });
     // Reserve room for the vertical plot without wrapping the wavelength table.
     chart->setSize (758, allowCopy ? 690 : 664);

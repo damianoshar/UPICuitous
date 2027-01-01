@@ -1853,6 +1853,7 @@ public:
                     chartOk = chartOk && stepOk;
 
                     auditionLimit->setSelectedItemIndex (1, juce::sendNotificationSync);
+                    spectrumView->setSelectedId (4, juce::sendNotificationSync);
                     auto* changeElement = findLabButton (chart, "Element: Hydrogen");
                     if (changeElement != nullptr)
                         changeElement->onClick();
@@ -1863,8 +1864,13 @@ public:
                         auto& picker = *spectraPicker->getContentComponent();
                         auto* copper = findLabButton (picker, "Cu");
                         auto* missing = findLabButton (picker, "Og");
+                        juce::ComboBox* inheritedAxis = nullptr;
+                        for (auto* child : picker.getChildren())
+                            if (child->getTitle() == "Compare axis")
+                                inheritedAxis = dynamic_cast<juce::ComboBox*> (child);
                         switchOk = copper != nullptr && copper->isEnabled()
-                            && missing != nullptr && ! missing->isEnabled();
+                            && missing != nullptr && ! missing->isEnabled()
+                            && inheritedAxis && inheritedAxis->getSelectedId() == 4;
                         if (switchOk)
                             copper->onClick();
                         else
@@ -1946,7 +1952,11 @@ public:
                         && panel->previewHashForTest() == hydrogen;
                     static_cast<juce::Component*> (hydrogenTile)->focusGained (juce::Component::focusChangedByTabKey);
                     auto* compare = findLabButton (picker, "Compare spectra");
-                    if (compare != nullptr)
+                    juce::ComboBox* axis = nullptr;
+                    for (auto* child : picker.getChildren())
+                        if (child->getTitle() == "Compare axis")
+                            axis = dynamic_cast<juce::ComboBox*> (child);
+                    if (compare != nullptr && axis != nullptr && axis->getSelectedId() == 3)
                     {
                         compare->setToggleState (true, juce::sendNotificationSync);
                         for (const int width : {400, 710})
@@ -1965,8 +1975,30 @@ public:
                                 && (copperTile->getY() == hydrogenTile->getY()) == (width == 710)
                                 && panel->previewHashForTest() == hydrogen;
                         }
+                        if (! pickerOk) std::cout << "FAIL initial comparison\n";
+                        for (int id : {4, 5, 6})
+                        {
+                            axis->setSelectedId (id, juce::sendNotificationSync);
+                            const auto stack = picker.createComponentSnapshot (picker.getLocalBounds());
+                            const auto fraction = id == 4 ? 1.0 : 656.3 / (id == 5 ? 2000.0 : 43000.0);
+                            const int y = picker.getHeight() - 61 - juce::roundToInt (fraction * (picker.getHeight() - 121));
+                            pickerOk = pickerOk && axis->isVisible() && ! axis->getBounds().intersects (compare->getBounds())
+                                && stack.getPixelAt (picker.getWidth() - 32, y) == juce::Colour (0xfff90000)
+                                && panel->previewHashForTest() == hydrogen;
+                        }
+                        if (! pickerOk) std::cout << "FAIL axis rendering\n";
+                        // All four legacy hydrogen lines round to the same row at this width.
+                        picker.setSize (400, 468);
+                        const auto compact = hydrogenTile->createComponentSnapshot (hydrogenTile->getLocalBounds());
+                        pickerOk = pickerOk && compact.getPixelAt (2, compact.getHeight() - 28) == juce::Colours::white
+                            && compact.getPixelAt (compact.getWidth() / 3, compact.getHeight() - 28) == juce::Colour (0xffdee43c)
+                            && compact.getPixelAt (compact.getWidth() * 2 / 3, compact.getHeight() - 28) == juce::Colour (0xff00ff00)
+                            && compact.getPixelAt (compact.getWidth() - 3, compact.getHeight() - 28) == juce::Colour (0xfff90000);
+                        if (! pickerOk) std::cout << "FAIL compact row " << compact.getPixelAt (2, compact.getHeight() - 28).toString()
+                            << " " << compact.getPixelAt (compact.getWidth() - 3, compact.getHeight() - 28).toString() << "\n";
+                        picker.setSize (710, 468);
                         compare->setToggleState (false, juce::sendNotificationSync);
-                        pickerOk = pickerOk && showsStrongLine (*hydrogenTile);
+                        pickerOk = pickerOk && ! axis->isVisible() && showsStrongLine (*hydrogenTile);
                         compare->setToggleState (true, juce::sendNotificationSync);
                     }
                     else
