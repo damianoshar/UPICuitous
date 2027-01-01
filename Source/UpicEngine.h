@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "Ids.h"
+#include "ScoreControl.h"
 #include "LivePitch.h"
 #include "PhaseModulation.h"
 #include "AdditiveVoice.h"
@@ -223,7 +224,8 @@ public:
                 const std::vector<upic::Envelope>* ampTables = nullptr,
                 const std::vector<upic::ArcRenderOverride>* overrides = nullptr,
                 const std::vector<upic::ChannelMix>* mix = nullptr,
-                float* const* routedOutputs = nullptr, int routedChannelCount = 0);
+                float* const* routedOutputs = nullptr, int routedChannelCount = 0,
+                upic::scoreOsc::Block* controls = nullptr);
 
     // v1.33.4 (H8): the offline render, in blocks.
     //

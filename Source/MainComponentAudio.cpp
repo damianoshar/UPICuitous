@@ -961,6 +961,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info)
             }
         }
 
+        if (! rendered) scoreOscSender.stopped();
+
 #if GUERRERO_INTEGRATION
         if (upic::guerreroTransportWrapped (
                 guerreroPageBefore, audioPage,
@@ -1413,11 +1415,13 @@ void MainComponent::renderScoreBlock (const ModelSnapshot& snap, float* const* s
         std::array<float*, upic::limits::kMaxChannels> outputs {};
         for (int c = 0; c < channelCount; ++c)
             outputs[(size_t) c] = scoreChannels[c] + offset;
+        auto* controls = scoreOscSender.begin (audioPage, audioPlayhead, page.tempoBpm, rate, sr, samples);
         engine.render (page, audioPlayhead, snap.waveforms, snap.envelopes,
                        snap.slots, outputs[0], outputs[1], samples, 1.0f, rate,
                        false, snap.lutsFor (audioPage), &snap.amplitudeTables,
                        snap.overridesFor (audioPage), &snap.channelMix,
-                       outputs.data(), channelCount);
+                       outputs.data(), channelCount, controls);
+        if (controls) scoreOscSender.publish();
     };
     while (offset < n)
     {

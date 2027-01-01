@@ -45,6 +45,7 @@
 #include "SampleExtractPanel.h"  // WP7
 #include "UserLibrary.h"          // WP7
 #include "OscScrubReceiver.h"
+#include "ScoreOscSender.h"
 #include "JobRunner.h"
 #include "UpicButtonIcons.h"
 #include "UpicLookAndFeel.h"       // R5.22: the app's look and feel, at an edge of its own
@@ -2060,6 +2061,7 @@ private:
     // The receiver is constructed with *this as its listener (see the
     // constructor's initialiser list).
     OscScrubReceiver osc;
+    upic::scoreOsc::Sender scoreOscSender;
     bool externalScrubActive = false;
     bool externalScrubFrozen = false;
     double externalScrubLastT = 0.0;

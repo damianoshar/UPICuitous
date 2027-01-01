@@ -243,7 +243,7 @@ void UpicEngine::addToMix (int n, float v)
         scratch[(size_t) n] += v;
 }
 
-void UpicEngine::render(const upic::Page& page, double playhead, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, float* left, float* right, int numSamples, float masterGain, double rate, bool freeze, const upic::PageLutSet* luts, const std::vector<upic::Envelope>* ampTables, const std::vector<upic::ArcRenderOverride>* overrides, const std::vector<upic::ChannelMix>* mix, float* const* routedOutputs, int routedChannelCount)
+void UpicEngine::render(const upic::Page& page, double playhead, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, float* left, float* right, int numSamples, float masterGain, double rate, bool freeze, const upic::PageLutSet* luts, const std::vector<upic::Envelope>* ampTables, const std::vector<upic::ArcRenderOverride>* overrides, const std::vector<upic::ChannelMix>* mix, float* const* routedOutputs, int routedChannelCount, upic::scoreOsc::Block* controls)
 {
         if (numSamples <= 0) return;
         // The render path is realtime-safe: prepare() sized these buffers on
@@ -465,6 +465,39 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 }
             }
             ++rendered;
+
+            // Sample the effective score before synthesis. A live or sample arc
+            // can drive external excitation even without local audio input.
+            if (controls != nullptr)
+                for (int tick = 0; tick < controls->size; ++tick)
+                {
+                    auto& frame = controls->frames[(size_t) tick];
+                    const double time = frame.position;
+                    if (time < arcStart || time >= arcEnd || frame.count >= (int) frame.voices.size()) continue;
+                    float level = e ? e->valueAt (arc.lifeAt (time)) : 1.0f;
+                    if (ampT) level = ampT->valueAt (juce::jlimit (0.0f, 1.0f, level));
+                    double factor = 1.0;
+                    if (mod.arc)
+                    {
+                        const double mt = mod.align == 1 ? time - arcStart + mod.arc->startTime() : time;
+                        double normal = 1;
+                        factor = upic::modulationFactor (arcPitch (*mod.arc, mt, mod.map),
+                                                         mod.lo, mod.hi, mod.depth, &normal);
+                        if (mod.target == 1) level *= (float) (1.0 - mod.depth * (1.0 - normal));
+                    }
+                    double hz = arcPitch (arc, time, map, factor);
+                    if (arc.mode == 0 && arc.waveUse != upic::Arc::waveAsOscillator && arc.modDepth > 0)
+                        if (const auto* wave = findWave (waves, waveformId))
+                        {
+                            const double depth = arc.modDepth * wave->valueAt (std::fmod (time * arc.modRate, 1.0));
+                            if (arc.waveUse == upic::Arc::waveAlsoAmplitude)
+                                level *= (float) juce::jmax (0.0, 1.0 + depth);
+                            else hz *= std::exp2 (depth);
+                        }
+                    frame.voices[(size_t) frame.count++] = { arc.id,
+                        (float) juce::jlimit (upic::kMinFreq, upic::kMaxFreq, hz),
+                        juce::jlimit (0.0f, 1.0f, level) };
+                }
 
             // ---- mode 1: pitch-shifted sample material (see samplePitchMode) ----
             if (arc.mode == 1)

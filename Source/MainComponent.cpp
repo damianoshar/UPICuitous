@@ -1337,6 +1337,16 @@ void MainComponent::showFileMenu (juce::Component* target)
                               ? "Follow the host transport: on"
                               : "Follow the host transport: off");
         m.addItem (19, "Trace pitch from sample...");
+        if (! pluginMode_ && ! labActive)
+            m.addItem ("Send score OSC to localhost:9001", true, scoreOscSender.active(),
+                       [safe = juce::Component::SafePointer<MainComponent> (this)]
+            {
+                if (! safe) return;
+                if (safe->scoreOscSender.active()) safe->scoreOscSender.close();
+                else if (! safe->scoreOscSender.open())
+                    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                        "Score OSC", "Could not open the local OSC output.");
+            });
         if (! labActive)
         {
             const auto selectedId = score.getSelectedArc();
