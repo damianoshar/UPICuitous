@@ -5722,6 +5722,10 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
     window->getComboBoxComponent ("scope")->setSelectedId (1, juce::dontSendNotification);
     window->getComboBoxComponent ("scope")->setTooltip (
         "Sounding selection includes earlier fitted pitches until release. Only new attacks move.");
+    window->addComboBox ("repeats", {"Avoid repeats on ties", "Avoid repeats on refit"}, "Consecutive chords");
+    window->getComboBoxComponent ("repeats")->setSelectedId (1, juce::dontSendNotification);
+    window->getComboBoxComponent ("repeats")->setTooltip (
+        "On refit, prefer a different playable chord even if more pitches must move. Exact harmonies stay intact.");
     window->addTextEditor ("ranges", "", "Voice ranges (optional)");
     window->getTextEditor ("ranges")->setTooltip (
         "Enter voice, low and high in quarter tones, e.g. 1 60 96 | 4 72 112. Recorded instrument limits still apply.");
@@ -5744,13 +5748,14 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
             safe->editHarmonicGuides (std::nullopt, dialog->getTextEditorContents ("shapes"),
                                       dialog->getTextEditorContents ("material"), settings,
                                       dialog->getComboBoxComponent ("scope")->getSelectedId() == 1,
-                                      dialog->getTextEditorContents ("seed"), dialog->getTextEditorContents ("ranges"));
+                                      dialog->getTextEditorContents ("seed"), dialog->getTextEditorContents ("ranges"),
+                                      dialog->getComboBoxComponent ("repeats")->getSelectedId() == 2);
         }), true);
 }
 
 bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text,
     const juce::String& material, std::optional<std::pair<juce::String, juce::String>> scaleSettings,
-    bool sounding, const juce::String& seed, const juce::String& ranges)
+    bool sounding, const juce::String& seed, const juce::String& ranges, bool avoidRepeatsOnRefit)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
@@ -5831,6 +5836,7 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
         }
         guerrero::HarmonyFitOptions options;
         options.includeSustains = sounding;
+        options.avoidRepeatsOnRefit = avoidRepeatsOnRefit;
         if (ranges.trim().isNotEmpty())
         {
             std::set<guerrero::VoiceId> eligible;

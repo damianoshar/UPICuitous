@@ -9666,6 +9666,16 @@ public:
                     std::cout << "FAIL sustained selection harmony, legacy attacks or invalid seed undo\n";
                 ok &= verticalOk;
                 lab->undoDocument();
+                const bool refitOk = doc.identity() == beforeVertical && pickAttacks()
+                    && lab->fitHarmonyForTest ("0 4", "", true, "", "", true)
+                    && doc.composition().events[0].pitch->value == 76 && doc.composition().events[1].pitch->value == 72
+                    && doc.composition().secondLayer.front().pitch->value == 72;
+                lab->undoDocument();
+                if (! refitOk || doc.identity() != beforeVertical)
+                {
+                    std::cout << "FAIL harmonic repeat avoidance, guide protection or undo\n";
+                    ok = false;
+                }
                 bool registerOk = doc.identity() == beforeVertical && pickAttacks();
                 for (auto ranges : {"1 90 60", "1 60 96 | 1 72 112", "3 60 96", "1 96 96 | 4 73 73"})
                     registerOk = registerOk && ! lab->fitHarmonyForTest ("0", "", true, "", ranges)
