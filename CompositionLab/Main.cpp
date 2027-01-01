@@ -8812,7 +8812,7 @@ public:
             const auto priorTempoIdentity = document.identity();
             const auto priorTempoUndo = document.undoCount();
             const auto& tempos = document.composition().tempoMap;
-            bool tempoOk = lab->setTempoMapForTest ("7/2, 96.125\n0, 120\n2, 110")
+            bool tempoOk = checkEventTimingCsv() && lab->setTempoMapForTest ("7/2, 96.125\n0, 120\n2, 110")
                 && tempos.size() == 3 && tempos[0].beatPosition == guerrero::RationalBeatTime (0, 1)
                 && tempos[1].beatPosition == guerrero::RationalBeatTime (2, 1)
                 && tempos[2].beatPosition == guerrero::RationalBeatTime (7, 2) && tempos[2].bpm == 96.125
@@ -15143,6 +15143,62 @@ private:
         if (! ok)
             std::cout << "FAIL IFS drawn map coordinates (" << (replace ? "replace" : "append")
                       << "): " << rows.joinIntoString ("; ") << '\n';
+        return ok;
+    }
+
+    static bool checkEventTimingCsv()
+    {
+        guerrero::Composition score;
+        auto add = [&score] (int voice, guerrero::RationalBeatTime start, guerrero::RationalBeatTime length)
+        {
+            guerrero::MusicalEvent event;
+            event.id = score.events.size() + 1;
+            event.voiceId = voice;
+            event.pitch = guerrero::QuarterTonePitch {60 + (int) event.id};
+            event.startTime = start;
+            event.duration = length;
+            score.events.push_back (event);
+        };
+        add (2, {1}, {1});
+        add (1, {1}, {2});
+        add (2, {5, 2}, {1, 2});
+        add (1, {10, 3}, {1, 3});
+        upic::GuerreroDocument doc;
+        doc.setComposition (score);
+        auto lab = std::make_unique<CompositionLabComponent>();
+        lab->setDocument (&doc);
+        const juce::TemporaryFile output (".csv");
+        auto& view = lab->scoreViewForTest();
+        const auto check = [&] (const juce::String& tempi, const juce::String& rows)
+        {
+            if (! lab->setTempoMapForTest (tempi))
+                return false;
+            const auto before = doc.identity();
+            const auto undoCount = doc.undoCount();
+            const juce::String header = "layer,event_id,voice,kind,onset_n,onset_d,duration_n,duration_d,onset_us,release_us,duration_us\n";
+            return view.saveEventTimingCsv (output.getFile()) && doc.identity() == before && doc.undoCount() == undoCount
+                && output.getFile().loadFileAsString().replace ("\r\n", "\n") == header + rows;
+        };
+        bool ok = check ("0,120\n2,60",
+            "1,2,1,note,1,1,2,1,500000,2000000,1500000\n"
+            "1,1,2,note,1,1,1,1,500000,1000000,500000\n"
+            "1,3,2,note,5,2,1,2,1500000,2000000,500000\n"
+            "1,4,1,note,10,3,1,3,2333333,2666667,333334\n")
+            && check ("0,60\n2,30",
+            "1,2,1,note,1,1,2,1,1000000,4000000,3000000\n"
+            "1,1,2,note,1,1,1,1,1000000,2000000,1000000\n"
+            "1,3,2,note,5,2,1,2,3000000,4000000,1000000\n"
+            "1,4,1,note,10,3,1,3,4666667,5333333,666666\n");
+        score.events.resize (1);
+        score.events.front().chord = {{72}};
+        score.secondLayer = score.events;
+        score.secondLayer.front().chord.clear();
+        score.secondLayer.front().pitch.reset();
+        view.setComposition (&score);
+        ok = ok && view.saveEventTimingCsv (output.getFile())
+            && output.getFile().loadFileAsString().contains ("1,1,2,chord,1,1,1,1,500000,1000000,500000\n2,1,2,rest,");
+        if (! ok)
+            std::cout << "FAIL score event timing CSV across tempo changes or layers\n";
         return ok;
     }
 

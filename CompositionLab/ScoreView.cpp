@@ -254,6 +254,68 @@ void ScoreView::cachePlaybackTempi()
     }
 }
 
+double ScoreView::elapsedSeconds (double beat) const
+{
+    if (beat <= 0.0 || playbackTempi.empty())
+        return 0.0;
+    const auto nextTempo = std::upper_bound (playbackTempi.begin(), playbackTempi.end(), beat,
+        [] (double position, const PlaybackTempo& tempo) { return position < tempo.beat; });
+    const auto& tempo = *std::prev (nextTempo);
+    return tempo.seconds + (beat - tempo.beat) * 60.0 / tempo.bpm;
+}
+
+bool ScoreView::saveEventTimingCsv (const juce::File& target) const
+{
+    if (! composition || target.isDirectory())
+        return false;
+
+    struct Row { const guerrero::MusicalEvent* event; int layer; };
+    std::vector<Row> rows;
+    rows.reserve (composition->events.size() + composition->secondLayer.size());
+    for (const auto& event : composition->events)
+        rows.push_back ({&event, 1});
+    for (const auto& event : composition->secondLayer)
+        rows.push_back ({&event, 2});
+    std::stable_sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b)
+    {
+        return std::tie (a.event->startTime, a.event->voiceId, a.layer, a.event->id)
+             < std::tie (b.event->startTime, b.event->voiceId, b.layer, b.event->id);
+    });
+
+    juce::TemporaryFile temp (target);
+    {
+        juce::FileOutputStream stream (temp.getFile());
+        if (! stream.openedOk())
+            return false;
+        stream << "layer,event_id,voice,kind,onset_n,onset_d,duration_n,duration_d,onset_us,release_us,duration_us\n";
+        for (const auto& row : rows)
+        {
+            const auto& event = *row.event;
+            const auto start = event.startTime.canonical();
+            const auto duration = event.duration.canonical();
+            const auto end = start + duration;
+            if (! end.isValid() || start.numerator < 0 || duration.numerator < 0)
+                return false;
+            const auto onset = elapsedSeconds (start.toDouble());
+            const auto release = elapsedSeconds (end.toDouble());
+            if (! std::isfinite (onset) || ! std::isfinite (release) || release < onset || release >= 9.0e12)
+                return false;
+            const auto from = std::llround (onset * 1.0e6);
+            const auto to = std::llround (release * 1.0e6);
+            const auto kind = event.isRest() ? "rest" : event.isGraceNote() ? "grace"
+                              : event.chord.empty() ? "note" : "chord";
+            stream << row.layer << "," << juce::String (event.id) << "," << juce::String (event.voiceId)
+                   << "," << kind << "," << juce::String (start.numerator) << "," << juce::String (start.denominator)
+                   << "," << juce::String (duration.numerator) << "," << juce::String (duration.denominator)
+                   << "," << juce::String (from) << "," << juce::String (to) << "," << juce::String (to - from) << "\n";
+        }
+        stream.flush();
+        if (stream.getStatus().failed())
+            return false;
+    }
+    return temp.overwriteTargetFileWithTemporary();
+}
+
 void ScoreView::setPlayheadSeconds (double seconds)
 {
     playheadBeat = -1.0;
@@ -1563,10 +1625,7 @@ juce::String ScoreView::pointerTimeText() const
     const auto meter = composition->meterForMeasure (measure);
     const auto beat = std::clamp (timeEnd * (viewTimeOffset + (x - plot.getX()) / (plot.getWidth() * viewTimeZoom)),
                                  0.0, timeEnd);
-    const auto nextTempo = std::upper_bound (playbackTempi.begin(), playbackTempi.end(), beat,
-        [] (double position, const PlaybackTempo& tempo) { return position < tempo.beat; });
-    const auto& tempo = *std::prev (nextTempo);
-    const auto seconds = tempo.seconds + (beat - tempo.beat) * 60.0 / tempo.bpm;
+    const auto seconds = elapsedSeconds (beat);
     if (! std::isfinite (seconds) || seconds >= 9.0e15)
         return {};
     const auto ms = (juce::int64) std::llround (seconds * 1000.0);

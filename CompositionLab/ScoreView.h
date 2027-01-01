@@ -117,6 +117,7 @@ public:
 
     // Seconds since playback began. A negative value hides the playhead.
     void setPlayheadSeconds (double seconds);
+    bool saveEventTimingCsv (const juce::File& target) const;
     float playheadXForTest() const { return xForTime (playheadBeat); }
 
     struct RhythmAddress
@@ -387,6 +388,7 @@ private:
     };
     std::vector<PlaybackTempo> playbackTempi;
     void cachePlaybackTempi();
+    double elapsedSeconds (double beat) const;
     double playheadBeat = -1.0;
     std::optional<RhythmAddress> editCursor;
     // A zero count means two realised events disagreed about the beat's mesh.

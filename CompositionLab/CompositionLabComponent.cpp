@@ -4518,6 +4518,8 @@ void CompositionLabComponent::showTempoMapMenu()
     menu.addItem (1, "Edit tempo map...");
     menu.addItem (2, "Load tempo CSV...");
     menu.addItem (3, "Save tempo CSV...");
+    menu.addSeparator();
+    menu.addItem (4, "Save event timing CSV...");
     const auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&tempoMapButton), [safe] (int item)
     {
@@ -4525,28 +4527,35 @@ void CompositionLabComponent::showTempoMapMenu()
             return;
         if (item == 1)
             safe->showTempoMapEditor();
-        else if (item == 2 || item == 3)
-            safe->chooseTempoFile (item == 3);
+        else if (item == 2 || item == 3 || item == 4)
+            safe->chooseTempoFile (item == 4 ? TempoFileAction::saveEvents
+                                   : item == 3 ? TempoFileAction::saveMap : TempoFileAction::loadMap);
     });
 }
 
-void CompositionLabComponent::chooseTempoFile (bool save)
+void CompositionLabComponent::chooseTempoFile (TempoFileAction action)
 {
+    const bool save = action != TempoFileAction::loadMap;
+    const bool events = action == TempoFileAction::saveEvents;
     const auto initial = save ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                                    .getChildFile ("tempo-map.csv") : juce::File {};
+                                    .getChildFile (events ? "event-timing.csv" : "tempo-map.csv") : juce::File {};
     fileChooser = std::make_unique<juce::FileChooser> (
-        save ? "Save score tempo map" : "Load score tempo map", initial, "*.csv");
+        events ? "Save event timing CSV" : save ? "Save score tempo map" : "Load score tempo map", initial, "*.csv");
     const auto mode = save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
                            : juce::FileBrowserComponent::openMode;
     fileChooser->launchAsync (mode | juce::FileBrowserComponent::canSelectFiles,
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
-         owner = document, revision = document->revision(), save] (const juce::FileChooser& chooser)
+         owner = document, revision = document->revision(), save, events] (const juce::FileChooser& chooser)
         {
             const auto file = chooser.getResult();
             if (file == juce::File {} || safe == nullptr || ! safe->hasComposition()
                 || safe->document != owner || owner->revision() != revision)
                 return;
-            if (save)
+            if (events)
+                safe->status.setText (safe->scoreView.saveEventTimingCsv (file)
+                    ? "Saved event timing to " + file.getFileName()
+                    : "Could not save event timing to " + file.getFileName(), juce::dontSendNotification);
+            else if (save)
                 safe->saveTempoFile (file);
             else
                 safe->loadTempoFile (file);

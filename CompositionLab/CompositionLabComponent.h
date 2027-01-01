@@ -505,7 +505,8 @@ private:
     void showFirstMeasureEditor();
     void showTempoMapEditor();
     void showTempoMapMenu();
-    void chooseTempoFile (bool save);
+    enum class TempoFileAction { loadMap, saveMap, saveEvents };
+    void chooseTempoFile (TempoFileAction action);
     bool loadTempoFile (const juce::File& file);
     bool saveTempoFile (const juce::File& file);
     juce::String tempoMapText() const;
