@@ -4885,8 +4885,10 @@ public:
         timbre.onChange = [this] { stopListening(); };
         addAndMakeVisible (timbre);
         chartView.setTitle ("Spectrum view");
-        chartView.addItemList ({"Wavelength", "Mapped pitch", "Vertical spectrum (nm)", "Intensity (%)"}, 1);
-        chartView.setTooltip ("Vertical views split overlapping lines left to right by wavelength. Click a segment to measure it.");
+        chartView.addItemList ({"Wavelength", "Mapped pitch", "Vertical spectrum (nm)", "Intensity (%)",
+                                "Linear wavelength (nm)", "Linear 0-43000 nm (estimate)"}, 1);
+        chartView.setTooltip ("Vertical views split overlapping lines left to right by wavelength. Click a segment to measure it. "
+                              "The 43000 nm scale estimates the hydrogen display in frame 162637.");
         chartColour.setTitle ("Spectrum colour");
         chartColour.addItemList ({"Intensity gradient", "Dynamic bands", "Monochrome"}, 1);
         for (auto* control : {&chartView, &chartColour})
@@ -5022,6 +5024,8 @@ public:
         g.setFont (12.0f);
         const auto ticks = pitchView ? std::array<int, 5> {0, 32, 64, 96, 127}
                          : intensityView() ? std::array<int, 5> {0, 25, 50, 75, 100}
+                         : linearLimit() > 0 ? std::array<int, 5> {0, linearLimit() / 4, linearLimit() / 2,
+                                                                    linearLimit() * 3 / 4, linearLimit()}
                          : wideRange ? std::array<int, 5> {30, 150, 600, 3000, 13000}
                                      : std::array<int, 5> {100, 200, 400, 800, 2000};
         for (const auto value : ticks)
@@ -5135,7 +5139,15 @@ public:
 
 private:
     bool intensityView() const { return chartView.getSelectedId() == 4; }
-    bool verticalSpectrum() const { return chartView.getSelectedId() == 3 || intensityView(); }
+    int linearLimit() const
+    {
+        // A zero-origin fit to the five highest isolated hydrogen rows in
+        // frame 162637 gives about 42756 nm. Keep this estimate opt-in.
+        if (chartView.getSelectedId() == 6) return 43000;
+        if (chartView.getSelectedId() == 5) return wideRange ? 13000 : 2000;
+        return 0;
+    }
+    bool verticalSpectrum() const { return chartView.getSelectedId() >= 3; }
 
     bool unknownRow() const
     {
@@ -5174,7 +5186,8 @@ private:
             const auto height = plot.getHeight() - 1.0f - (unknownRow() ? 18.0f : 0.0f);
             return plot.getY() + height * (1.0f - (float) (value / 100.0));
         }
-        const auto unit = chartView.getSelectedId() == 2 ? value / 127.0 : wavelengthPosition (value, wideRange);
+        const auto unit = chartView.getSelectedId() == 2 ? value / 127.0
+                        : linearLimit() > 0 ? value / linearLimit() : wavelengthPosition (value, wideRange);
         if (verticalSpectrum())
             return plot.getBottom() - 1.0f - (plot.getHeight() - 1.0f) * static_cast<float> (unit);
         return plot.getX() + plot.getWidth() * static_cast<float> (unit);

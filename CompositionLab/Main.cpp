@@ -1421,8 +1421,10 @@ public:
                 auto& chart = *fullChart->getContentComponent();
                 juce::Slider* minimum = nullptr;
                 juce::ComboBox *lines = nullptr, *second = nullptr, *axis = nullptr, *colour = nullptr;
+                juce::Component* spectralTable = nullptr;
                 for (auto* child : chart.getChildren())
                 {
+                    if (child->getTitle() == "Spectral line values") spectralTable = child;
                     if (child->getTitle() == "Chart minimum intensity") minimum = dynamic_cast<juce::Slider*> (child);
                     if (child->getTitle() == "First interval line") lines = dynamic_cast<juce::ComboBox*> (child);
                     if (child->getTitle() == "Second interval line") second = dynamic_cast<juce::ComboBox*> (child);
@@ -1431,10 +1433,36 @@ public:
                 }
                 expandedOk = expandedOk && minimum && minimum->isEnabled() && lines && lines->getNumItems() == 30;
                 bool overlapOk = false;
-                if (expandedOk && axis && colour && second)
+                if (expandedOk && axis && colour && second && spectralTable)
                 {
-                    axis->setSelectedId (3, juce::sendNotificationSync);
                     colour->setSelectedId (2, juce::sendNotificationSync);
+                    const auto originalSize = chart.getLocalBounds();
+                    const auto originalHash = panel->previewHashForTest();
+                    for (int mode : {5, 6})
+                    {
+                        axis->setSelectedId (mode, juce::sendNotificationSync);
+                        // Vertical plots begin 6 px inside the table and finish 10 px above its bottom.
+                        const int top = spectralTable->getY() + 6;
+                        chart.setSize (originalSize.getWidth(), chart.getHeight() + 279 + 16 - spectralTable->getHeight());
+                        const auto linear = chart.createComponentSnapshot (chart.getLocalBounds());
+                        const auto rows = mode == 6 ? std::array<int, 5> {80, 48, 30, 26, 17}
+                                                    : std::array<int, 5> {264, 159, 99, 87, 56};
+                        for (const int offset : rows)
+                        {
+                            const int y = top + 278 - offset;
+                            if (linear.getPixelAt (90, y) != juce::Colours::white
+                                || linear.getPixelAt (155, y) != juce::Colours::white)
+                            {
+                                std::cout << "FAIL linear spectrum " << mode << " at " << offset
+                                          << " table height " << spectralTable->getHeight() << " ink "
+                                          << linear.getPixelAt (90, y).toDisplayString (false) << '\n';
+                                expandedOk = false;
+                            }
+                        }
+                        expandedOk = expandedOk && panel->previewHashForTest() == originalHash && lines->getNumItems() == 30;
+                    }
+                    chart.setSize (originalSize.getWidth(), originalSize.getHeight());
+                    axis->setSelectedId (3, juce::sendNotificationSync);
                     const auto snapshot = chart.createComponentSnapshot (chart.getLocalBounds());
                     for (int y = axis->getBottom() + 28; y < chart.getHeight() - 210; ++y)
                     {
