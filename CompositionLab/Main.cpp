@@ -1355,7 +1355,7 @@ public:
             const guerrero::generator::SpectraToPitchGenerator spectra;
             int presetCount = 0;
             int measuredCount = 0;
-            int expandedCount = 0, expandedLines = 0;
+            int expandedCount = 0, expandedLines = 0, wideCount = 0, wideLines = 0;
             bool catalogOk = checkSpectrumDynamics();
             for (const auto& element : guerrero::generator::elementSpectra)
             {
@@ -1372,6 +1372,13 @@ public:
                 std::string fullError;
                 const auto fullLines = spectra.resolveLines (fullParams, fullError);
                 const auto fullReading = spectra.generate (fullParams, 0);
+                fullParams["wideSpectrum"] = GeneratorParam::makeBoolean (true);
+                const auto broad = spectra.resolveLines (fullParams, fullError);
+                const auto broadReading = spectra.generate (fullParams, 0);
+                wideCount += ! broad.empty();
+                wideLines += (int) broad.size();
+                catalogOk = catalogOk && broad.size() <= 64 && broadReading.success == ! broad.empty()
+                    && broadReading.material.events.size() == broad.size();
                 expandedCount += ! fullLines.empty();
                 expandedLines += (int) fullLines.size();
                 catalogOk = catalogOk && fullLines.size() <= 64
@@ -1390,6 +1397,7 @@ public:
             const auto customSource = spectra.resolveLines ({
                 {"wavelengths", GeneratorParam::makeText ("656.3;400")}}, lineError);
             catalogOk = catalogOk && expandedCount == 99 && expandedLines == 4514
+                        && wideCount == 99 && wideLines == 4565
                         && measuredCount == 749 && hydrogenSource.size() == 4
                         && hydrogenSource.front().relativeIntensity == 180
                         && customSource.size() == 2 && customSource.front().relativeIntensity == 0
@@ -1402,7 +1410,9 @@ public:
             const auto hydrogen = panel->previewHashForTest();
             bool expandedOk = panel->setParameterBoolean ("expandedSpectrum", true)
                 && panel->setParameterBoolean ("eliminateRepeated", false)
-                && panel->previewEvents() && panel->previewEvents()->size() == 19;
+                && panel->previewEvents() && panel->previewEvents()->size() == 19
+                && panel->setParameterBoolean ("wideSpectrum", true)
+                && panel->previewEvents() && panel->previewEvents()->size() == 30;
             if (auto* open = findLabButton (*panel, "Spectrum..."))
                 open->onClick();
             auto* fullChart = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
@@ -1416,7 +1426,7 @@ public:
                     if (child->getTitle() == "Chart minimum intensity") minimum = dynamic_cast<juce::Slider*> (child);
                     if (child->getTitle() == "First interval line") lines = dynamic_cast<juce::ComboBox*> (child);
                 }
-                expandedOk = expandedOk && minimum && minimum->isEnabled() && lines && lines->getNumItems() == 19;
+                expandedOk = expandedOk && minimum && minimum->isEnabled() && lines && lines->getNumItems() == 30;
                 if (auto* change = findLabButton (chart, "Element: Hydrogen"))
                     change->onClick();
                 auto* picker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
@@ -1435,6 +1445,8 @@ public:
             }
             else
                 expandedOk = false;
+            expandedOk = expandedOk && panel->setParameterBoolean ("wideSpectrum", false)
+                && panel->previewEvents() && panel->previewEvents()->size() == 19;
             panel->setParameterBoolean ("eliminateRepeated", true);
             panel->setParameterBoolean ("expandedSpectrum", false);
             if (! expandedOk || panel->previewHashForTest() != hydrogen)

@@ -4633,6 +4633,12 @@ static constexpr std::array<juce::uint32, bandNames.size()> bandColours {
     0xffffffff, 0xffdee43c, 0xff00ff00, 0xff008dff, 0xff0400ff, 0xffe828e7, 0xfff90000};
 
 
+double wavelengthPosition (double nm, bool wide)
+{
+    return wide ? std::log (nm / 30.0) / std::log (13000.0 / 30.0)
+                : std::log (nm / 100.0) / std::log (20.0);
+}
+
 class SpectrumChart final : public juce::Component
 {
 public:
@@ -4645,8 +4651,8 @@ public:
 
     SpectrumChart (std::string element, std::vector<Line> source, PitchMapping mapping, PlayReading play,
                    std::function<void()> stop, SendReading send, MapSelection map, bool eliminateRepeated, bool allowCopy,
-                   std::function<void (SpectrumChart&)> chooseElement)
-        : playVisible (std::move (play)),
+                   bool wide, std::function<void (SpectrumChart&)> chooseElement)
+        : wideRange (wide), playVisible (std::move (play)),
           stopAudition (std::move (stop)), sendVisible (std::move (send))
     {
         pitchLow.setValue (mapping.low);
@@ -4904,6 +4910,7 @@ public:
         const auto mapping = pitchMapping();
         g.setFont (12.0f);
         const auto ticks = pitchView ? std::array<int, 5> {0, 32, 64, 96, 127}
+                         : wideRange ? std::array<int, 5> {30, 150, 600, 3000, 13000}
                                      : std::array<int, 5> {100, 200, 400, 800, 2000};
         for (const auto value : ticks)
         {
@@ -4999,7 +5006,7 @@ private:
 
     float axisPosition (double value) const
     {
-        const auto unit = chartView.getSelectedId() == 2 ? value / 127.0 : std::log (value / 100.0) / std::log (20.0);
+        const auto unit = chartView.getSelectedId() == 2 ? value / 127.0 : wavelengthPosition (value, wideRange);
         if (verticalSpectrum())
             return plot.getBottom() - 1.0f - (plot.getHeight() - 1.0f) * static_cast<float> (unit);
         return plot.getX() + plot.getWidth() * static_cast<float> (unit);
@@ -5260,6 +5267,7 @@ private:
             sendStatus.setText ("Low pitch must be at or below high pitch.", juce::dontSendNotification);
     }
 
+    bool wideRange;
     std::string elementName;
     std::vector<Line> lines;
     juce::TextButton elementButton;
@@ -5381,8 +5389,9 @@ class ElementPicker final : public juce::Component
     {
     public:
         void setPreset (const guerrero::generator::ElementSpectrum& element, int number,
-                        const ElementFamily& family, bool expanded)
+                        const ElementFamily& family, bool expanded, bool wide)
         {
+            wideRange = wide;
             atomicNumber = juce::String (number);
             elementName = element.name;
             const auto state = stateLegend[elementState (number)];
@@ -5398,7 +5407,8 @@ class ElementPicker final : public juce::Component
             std::string error;
             lines = SpectraToPitchGenerator::resolveLines (
                 {{"element", GeneratorParam::makeText (element.symbol)},
-                 {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)}}, error);
+                 {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)},
+                 {"wideSpectrum", GeneratorParam::makeBoolean (wide)}}, error);
             for (const auto& line : lines)
                 strongest = std::max (strongest, line.relativeIntensity);
         }
@@ -5411,7 +5421,7 @@ class ElementPicker final : public juce::Component
                 preview();
         }
 
-        bool stacked = false;
+        bool stacked = false, wideRange = false;
         juce::String elementName, facts;
         juce::Colour stateColour;
 
@@ -5426,7 +5436,7 @@ class ElementPicker final : public juce::Component
             g.fillRect (plot);
             for (const auto& line : lines)
             {
-                const auto position = std::log (line.wavelengthNm / 100.0) / std::log (20.0);
+                const auto position = wavelengthPosition (line.wavelengthNm, wideRange);
                 const auto y = plot.getBottom() - 1 - juce::roundToInt (position * (plot.getHeight() - 1));
                 const auto band = line.dynamicBand();
                 g.setColour (juce::Colour (band < 0 ? 0xffabb2bc : bandColours[(size_t) band]));
@@ -5477,7 +5487,7 @@ class ElementPicker final : public juce::Component
             g.fillRect (plot);
             for (const auto& line : lines)
             {
-                const auto position = std::log (line.wavelengthNm / 100.0) / std::log (20.0);
+                const auto position = wavelengthPosition (line.wavelengthNm, wideRange);
                 const auto x = plot.getX() + (float) position * (plot.getWidth() - 1.0f);
                 const auto fraction = strongest > 0 ? (float) line.relativeIntensity / (float) strongest : 0.0f;
                 const auto known = line.relativeIntensity > 0;
@@ -5496,7 +5506,7 @@ class ElementPicker final : public juce::Component
     };
 
 public:
-    ElementPicker (std::function<void (int)> select, bool presetsOnly, bool expanded)
+    ElementPicker (std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide)
     {
         hint.setText (presetsOnly ? "Choose an element with a preset spectrum."
                                   : "Choose an element. Empty plots require custom wavelengths.",
@@ -5517,12 +5527,13 @@ public:
         }
         for (size_t i = 0; i < buttons.size(); ++i)
         {
-            const auto& element = expanded ? guerrero::generator::expandedElementSpectra[i]
+            const auto& element = wide ? guerrero::generator::wideElementSpectra[i]
+                                 : expanded ? guerrero::generator::expandedElementSpectra[i]
                                            : guerrero::generator::elementSpectra[i];
             auto& button = buttons[i];
             const auto number = (int) i + 1;
             const auto family = elementFamily (number);
-            button.setPreset (element, number, family, expanded);
+            button.setPreset (element, number, family, expanded, wide);
             button.setButtonText (element.symbol);
             button.setTitle (juce::String (number) + " " + element.name + ", " + family.name);
             const auto description = *element.wavelengthsNm == '\0'
@@ -5658,9 +5669,9 @@ private:
     std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };
 
-void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly, bool expanded)
+void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide)
 {
-    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly, expanded);
+    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly, expanded, wide);
     const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (target.getScreenBounds());
     const auto width = display != nullptr
         ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
@@ -8028,11 +8039,12 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
 void GeneratorLabPanel::showElementPicker()
 {
     auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
+    const auto params = collectParams();
     openPeriodicTable (*this, [safe] (int atomicNumber)
     {
         if (safe != nullptr)
             safe->pickElement (atomicNumber);
-    }, false, collectParams().at ("expandedSpectrum").boolean);
+    }, false, params.at ("expandedSpectrum").boolean, params.at ("wideSpectrum").boolean);
 }
 
 void GeneratorLabPanel::showSpectrumChart()
@@ -8050,6 +8062,7 @@ void GeneratorLabPanel::showSpectrumChart()
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const bool eliminateRepeated = params.at ("eliminateRepeated").boolean;
     const bool expanded = params.at ("expandedSpectrum").boolean;
+    const bool wide = params.at ("wideSpectrum").boolean;
     const auto elementName = params.at ("element").text;
     const SpectrumChart::PitchMapping mapping {static_cast<int> (params.at ("lowPitch").integer),
                                               static_cast<int> (params.at ("highPitch").integer),
@@ -8121,11 +8134,11 @@ void GeneratorLabPanel::showSpectrumChart()
     }
     const bool allowCopy = send != nullptr && onCopyForPaste != nullptr;
     auto chart = std::make_unique<SpectrumChart> (elementName, std::move (lines), mapping, std::move (play), std::move (stop),
-        std::move (send), std::move (map), eliminateRepeated, allowCopy,
-        [expanded] (SpectrumChart& spectrum)
+        std::move (send), std::move (map), eliminateRepeated, allowCopy, wide,
+        [expanded, wide] (SpectrumChart& spectrum)
         {
             const auto openChart = juce::Component::SafePointer<SpectrumChart> (&spectrum);
-            openPeriodicTable (spectrum, [openChart, expanded] (int atomicNumber)
+            openPeriodicTable (spectrum, [openChart, expanded, wide] (int atomicNumber)
             {
                 if (openChart == nullptr)
                     return;
@@ -8134,10 +8147,11 @@ void GeneratorLabPanel::showSpectrumChart()
                 std::string sourceError;
                 auto preset = SpectraToPitchGenerator::resolveLines (
                     {{"element", GeneratorParam::makeText (element.name)},
-                     {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)}}, sourceError);
+                     {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)},
+                     {"wideSpectrum", GeneratorParam::makeBoolean (wide)}}, sourceError);
                 if (! preset.empty())
                     openChart->setSource (element.name, std::move (preset));
-            }, true, expanded);
+            }, true, expanded, wide);
         });
     // Reserve room for the vertical plot without wrapping the wavelength table.
     chart->setSize (758, allowCopy ? 690 : 664);
