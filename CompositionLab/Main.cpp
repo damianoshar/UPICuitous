@@ -10035,6 +10035,43 @@ public:
                     std::cout << "FAIL harmonic scale fit, material scope or undo\n";
                 ok &= scaleOk;
 
+                // Two incompatible sealed guides, one for each instrument group.
+                auto grouped = score;
+                grouped.scoreSystems = {{1, "Winds", {1, 2}}, {2, "Strings", {3, 4}}};
+                const auto loadGroups = [&]
+                {
+                    doc.setComposition (grouped);
+                    lab->setDocument (&doc);
+                    return pickAttacks();
+                };
+                const auto fitGroups = [&] { return lab->fitHarmonyForTest ("0", "", true, "", "", false, false, true); };
+                bool groupOk = loadGroups();
+                const auto beforeGroups = doc.identity();
+                groupOk = groupOk && ! lab->fitHarmonyForTest ("0") && doc.identity() == beforeGroups && fitGroups()
+                    && doc.composition().events[0].pitch->value == 72 && doc.composition().events[1].pitch->value == 73
+                    && doc.composition().secondLayer[0].pitch->value == 72 && doc.composition().secondLayer[1].pitch->value == 73;
+                lab->undoDocument();
+                groupOk = groupOk && doc.identity() == beforeGroups;
+                const auto refused = [&]
+                {
+                    if (! loadGroups())
+                        return false;
+                    const auto prior = doc.identity();
+                    return ! fitGroups() && doc.identity() == prior;
+                };
+                grouped.scoreSystems[1].voices.push_back (2); // second group fails after first succeeds
+                groupOk = groupOk && refused();
+                grouped.scoreSystems[1].voices = {3, 4, 1};
+                groupOk = groupOk && refused();
+                grouped.scoreSystems[1].voices = {3};
+                groupOk = groupOk && refused();
+                grouped.scoreSystems[1].voices = {2, 4}; // guide 2 shared, guide 3 outside both
+                groupOk = groupOk && loadGroups() && fitGroups()
+                    && doc.composition().events[0].pitch->value == 72 && doc.composition().events[1].pitch->value == 72;
+                if (! groupOk)
+                    std::cout << "FAIL harmonic guides per system, shared guide, membership, rollback or undo\n";
+                ok &= groupOk;
+
                 score.secondLayer.resize (1);
                 score.secondLayer.front().duration = {3, 1};
                 score.events[0].startTime = {0, 1};

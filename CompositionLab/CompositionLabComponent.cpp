@@ -5769,6 +5769,12 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale, const juce::Strin
         window->addTextEditor ("interval", shortCycle ? "2" : "4", "Inclusive interval");
         window->addTextEditor ("tones", juce::String (count ? std::min (count, 6) : 6), "Tones per shape");
     }
+    window->addComboBox ("grouping", {"All voices together", "Each score system separately"}, "Harmonic guides");
+    auto* grouping = window->getComboBoxComponent ("grouping");
+    grouping->setSelectedId (1, juce::dontSendNotification);
+    grouping->setEnabled (! document->composition().scoreSystems.empty());
+    grouping->setTooltip ("Define voice groups in Systems. Each voice to change must belong to exactly one system. "
+                          "A sealed guide may belong to several.");
     window->addTextEditor ("material", "", "Material ID (optional)");
     window->addComboBox ("scope", {"Sounding selection", "New attacks only",
                                     "Sounding + pitch selected rests", "Attacks + pitch selected rests"}, "Match pitches");
@@ -5804,13 +5810,61 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale, const juce::Strin
                                       dialog->getTextEditorContents ("material"), settings,
                                       scope == 1 || scope == 3,
                                       dialog->getTextEditorContents ("seed"), dialog->getTextEditorContents ("ranges"),
-                                      dialog->getComboBoxComponent ("repeats")->getSelectedId() == 2, scope == 3 || scope == 4);
+                                      dialog->getComboBoxComponent ("repeats")->getSelectedId() == 2, scope == 3 || scope == 4,
+                                      dialog->getComboBoxComponent ("grouping")->getSelectedId() == 2);
         }), true);
+}
+
+// Work on the caller's scratch events so a failure in any group cancels the entire edit.
+static std::string fitHarmonyBySystem (std::vector<guerrero::MusicalEvent>& events,
+                                       const std::vector<guerrero::ScoreSystem>& systems,
+                                       const std::vector<std::vector<int>>& shapes,
+                                       const guerrero::HarmonyFitOptions& options)
+{
+    std::map<guerrero::VoiceId, std::vector<size_t>> membership;
+    for (size_t s = 0; s < systems.size(); ++s)
+        for (auto voice : systems[s].voices)
+            membership[voice].push_back (s);
+
+    std::map<size_t, std::vector<size_t>> groups;
+    for (const auto& event : events)
+    {
+        if (event.isSealed())
+            continue;
+        const auto& owners = membership[event.voiceId];
+        if (owners.size() != 1)
+            return "Assign selected voice " + std::to_string (event.voiceId) + " to exactly one score system.";
+        groups.try_emplace (owners.front());
+    }
+    if (groups.empty())
+        return "Select unsealed notes or eligible rests to fit.";
+
+    // Preserve event ordering across both layers. Shared guides are read-only.
+    for (size_t i = 0; i < events.size(); ++i)
+        for (auto s : membership[events[i].voiceId])
+            if (auto it = groups.find (s); it != groups.end())
+                it->second.push_back (i);
+
+    for (const auto& [s, indices] : groups)
+    {
+        std::vector<guerrero::MusicalEvent> line;
+        line.reserve (indices.size());
+        for (auto i : indices)
+            line.push_back (events[i]);
+        const auto error = guerrero::fitSealedHarmony (line, shapes, options);
+        if (! error.empty())
+            return systems[s].name + " - " + error;
+        for (size_t i = 0; i < line.size(); ++i)
+            if (! line[i].isSealed())
+                events[indices[i]] = std::move (line[i]);
+    }
+    return {};
 }
 
 bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, const juce::String& text,
     const juce::String& material, std::optional<std::pair<juce::String, juce::String>> scaleSettings,
-    bool sounding, const juce::String& seed, const juce::String& ranges, bool avoidRepeatsOnRefit, bool pitchRests)
+    bool sounding, const juce::String& seed, const juce::String& ranges, bool avoidRepeatsOnRefit, bool pitchRests,
+    bool bySystem)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return false;
@@ -5927,7 +5981,8 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
             }
             options.unguidedSeed = value;
         }
-        const auto error = guerrero::fitSealedHarmony (work, shapes, options);
+        const auto error = bySystem ? fitHarmonyBySystem (work, score.scoreSystems, shapes, options)
+                                    : guerrero::fitSealedHarmony (work, shapes, options);
         if (! error.empty())
         {
             status.setText (juce::String (error), juce::dontSendNotification);
