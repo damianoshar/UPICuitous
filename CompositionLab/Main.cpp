@@ -7507,6 +7507,21 @@ public:
             if (! openMusicOk)
                 std::cout << "FAIL OpenMusic Station import, export or refusal: " << stationError << '\n';
 
+            const juce::TemporaryFile collFile (".txt");
+            const auto writeColl = [&] (bool extended)
+            {
+                return stationPanel->exportCollForTest (collFile.getFile(), extended)
+                    && stationPanel->statusTextForTest().contains (collFile.getFile().getFileName())
+                    && collFile.getFile().loadFileAsString().trim() == (extended
+                        ? "0, 1 50 0.5 4 0 1 3 id3 3;" : "0, 1 50 0.5 4 0 1 3 id3;");
+            };
+            const bool collOk = collFile.getFile().replaceWithText ("0, 1 50 0.5 4 0 1 3 id3 3;\n")
+                && stationPanel->importCollForTest (collFile.getFile())
+                && collFile.getFile().replaceWithText ("0, 1 50 0.5 4 0 1 3 id3 0;\n")
+                && ! stationPanel->importCollForTest (collFile.getFile())
+                && writeColl (true) && writeColl (false);
+            if (! collOk)
+                std::cout << "FAIL Max coll source polyphony or legacy export\n";
             guerrero::station::StationModel extra = model;
             guerrero::geometry::Bounds3 frame;
             frame.empty = false;
@@ -7533,7 +7548,7 @@ public:
 
             bool ok = exported && projected.success && reloaded
                       && objectEvents.success && ! model.points.empty()
-                      && extrasOk && openMusicOk
+                      && extrasOk && openMusicOk && collOk
                       && projected.events.size() == model.points.size()
                       && loaded.points.size() == model.points.size()
                       && objectEvents.events.size() == 3;

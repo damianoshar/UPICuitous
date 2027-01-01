@@ -105,6 +105,11 @@ public:
     }
     double getNumberForTest (const juce::String& key) const;
     bool importSelectionForTest() { importPassage(); return hasModel; }
+    bool importCollForTest (const juce::File& file) { return readStationFile (file, true); }
+    bool exportCollForTest (const juce::File& file, bool extended)
+    {
+        return writeStationFile (file, extended ? SaveFormat::CollWithPolyphony : SaveFormat::Coll);
+    }
     bool importObjectForTest (const juce::File& file) { return loadGeometryFile (file); }
     bool exportObjectForTest (const juce::File& file) { return writeGeometryFile (file); }
     bool rotateAboutAxisForTest (guerrero::geometry::Point3 pivot, guerrero::geometry::Point3 unit, double degrees,
@@ -138,7 +143,10 @@ private:
     void loadFile (bool collOnly = false);
     bool loadGeometryFile (const juce::File& file);
     bool writeGeometryFile (const juce::File& file);
-    void saveFile (bool coll = false);
+    enum class SaveFormat { Native, Coll, CollWithPolyphony };
+    void saveFile (SaveFormat format = SaveFormat::Native);
+    bool readStationFile (const juce::File& file, bool collOnly);
+    bool writeStationFile (const juce::File& file, SaveFormat format);
     bool applyTransform();
     bool refreshModelFromTransform (std::string& error);
     guerrero::station::StationModel transformedModel() const;
