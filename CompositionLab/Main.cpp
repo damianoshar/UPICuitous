@@ -5829,7 +5829,8 @@ public:
             return;
         }
 
-        if (args.contains ("--fractal-matrix-check"))
+        const int fractalMatrixCheck = args.indexOf ("--fractal-matrix-check");
+        if (fractalMatrixCheck >= 0)
         {
             using guerrero::generator::FractalScapeGenerator;
             using guerrero::generator::GeneratorParam;
@@ -5839,6 +5840,36 @@ public:
                                                 [] (const auto& cell) { return cell.transferred; });
             bool ok = baseline.success && matrix.columns == 24 && matrix.rows == 16
                       && matrix.cells.size() == 384 && (size_t) visible == baseline.material.events.size();
+            const int fixture = fractalMatrixCheck + 1;
+            if (fixture < args.size() && ! args[fixture].startsWith ("--"))
+            {
+                auto panel = std::make_unique<GeneratorLabPanel>();
+                panel->selectGenerator ("fractal-scape");
+                const bool loaded = panel->loadGeneratorSettingsForTest (juce::File (args[fixture]));
+                auto work = loaded ? panel->makeFractalMatrixForTest() : nullptr;
+                auto* source = work ? findLabButton (*work, "See source") : nullptr;
+                const auto* notes = panel->previewEvents();
+                const auto count = notes ? notes->size() : 0;
+                int orange = 0, tan = 0, blue = 0;
+                if (source && source->isEnabled())
+                {
+                    work->setSize (834, 733);
+                    source->onClick();
+                    const auto shot = work->createComponentSnapshot (work->getLocalBounds());
+                    for (int y = 62; y < 463; ++y)
+                        for (int x = 12; x < 413; ++x)
+                        {
+                            const auto pixel = shot.getPixelAt (x + 409, y);
+                            orange += shot.getPixelAt (x, y) == juce::Colour (0xffcf781c);
+                            tan += pixel == juce::Colour (0xffc8a176);
+                            blue += pixel == juce::Colour (0xff001574);
+                        }
+                }
+                std::cout << "Julia 180407 notes " << count << " work " << orange
+                          << " source " << tan << " upper " << blue << " "
+                          << panel->statusTextForTest() << '\n';
+                ok = ok && count == 90891 && orange == 90891 && tan == 90891 && blue == 4201;
+            }
             guerrero::generator::FractalWorkMatrix window;
             window.centreX = -0.75;
             window.span = window.verticalSpan = 3.0;

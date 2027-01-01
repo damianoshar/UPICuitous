@@ -9,6 +9,11 @@ that require a fixture, pass an absolute path to a Lab composition JSON file.
 Fixtures are available in `docs/fixtures/`. Missing fixture arguments print
 usage and exit with code 2.
 
+For an additional rendering check, pass the absolute path of
+`docs/fixtures/compositionlab-julia-180407.json` after `--fractal-matrix-check`.
+This optional generator preset exercises settings import, the preview event
+count and the colours in both Work matrix and See source.
+
 | Flag | Required argument |
 | --- | --- |
 | `--check` | `<fixture.json>` |
