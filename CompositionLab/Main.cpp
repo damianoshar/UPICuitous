@@ -9537,18 +9537,24 @@ public:
                 hover (view.eventBounds (1).getCentre());
                 const auto nextVoice = snapshot();
                 // Windows may enforce a native minimum width above 110.
-                const int headX = guide->getWidth() / 2 + 8;
+                const int headX = guide->getWidth() / 2;
                 bool compactOk = guide->getWidth() >= 110 && guide->getWidth() < 148 && guide->getHeight() == 578;
                 for (int top : {134, 227, 320, 413})
                     for (int line = 0; line < 5; ++line)
-                        compactOk = compactOk && nextVoice.getPixelAt (92, top + line * 10) == juce::Colours::white;
+                    {
+                        const int y = top + line * 10;
+                        compactOk = compactOk && nextVoice.getPixelAt (22, y) == juce::Colours::white
+                            && nextVoice.getPixelAt (guide->getWidth() - 7, y) == juce::Colours::white
+                            && nextVoice.getPixelAt (guide->getWidth() - 6, y) != juce::Colours::white;
+                    }
                 compactOk = compactOk && firstVoice.getPixelAt (headX, 335) != juce::Colours::black
                     && nextVoice.getPixelAt (headX, 335) == juce::Colours::black
-                    && nextVoice.getPixelAt (headX, 325) != juce::Colours::black;
+                    && nextVoice.getPixelAt (headX, 325) != juce::Colours::black
+                    && nextVoice.getPixelAt (headX + 8, 325) == juce::Colours::black;
                 if (! compactOk)
                     std::cout << "FAIL compact floating guide size " << guide->getWidth() << "x" << guide->getHeight()
-                              << " or voice tracking " << firstVoice.getPixelAt (63, 335).getARGB() << "/"
-                              << nextVoice.getPixelAt (63, 335).getARGB() << "/" << nextVoice.getPixelAt (63, 325).getARGB() << '\n';
+                              << " or voice tracking " << firstVoice.getPixelAt (headX, 335).getARGB() << "/"
+                              << nextVoice.getPixelAt (headX, 335).getARGB() << "/" << nextVoice.getPixelAt (headX, 325).getARGB() << '\n';
                 floatingOk = floatingOk && compactOk;
                 hover (view.eventBounds (1).getCentre());
                 const auto floatingBeat = view.verticalStaffBeat();
@@ -9628,11 +9634,32 @@ public:
                     hover (anchor);
                     const auto staffArea = guide->getLocalBounds().toFloat().withTrimmedTop (120);
                     const bool followsTone = countHeads (firstPartImage) == 3 && countHeads (lastPartImage) == 1
+                        && lastPartImage.getPixelAt (headX, 310) == compositionlab::materialColour (3)
                         && ! differs (firstPartImage, snapshot(), staffArea);
                     if (! followsTone)
                         std::cout << "FAIL compact staff chord continuation on layer " << (secondary ? 2 : 1)
                                   << " heads " << countHeads (firstPartImage) << "/" << countHeads (lastPartImage) << '\n';
                     floatingOk = floatingOk && followsTone;
+                }
+                // Isolated heads in frames 162543, 162603, 162617 and 162637.
+                guerrero::Composition isolated;
+                auto single = chordAcrossRegisters;
+                single.chord.clear();
+                single.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
+                for (const auto [pitch, y] : {std::pair {130, 169}, {102, 232}, {106, 227}, {128, 174}})
+                {
+                    single.pitch = QuarterTonePitch {pitch};
+                    isolated.events = {single};
+                    view.setComposition (&isolated);
+                    hover (view.eventBounds (0).getCentre());
+                    const auto shot = snapshot();
+                    const auto ink = compositionlab::materialColour (3);
+                    if (shot.getPixelAt (headX, y) != ink || shot.getPixelAt (headX + 8, y) == ink
+                        || (pitch == 102 && shot.getPixelAt (headX - 10, y - 5) != ink))
+                    {
+                        std::cout << "FAIL isolated staff head at quarter-tone " << pitch << '\n';
+                        floatingOk = false;
+                    }
                 }
                 view.setComposition (&score);
                 staffWindow->closeButtonPressed();

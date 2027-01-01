@@ -330,7 +330,7 @@ private:
     std::vector<VerticalStaffRow> verticalStaffRows (guerrero::RationalBeatTime beat,
                                                      juce::Rectangle<float> area, bool compact) const;
     void drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
-                                 const VerticalStaffRow& row) const;
+                                 const VerticalStaffRow& row, bool compact) const;
     class VerticalStaffWindow;
     void drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int& firstRow, bool compact = false) const;
     juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;

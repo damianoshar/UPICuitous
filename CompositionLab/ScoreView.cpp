@@ -1565,12 +1565,12 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
             label << "  " << staff.part << "/" << staff.parts;
         g.drawFittedText (label, lane.removeFromTop (18.0f).reduced (5.0f, 0).toNearestInt(),
                           juce::Justification::centredLeft, 1);
-        drawVerticalStaffVoice (g, lane.reduced (8.0f, 3.0f), staff);
+        drawVerticalStaffVoice (g, lane.reduced (8.0f, 3.0f), staff, compact);
     }
 }
 
 void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float> music,
-                                        const VerticalStaffRow& row) const
+                                        const VerticalStaffRow& row, bool compact) const
 {
     // Frame 162637 has ten pixels per staff space and 93 between centres.
     // In short panes compress the inter-staff gaps before shrinking the notes.
@@ -1580,21 +1580,37 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
     {
         return music.getCentreY() + geometry.offset (staff, line);
     };
+    // In the narrow guide in frame 162637 the clefs occupy about 16 px
+    // and the staff lines run from x=22 through x=103 in a 110 px window.
+    const auto lineStart = music.getX() + (compact ? 14.0f : step * 5.0f);
+    const auto lineEnd = music.getRight() + (compact ? 2.0f : 0.0f);
     for (const auto& staff : kVerticalStaffRegisters)
     {
         g.setColour (juce::Colours::white);
         for (int line = staff.bottomLine; line <= staff.bottomLine + 8; line += 2)
-            g.drawHorizontalLine (juce::roundToInt (y (staff, line)), music.getX() + step * 5.0f, music.getRight());
+            g.drawHorizontalLine (juce::roundToInt (y (staff, line)), lineStart, lineEnd);
         const auto clefLine = staff.bottomLine + (staff.bass ? 6 : 2);
         g.setColour (juce::Colours::yellow);
-        drawClef (g, staff.bass, music.getX() + 1.0f, y (staff, clefLine), step * 2.0f);
-        if (staff.transposition[0] != '\0')
+        drawClef (g, staff.bass, music.getX() + (compact ? -2.0f : 1.0f), y (staff, clefLine),
+                  step * (compact ? 1.36f : 2.0f));
+        if (staff.transposition[0] == '\0')
+            continue;
+        if (compact && music.getHeight() >= 360.0f)
+        {
+            const auto labelY = staff.bass ? y (staff, staff.bottomLine) - 2.0f
+                                           : y (staff, staff.bottomLine + 8) - 16.0f;
+            g.drawText (juce::String (L"15\u00aa"), (int) music.getX() - 2, juce::roundToInt (labelY),
+                        16, 14, juce::Justification::centred);
+        }
+        else
             g.drawText (staff.transposition, (int) music.getX() + (step < 4.0f ? 16 : 0),
                         juce::roundToInt (staff.bass ? music.getBottom() - 12.0f : music.getY() - 2.0f),
                         27, 14, juce::Justification::centredLeft);
     }
 
     float shift = music.getWidth() * 0.5f + 8.0f - 32.0f;
+    const bool centreHeads = compact && std::none_of (row.heads.begin(), row.heads.end(),
+        [] (const auto& head) { return head.slot.getX() > 26.0f; });
     for (const auto& head : row.heads)
         shift = std::min (shift, music.getWidth() - head.slot.getRight());
     // Finish ledger lines before drawing signs or heads in adjacent slots.
@@ -1603,7 +1619,7 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
         {
             const auto& staff = registerForLine (head.line);
             const auto py = y (staff, head.line);
-            const auto x = music.getX() + shift + head.slot.getRight() - 6.0f;
+            const auto x = centreHeads ? music.getCentreX() : music.getX() + shift + head.slot.getRight() - 6.0f;
             if (ledgers)
             {
                 g.setColour (juce::Colours::white);
@@ -1620,7 +1636,17 @@ void ScoreView::drawVerticalStaffVoice (juce::Graphics& g, juce::Rectangle<float
                 g.setColour (juce::Colours::black);
                 g.fillRect (sign);
                 g.setColour (head.colour);
-                g.drawFittedText (accidentalText (head.accidental), sign, juce::Justification::centred, 1);
+                if (compact && head.accidental == -2)
+                {
+                    // Single flat in frame 162603, just left of the centred head.
+                    g.fillRect (x - 10.0f, py - 7.0f, 1.0f, 11.0f);
+                    juce::Path bowl;
+                    bowl.startNewSubPath (x - 9.5f, py);
+                    bowl.cubicTo (x - 6.0f, py - 4.0f, x - 5.0f, py + 1.0f, x - 9.5f, py + 3.5f);
+                    g.strokePath (bowl, juce::PathStrokeType (1.25f));
+                }
+                else
+                    g.drawFittedText (accidentalText (head.accidental), sign, juce::Justification::centred, 1);
             }
         }
 }
