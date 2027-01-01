@@ -5635,6 +5635,36 @@ public:
                  && wide.coordinate.getDistanceFrom ({0.534, 0.738}) < 1e-10
                  && close.index == juce::Point<int> (11, -38)
                  && close.coordinate.getDistanceFrom ({-1.25136, 0.34368}) < 1e-10;
+            {
+                GeneratorLabPanel cursorPanel;
+                cursorPanel.selectGenerator ("fractal-scape");
+                const bool configured = cursorPanel.setParameterNumber ("centreX", -0.75)
+                    && cursorPanel.setParameterNumber ("maxIterations", 10)
+                    && cursorPanel.setParameterBoolean ("camposSampling", true)
+                    && cursorPanel.setParameterBoolean ("camposColour", true);
+                const auto initial = cursorPanel.previewHashForTest();
+                auto work = cursorPanel.makeFractalMatrixForTest();
+                bool matched = false;
+                if (configured && work)
+                {
+                    // A 501 by 501 cursor surface over the default 24 by 16 score grid.
+                    work->setSize (525, 815);
+                    const juce::Point<float> point {476, 171};
+                    const auto now = juce::Time::getCurrentTime();
+                    work->mouseMove ({juce::Desktop::getInstance().getMainMouseSource(), point, {},
+                        0, 0, 0, 0, 0, work.get(), work.get(), now, point, now, 0, false});
+                    for (auto* child : work->getChildren())
+                        if (auto* label = dynamic_cast<juce::Label*> (child); label && label->isVisible())
+                            matched |= label->getText().contains ("X 214   Y 123")
+                                && label->getText().contains ("Iteration 2")
+                                && label->getText().contains ("(0.40518, 0.25259, 0.45877)");
+                }
+                if (! matched || initial != cursorPanel.previewHashForTest())
+                {
+                    std::cout << "FAIL Fractal Scape live cursor RGB or preview stability\n";
+                    ok = false;
+                }
+            }
             const auto empty = FractalScapeGenerator().generate (
                 {{"matrixClass", GeneratorParam::makeInteger (512)}}, 0);
             ok = ok && ! empty.success && empty.material.events.empty()

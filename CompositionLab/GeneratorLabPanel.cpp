@@ -1412,6 +1412,21 @@ public:
         details.setVisible (true);
     }
 
+    static juce::String sourceDescription (const Matrix& data, const Matrix::Cell& sample)
+    {
+        juce::String message;
+        const juce::Colour rgb (sample.sourceRgb);
+        const auto channels = data.modeOneRgb.empty()
+            ? std::array<double, 3> {rgb.getRed() / 255.0, rgb.getGreen() / 255.0, rgb.getBlue() / 255.0}
+            : data.modeOneRgb[(size_t) sample.sourceClass];
+        message << "Source RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
+                                        .paddedLeft ('0', 6).toUpperCase()
+                << "  (" << juce::String (channels[0], 5)
+                << ", " << juce::String (channels[1], 5)
+                << ", " << juce::String (channels[2], 5) << ")";
+        return message;
+    }
+
     void mouseExit (const juce::MouseEvent&) override { hideCursor(); }
 
     void mouseMove (const juce::MouseEvent& event) override
@@ -1435,6 +1450,17 @@ public:
             text << "Shift-click to set Julia c";
         else if (view.span > 0.01 || matrix.verticalSpan > 0.01)
             text << "Shift-click to zoom";
+        const auto& data = linked ? comparison->matrix : matrix;
+        const auto sample = data.probe (coord.x, coord.y);
+        text << "\nIteration " << sample.escapeCount;
+        if (sample.sourceClass < 0)
+            text << "   Background";
+        else
+        {
+            if (sample.sourceClass != sample.escapeCount)
+                text << "   Class " << sample.sourceClass;
+            text << "   " << sourceDescription (data, sample);
+        }
         cursorReadout.setText (text, juce::dontSendNotification);
         details.setVisible (false);
         cursorReadout.setVisible (true);
@@ -1960,15 +1986,7 @@ private:
                 message << separator << "Source material " << sample.originMaterial;
             if (sample.sourceClass >= 0)
             {
-                const juce::Colour rgb (sample.sourceRgb);
-                const auto channels = matrix.modeOneRgb.empty()
-                    ? std::array<double, 3> {rgb.getRed() / 255.0, rgb.getGreen() / 255.0, rgb.getBlue() / 255.0}
-                    : matrix.modeOneRgb[(size_t) sample.sourceClass];
-                message << "\nSource RGB #" << juce::String::toHexString ((int) (sample.sourceRgb & 0x00ffffffu))
-                                                .paddedLeft ('0', 6).toUpperCase()
-                        << separator << "(" << juce::String (channels[0], 5)
-                        << ", " << juce::String (channels[1], 5)
-                        << ", " << juce::String (channels[2], 5) << ")";
+                message << "\n" << sourceDescription (matrix, sample);
             }
         }
         else if (transferError.isNotEmpty())
