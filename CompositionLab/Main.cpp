@@ -4657,6 +4657,29 @@ public:
                  && panel.previewEvents() && panel.previewEvents()->size() == 1
                  && panel.previewEvents()->front().materialId == 67;
 
+            const juce::TemporaryFile depthSettings (".json");
+            const bool depthOk = panel.setParameterList ("lsystemMaterialFilter", {})
+                && panel.setParameterText ("axiom", "A[D]")
+                && panel.setParameterBoolean ("lsystemDepthMaterials", true)
+                && panel.previewEvents() && panel.previewEvents()->size() == 2
+                && panel.previewEvents()->front().materialId == 1 && panel.previewEvents()->back().materialId == 2
+                && panel.setParameterList ("lsystemMaterialFilter", {"2"})
+                && panel.saveGeneratorSettingsForTest (depthSettings.getFile())
+                && panel.setParameterBoolean ("lsystemDepthMaterials", false)
+                && panel.loadGeneratorSettingsForTest (depthSettings.getFile())
+                && panel.getParameterBooleanForTest ("lsystemDepthMaterials")
+                && panel.previewEvents() && panel.previewEvents()->size() == 1
+                && panel.previewEvents()->front().materialId == 2
+                && panel.setParameterList ("lsystemMaterialFilter", {})
+                && panel.setParameterBoolean ("lsystemDepthMaterials", false)
+                && panel.previewEvents() && panel.previewEvents()->size() == 2
+                && panel.previewEvents()->front().materialId == 45 && panel.previewEvents()->back().materialId == 67
+                && panel.setParameterText ("axiom", "AD")
+                && panel.setParameterList ("lsystemMaterialFilter", {"67"});
+            if (! depthOk)
+                std::cout << "FAIL depth material override, filtering, reload or graft restoration\n";
+            ok = ok && depthOk;
+
             const auto openPalette = [&]() -> juce::DialogWindow*
             {
                 if (auto* button = findLabButton (panel, "Material palette..."))

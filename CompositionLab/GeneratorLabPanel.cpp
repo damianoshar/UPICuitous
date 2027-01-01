@@ -3593,7 +3593,7 @@ private:
     juce::Colour branchColour (std::int64_t number) const
     {
         if (drawingColour.getSelectedId() == 8)
-            return compositionlab::materialColour (1 + (int) (depthByBranch.at (number) % compositionlab::kCamposMaterialCount));
+            return compositionlab::materialColour (guerrero::generator::LSystemDrawing::depthMaterial (depthByBranch.at (number)));
         return compositionlab::instrumentColour (static_cast<std::uint32_t> (number) + 1u);
     }
 
