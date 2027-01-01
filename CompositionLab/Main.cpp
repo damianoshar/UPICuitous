@@ -1953,11 +1953,11 @@ public:
                  && panel->setParameterNumber ("voice", 1)
                  && panel->pickElementForTest (118)
                  && panel->statusTextForTest().contains ("has no preset")
-                 && panel->setParameterText ("wavelengths", "600, 600, 500")
+                 && panel->setParameterText ("wavelengths", "600:80, 600:100, 500:80, 600:10")
                  && panel->setParameterChoice ("readingMode", "chord-voice")
                  && panel->setParameterBoolean ("eliminateRepeated", false);
             const auto* duplicates = panel->previewEvents();
-            ok = ok && duplicates != nullptr && duplicates->size() == 2;
+            ok = ok && duplicates != nullptr && duplicates->size() == 3;
             int matches = 0;
             panel->onDocumentChanged = [&matches] (const juce::String&) { ++matches; };
             for (auto* child : panel->getChildren())
@@ -1967,12 +1967,19 @@ public:
             if (auto* dialog = dynamic_cast<juce::DialogWindow*> (
                     juce::ModalComponentManager::getInstance()->getModalComponent (0)))
             {
+                juce::ComboBox* chartLimit = nullptr;
+                juce::ComboBox* interval = nullptr;
                 juce::ToggleButton* uniqueSend = nullptr;
                 juce::ToggleButton* uniqueAudition = nullptr;
                 juce::TextButton* listen = nullptr;
                 juce::TextButton* send = nullptr;
                 for (auto* child : dialog->getContentComponent()->getChildren())
                 {
+                    if (auto* box = dynamic_cast<juce::ComboBox*> (child))
+                    {
+                        if (box->getTitle() == "Chart line limit") chartLimit = box;
+                        if (box->getTitle() == "First interval line") interval = box;
+                    }
                     if (auto* toggle = dynamic_cast<juce::ToggleButton*> (child))
                     {
                         if (toggle->getButtonText() == "Unique pitches on send") uniqueSend = toggle;
@@ -1984,8 +1991,13 @@ public:
                         if (button->getName() == "spectrum-send-chord-voice") send = button;
                     }
                 }
-                if (uniqueSend != nullptr && uniqueAudition != nullptr && listen != nullptr && send != nullptr)
+                if (uniqueSend && uniqueAudition && listen && send && chartLimit && interval)
                 {
+                    chartLimit->setSelectedItemIndex (2, juce::sendNotificationSync);
+                    ok = ok && chartLimit->isEnabled() && interval->getNumItems() == 2
+                        && interval->getItemId (0) == 1 && interval->getItemId (1) == 3;
+                    chartLimit->setSelectedItemIndex (3, juce::sendNotificationSync);
+                    ok = ok && interval->getNumItems() == 3 && interval->getItemId (2) == 3;
                     ok = ok && ! uniqueSend->getToggleState() && ! uniqueAudition->getToggleState();
                     uniqueAudition->setToggleState (true, juce::sendNotificationSync);
                     listen->onClick();

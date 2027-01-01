@@ -4745,6 +4745,10 @@ public:
         }
         thresholdLabel.setText ("Minimum intensity (%)", juce::dontSendNotification);
         addAndMakeVisible (thresholdLabel);
+        chartLimit.setTitle ("Chart line limit");
+        chartLimit.setTooltip ("Keep the strongest eligible lines before removing repeated pitches. Applies to display, listening and score transfer.");
+        chartLimit.onChange = [this] { updateLines(); };
+        addAndMakeVisible (chartLimit);
         threshold.setTitle ("Chart minimum intensity");
         threshold.setRange (0.0, 100.0, 1.0);
         threshold.setTextBoxStyle (juce::Slider::TextBoxRight, false, 52, 22);
@@ -4763,6 +4767,7 @@ public:
             for (auto& band : bands)
                 band.setToggleState (false, juce::dontSendNotification);
             threshold.setValue (0, juce::dontSendNotification);
+            chartLimit.setSelectedId (1, juce::dontSendNotification);
             updateLines();
         };
         addAndMakeVisible (unfiltered);
@@ -4896,12 +4901,15 @@ public:
             strongest = std::max (strongest, line.relativeIntensity);
         threshold.setEnabled (strongest > 0);
         auditionThreshold.setEnabled (strongest > 0);
-        auditionLimit.clear (juce::dontSendNotification);
-        auditionLimit.addItem ("All " + juce::String ((int) lines.size()) + " lines", 1);
-        for (int count = 1; count < (int) lines.size(); ++count)
-            auditionLimit.addItem ("Strongest " + juce::String (count), count + 1);
-        auditionLimit.setSelectedId (1, juce::dontSendNotification);
-        auditionLimit.setEnabled (strongest > 0 && lines.size() > 1);
+        for (auto* limit : {&chartLimit, &auditionLimit})
+        {
+            limit->clear (juce::dontSendNotification);
+            limit->addItem ("All " + juce::String ((int) lines.size()) + " lines", 1);
+            for (int count = 1; count < (int) lines.size(); ++count)
+                limit->addItem ("Strongest " + juce::String (count), count + 1);
+            limit->setSelectedId (1, juce::dontSendNotification);
+            limit->setEnabled (strongest > 0 && lines.size() > 1);
+        }
         for (auto& band : bands)
         {
             band.setEnabled (strongest > 0);
@@ -4926,6 +4934,7 @@ public:
             field->setBounds (pitchRow.removeFromLeft (pitchFieldWidth).reduced (2, 2));
         auto controls = area.removeFromTop (28);
         thresholdLabel.setBounds (controls.removeFromLeft (168));
+        chartLimit.setBounds (controls.removeFromRight (142).reduced (2, 0));
         threshold.setBounds (controls);
         auto bandRow = area.removeFromTop (28);
         unfiltered.setBounds (bandRow.removeFromRight (100).reduced (2, 0));
@@ -5026,7 +5035,7 @@ public:
         for (size_t i = 0; i < lines.size(); ++i)
         {
             const auto& line = lines[i];
-            if (! visible (line))
+            if (! shown[i])
                 continue;
             const auto position = linePosition (line, mapping);
             if (! position)
@@ -5077,7 +5086,7 @@ public:
         for (size_t i = 0; i < lines.size(); ++i)
         {
             const auto& line = lines[i];
-            if (! visible (line))
+            if (! shown[i])
                 continue;
             if (const auto position = linePosition (line, mapping))
             {
@@ -5128,7 +5137,7 @@ private:
         std::map<int, std::vector<size_t>> rows;
         const auto mapping = pitchMapping();
         for (size_t i = 0; i < lines.size(); ++i)
-            if (visible (lines[i]))
+            if (shown[i])
                 if (const auto y = linePosition (lines[i], mapping))
                     rows[juce::roundToInt (*y)].push_back (i);
         for (const auto& [y, indices] : rows)
@@ -5176,7 +5185,19 @@ private:
         return (size_t) std::max (0, line.dynamicBand());
     }
 
-    bool visible (const Line& line) const
+    void keepStrongest (std::vector<size_t>& eligible, int limit) const
+    {
+        if (limit > 0 && (size_t) limit < eligible.size())
+        {
+            // Keep earlier wavelengths on intensity ties, then restore reading order.
+            std::stable_sort (eligible.begin(), eligible.end(), [this] (size_t a, size_t b)
+                { return lines[a].relativeIntensity > lines[b].relativeIntensity; });
+            eligible.resize ((size_t) limit);
+            std::sort (eligible.begin(), eligible.end());
+        }
+    }
+
+    bool eligibleLine (const Line& line) const
     {
         if (hasSelectedBands && (line.relativeIntensity == 0 || ! bands[bandFor (line)].getToggleState()))
             return false;
@@ -5236,18 +5257,10 @@ private:
         const auto mapping = pitchMapping();
         std::vector<size_t> eligible;
         for (size_t i = 0; i < lines.size(); ++i)
-            if (visible (lines[i]) && passesMinimum (lines[i], auditionThreshold.getValue()))
+            if (shown[i] && passesMinimum (lines[i], auditionThreshold.getValue()))
                 eligible.push_back (i);
 
-        const auto limit = auditionLimit.getSelectedItemIndex();
-        if (limit > 0 && (size_t) limit < eligible.size())
-        {
-            // Keep earlier wavelengths on intensity ties, then restore reading order.
-            std::stable_sort (eligible.begin(), eligible.end(), [this] (size_t a, size_t b)
-                { return lines[a].relativeIntensity > lines[b].relativeIntensity; });
-            eligible.resize ((size_t) limit);
-            std::sort (eligible.begin(), eligible.end());
-        }
+        keepStrongest (eligible, auditionLimit.getSelectedItemIndex());
         std::bitset<128> seen;
         for (const auto i : eligible)
         {
@@ -5301,9 +5314,9 @@ private:
     std::vector<Line> visibleLines() const
     {
         std::vector<Line> selected;
-        for (const auto& line : lines)
-            if (visible (line))
-                selected.push_back (line);
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (shown[i])
+                selected.push_back (lines[i]);
         return selected;
     }
 
@@ -5345,7 +5358,7 @@ private:
         intervalSecond.clear (juce::dontSendNotification);
         for (size_t i = 0; i < lines.size(); ++i)
         {
-            if (! visible (lines[i]))
+            if (! shown[i])
                 continue;
             const auto label = wavelengthLabel (lines[i]);
             intervalFirst.addItem (label, (int) i + 1);
@@ -5389,14 +5402,24 @@ private:
     {
         hasSelectedBands = std::any_of (bands.begin(), bands.end(),
                                          [] (const auto& band) { return band.getToggleState(); });
-        unfiltered.setEnabled (hasSelectedBands || threshold.getValue() > 0);
+        const int limit = chartLimit.getSelectedItemIndex();
+        unfiltered.setEnabled (hasSelectedBands || threshold.getValue() > 0 || limit > 0);
+        std::vector<size_t> eligible;
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (eligibleLine (lines[i]))
+                eligible.push_back (i);
+        keepStrongest (eligible, limit);
+        shown.assign (lines.size(), false);
+        for (const auto i : eligible)
+            shown[i] = true;
         int visibleCount = 0;
         const auto mapping = pitchMapping();
         juce::String values = "Wavelength (nm)  Frequency (THz)  Intensity      Band  Pitch (q.t.)\n";
-        for (const auto& line : lines)
+        for (size_t i = 0; i < lines.size(); ++i)
         {
-            if (! visible (line))
+            if (! shown[i])
                 continue;
+            const auto& line = lines[i];
             ++visibleCount;
             const auto intensity = line.relativeIntensity > 0
                 ? juce::String (line.relativeIntensity) + " (" + juce::String (100.0f * fraction (line), 1) + "%)"
@@ -5464,7 +5487,8 @@ private:
     juce::TextButton nextLine {"Next line"};
     juce::TextButton listenToLine {"Listen to line"};
     juce::ComboBox timbre;
-    juce::ComboBox auditionLine, auditionLimit;
+    std::vector<bool> shown;
+    juce::ComboBox chartLimit, auditionLine, auditionLimit;
     juce::ToggleButton uniqueSend {"Unique pitches on send"};
     juce::ToggleButton uniqueAudition {"Unique pitches in audition"};
     juce::Label auditionThresholdLabel;
