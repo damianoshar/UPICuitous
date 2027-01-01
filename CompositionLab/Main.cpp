@@ -733,6 +733,37 @@ public:
                     && panel.getParameterListForTest ("brownianAnchors") == anchors
                     && panel.getParameterListForTest ("brownianVoiceMaterials") == juce::StringArray {"205,29"};
             }
+            if (captureOk)
+            {
+                juce::TemporaryFile captureSettings (".json");
+                captureOk = panel.saveGeneratorSettingsForTest (captureSettings.getFile())
+                    && panel.setParameterChoice ("brownianReading", "y")
+                    && panel.setParameterNumber ("iterations", 2)
+                    && panel.setParameterNumber ("brownianNoteStep", 1)
+                    && panel.setParameterNumber ("brownianSigma", 30)
+                    && panel.setParameterBoolean ("brownianEndpointContraction", true)
+                    && panel.setParameterBoolean ("brownianDirectPitch", true);
+                const auto* notes = panel.previewEvents();
+                const auto directHash = panel.previewHashForTest();
+                captureOk = captureOk && notes && notes->size() == 9
+                    && notes->front().pitch->value == 61 && notes->at (4).pitch->value == 65
+                    && notes->back().pitch->value == 67 && notes->back().startTime == guerrero::RationalBeatTime (8)
+                    && notes->back().voiceId == 205 && notes->back().materialId == 29
+                    && brownianDocument.identity() == priorScore;
+                if (captureOk)
+                {
+                    panel.sendToDocumentForTest();
+                    const auto saved = guerrero::saveComposition (brownianDocument.composition());
+                    auto loaded = guerrero::loadComposition (saved.text);
+                    auto recalled = std::make_unique<GeneratorLabPanel>();
+                    recalled->setComposition (&loaded.composition);
+                    captureOk = saved.success && loaded.success && loaded.composition.events.size() == 10
+                        && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == directHash;
+                    lab->undoDocument();
+                    captureOk = captureOk && brownianDocument.identity() == priorScore;
+                }
+                captureOk = panel.loadGeneratorSettingsForTest (captureSettings.getFile()) && captureOk;
+            }
             if (! captureOk)
                 std::cout << "FAIL Brownian score selection capture: " << panel.statusTextForTest() << '\n';
             brownianOk = brownianOk && captureOk;
