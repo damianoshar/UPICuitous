@@ -1758,14 +1758,21 @@ juce::String ScoreView::pointerTimeText() const
     const auto meter = composition->meterForMeasure (measure);
     const auto beat = std::clamp (timeEnd * (viewTimeOffset + (x - plot.getX()) / (plot.getWidth() * viewTimeZoom)),
                                  0.0, timeEnd);
-    const auto seconds = elapsedSeconds (beat);
+    // Resolve the marker on the same pixel grid as the measure ruler.
+    // Inverting a zoomed float x can put the pointer just before a marker.
+    const auto nextTempo = std::upper_bound (playbackTempi.begin(), playbackTempi.end(), x,
+        [this] (float pointerX, const PlaybackTempo& tempo) { return pointerX < xForTime (tempo.beat); });
+    const auto& active = nextTempo == playbackTempi.begin() ? playbackTempi.front() : *std::prev (nextTempo);
+    const auto seconds = elapsedSeconds (x == xForTime (active.beat) ? active.beat : beat);
     if (! std::isfinite (seconds) || seconds >= 9.0e15)
         return {};
     const auto ms = (juce::int64) std::llround (seconds * 1000.0);
+    const auto bpm = active.bpm < 0.001 || active.bpm > 1.0e6 ? juce::String (active.bpm)
+        : juce::String (active.bpm, 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
     return "m" + juce::String (composition->measureNumber (measure)) + "  "
         + juce::String (meter.numerator) + "/" + juce::String (meter.denominator) + "  "
         + juce::String (ms / 60000) + ":" + juce::String ((ms / 1000) % 60).paddedLeft ('0', 2)
-        + "." + juce::String (ms % 1000).paddedLeft ('0', 3);
+        + "." + juce::String (ms % 1000).paddedLeft ('0', 3) + "  " + bpm + " BPM";
 }
 
 juce::String ScoreView::pointerTupletText (const TupletGuides& guides) const

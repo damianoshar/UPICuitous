@@ -6022,13 +6022,25 @@ struct ExpressionStep
             }
             if (dynamic)
                 return false;
+            // Keep the written sign independent of the velocity. The frames
+            // establish specific pairs, not the boundaries of dynamic bands.
+            if (token.startsWith ("ff@") || token.startsWith ("fff@"))
+            {
+                std::uint32_t velocity = 0;
+                if (! readUnsignedNumber (token.fromFirstOccurrenceOf ("@", false, false), velocity)
+                    || velocity > 127)
+                    return false;
+                level = velocity / 127.0;
+                dynamic = token.startsWith ("ff@") ? guerrero::WrittenDynamic::Ff : guerrero::WrittenDynamic::Fff;
+                continue;
+            }
             for (double value : dynamicPalette)
                 if (token == guerrero::dynamicMarkName (value))
                 {
                     level = value;
                     dynamic = guerrero::WrittenDynamic::Automatic;
                 }
-            for (size_t i = 1; i < guerrero::kWrittenDynamicNames.size(); ++i)
+            for (size_t i = 1; i < static_cast<size_t> (guerrero::WrittenDynamic::Ff); ++i)
                 if (token == guerrero::kWrittenDynamicNames[i])
                 {
                     dynamic = static_cast<guerrero::WrittenDynamic> (i);
@@ -6051,7 +6063,7 @@ void CompositionLabComponent::showDynamicsPattern (std::optional<guerrero::Mater
     auto* window = new juce::AlertWindow (patternTitle,
         "Separate attacks with commas. Use + to combine signs and . to skip an attack. "
         "The pattern repeats in each voice and layer.\n"
-        "Try mf+accent, ., p, sfz.\n"
+        "Try mf+accent, ., p, sfz. Use ff@93 or fff@116 for an explicit level (0-127).\n"
         "Use accent, staccato, staccatissimo, marcato, tenuto, trill, tremolo or fermata.\n"
         "Use beats such as 1/4 or 2. Zero removes a limit. Every 2 marks the first, third and fifth matching attacks.",
         juce::MessageBoxIconType::NoIcon, this);
@@ -6140,7 +6152,12 @@ bool CompositionLabComponent::buildDynamicsPattern (std::optional<guerrero::Mate
     {
         juce::StringArray names;
         if (note.hasDynamicMark())
-            names.add (guerrero::dynamicMarkName (note.dynamics, note.writtenDynamic()));
+        {
+            juce::String sign (guerrero::dynamicMarkName (note.dynamics, note.writtenDynamic()));
+            if (note.writtenDynamic() == guerrero::WrittenDynamic::Ff || note.writtenDynamic() == guerrero::WrittenDynamic::Fff)
+                sign << "@" << (int) std::lround (note.dynamics * 127.0);
+            names.add (sign);
+        }
         for (const auto& item : guerrero::kWrittenArticulations)
             if (note.hasWrittenArticulation (item.mark))
                 names.add (item.mark == guerrero::WrittenArticulation::Tremolo
@@ -6249,7 +6266,7 @@ namespace expressionMenu
 {
     constexpr auto levels = dynamicPalette;
     constexpr int writtenOffset = (int) levels.size();
-    constexpr int removeRepeats = writtenOffset + (int) guerrero::kWrittenDynamicNames.size();
+    constexpr int removeRepeats = writtenOffset + (int) guerrero::WrittenDynamic::Ff;
     constexpr int balance = removeRepeats + 1;
     constexpr int contour = balance + 1;
     constexpr int pattern = contour + 1;
@@ -6342,7 +6359,7 @@ public:
         };
         for (int i = 0; i < writtenOffset; ++i)
             add (i + 1, guerrero::dynamicMarkName (levels[(size_t) i]), i, 10, 44);
-        for (int i = 1; i < (int) guerrero::kWrittenDynamicNames.size(); ++i)
+        for (int i = 1; i < (int) guerrero::WrittenDynamic::Ff; ++i)
             add (writtenOffset + i, guerrero::kWrittenDynamicNames[(size_t) i], writtenOffset + i - 1, 10, 44);
         for (int i = firstArticulation; i < firstTechnique; ++i)
             add (i, guerrero::kWrittenArticulations[i - firstArticulation].label, i - firstArticulation, 4, 118);
@@ -6421,7 +6438,7 @@ void CompositionLabComponent::armExpressionForTest (const juce::String& label, s
     for (int i = 0; i < writtenOffset; ++i)
         if (label == guerrero::dynamicMarkName (levels[(size_t) i]))
             return chooseExpressionMark (i + 1, material, true);
-    for (int i = 1; i < (int) guerrero::kWrittenDynamicNames.size(); ++i)
+    for (int i = 1; i < (int) guerrero::WrittenDynamic::Ff; ++i)
         if (label == guerrero::kWrittenDynamicNames[(size_t) i])
             return chooseExpressionMark (writtenOffset + i, material, true);
     for (int i = firstArticulation; i < firstTechnique; ++i)
@@ -6575,7 +6592,7 @@ void CompositionLabComponent::showDynamicsEditor (std::optional<guerrero::Materi
         menu.addItem ((int) i + 1, guerrero::dynamicMarkName (levels[i]));
     menu.addItem (writtenOffset + 1, "ffff");
     juce::PopupMenu accents;
-    for (size_t i = 2; i < guerrero::kWrittenDynamicNames.size(); ++i)
+    for (size_t i = 2; i < static_cast<size_t> (guerrero::WrittenDynamic::Ff); ++i)
         accents.addItem (writtenOffset + (int) i, guerrero::kWrittenDynamicNames[i]);
     menu.addSubMenu ("Sforzando markings", accents);
     juce::PopupMenu articulationMenu;

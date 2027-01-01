@@ -8802,7 +8802,25 @@ public:
             const auto secondIndex = static_cast<int> (meshFixture.secondLayer.size() - 1);
             const auto selectedForMesh = lab->selectEventInScoreForTest (false, 0)
                 && lab->selectEventInScoreForTest (true, secondIndex, true);
+            const juce::TemporaryFile meshTiming (".csv");
+            const auto timingMatches = [&] (RationalBeatTime onset)
+            {
+                if (! view.saveEventTimingCsv (meshTiming.getFile()))
+                    return false;
+                const auto rows = juce::StringArray::fromLines (meshTiming.getFile().loadFileAsString());
+                for (const auto& row : rows)
+                    if (row.startsWith ("2,900001,"))
+                    {
+                        const auto fields = juce::StringArray::fromTokens (row, ",", {});
+                        return fields.size() == 11 && fields[4].getLargeIntValue() == onset.numerator
+                            && fields[5].getLargeIntValue() == onset.denominator
+                            && fields[8].getLargeIntValue() == std::llround (guerrero::secondsAtBeat (
+                                document.composition(), onset.toDouble()) * 1.0e6);
+                    }
+                return false;
+            };
             const auto previewShown = selectedForMesh && lab->toggleTupletMeshPreviewForTest()
+                && timingMatches ({9, 2})
                 && view.scoreMatrix().count (RationalBeatTime (9, 2)) == 1
                 && view.selectedEvents().size() == 2 && document.identity() == beforeMesh
                 && document.undoCount() == meshUndo;
@@ -8824,6 +8842,7 @@ public:
             lab->onStopRequested = [&] { auditionPlaying = false; };
             lab->togglePlayback();
             const auto previewHidden = lab->toggleTupletMeshPreviewForTest() && ! auditionPlaying
+                && timingMatches (meshNote.startTime)
                 && view.scoreMatrix().count (meshNote.startTime) == 1
                 && document.identity() == beforeMesh && document.undoCount() == meshUndo;
             const auto previewClosedOnSelection = lab->toggleTupletMeshPreviewForTest()
@@ -8839,7 +8858,7 @@ public:
             const auto auditionedSelection = auditionedMesh;
             auditionedMesh = false;
             lab->togglePlayback();
-            const auto workingMeshRestored = workingMesh && auditionedMesh
+            const auto workingMeshRestored = workingMesh && auditionedMesh && timingMatches ({9, 2})
                 && view.scoreMatrix().count (RationalBeatTime (9, 2)) == 1
                 && lab->toggleWorkingTupletMeshForTest() && ! auditionPlaying
                 && view.scoreMatrix().count (meshNote.startTime) == 1
@@ -10747,10 +10766,21 @@ public:
             scoreView.setPlotPointerForTest ({movedX, (float) overview.getCentreY()});
             bool pointerTime = scoreView.pointerTimeText().isEmpty();
             scoreView.setShowPointerTime (true);
-            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667";
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667  90 BPM";
             scoreView.setMeasureBarBelowScore (true);
             scoreView.setPlotPointerForTest ({movedX, 320.0f});
-            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667";
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.667  90 BPM";
+            scoreView.setPlayheadSeconds (2.0);
+            const auto markerX = scoreView.playheadXForTest();
+            scoreView.setPlotPointerForTest ({markerX - 1.0f, 320.0f});
+            pointerTime = pointerTime && scoreView.pointerTimeText().endsWith ("  120 BPM");
+            scoreView.setPlotPointerForTest ({markerX, 320.0f});
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.000  90 BPM";
+            score.tempoMap.back().bpm = 96.125;
+            scoreView.setComposition (&score);
+            scoreView.setPlayheadSeconds (2.0);
+            scoreView.setPlotPointerForTest ({scoreView.playheadXForTest(), 160.0f});
+            pointerTime = pointerTime && scoreView.pointerTimeText() == "m2  4/4  0:02.000  96.125 BPM";
             scoreView.setPlotPointerForTest ({movedX, 379.0f});
             pointerTime = pointerTime && scoreView.pointerTimeText().isEmpty();
             if (! pointerTime)
@@ -13562,6 +13592,31 @@ private:
             return true;
         };
         const auto patternUndo = document.undoCount();
+        bool explicitOk = selectCurves() && ! lab->applyDynamicsPatternForTest ("ff@128")
+            && ! lab->applyDynamicsPatternForTest ("fff@-1") && ! lab->applyDynamicsPatternForTest ("ff@")
+            && lab->applyDynamicsPatternForTest ("ff@93, ff@105, fff@116");
+        const auto explicitFile = guerrero::saveComposition (document.composition());
+        const auto explicitScore = guerrero::loadComposition (explicitFile.text);
+        const auto explicitXml = guerrero::exportCompositionMusicXml (document.composition());
+        explicitOk = explicitOk && explicitFile.success && explicitScore.success
+            && explicitScore.composition.secondLayer[0].writtenDynamic() == WrittenDynamic::Ff
+            && explicitScore.composition.secondLayer[0].dynamics == 93.0 / 127
+            && explicitScore.composition.secondLayer[1].writtenDynamic() == WrittenDynamic::Ff
+            && explicitScore.composition.secondLayer[1].dynamics == 105.0 / 127
+            && explicitScore.composition.secondLayer[2].writtenDynamic() == WrittenDynamic::Fff
+            && explicitScore.composition.secondLayer[2].dynamics == 116.0 / 127
+            && explicitXml.success && explicitXml.text.find ("<ff/>") != std::string::npos
+            && explicitXml.text.find ("<fff/>") != std::string::npos
+            && lab->selectEventInScoreForTest (true, 0)
+            && lab->selectEventInScoreForTest (true, 1, true)
+            && lab->selectEventInScoreForTest (true, 2, true)
+            && lab->buildDynamicsPatternForTest() && lab->dynamicsPatternForTest() == "ff@93, ff@105, fff@116";
+        lab->undoDocument();
+        if (! explicitOk || document.identity() != curveIdentity)
+        {
+            std::cout << "FAIL explicit Campos dynamics, pattern capture, reload, MusicXML or undo\n";
+            ok = false;
+        }
         bool patternOk = selectCurves();
         for (auto invalid : {"", "p,,f", "mf, f+", "sfz+ff", "p, unknown", "ff,", "trill+trill"})
             patternOk &= ! lab->applyDynamicsPatternForTest (invalid);
