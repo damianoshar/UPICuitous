@@ -3544,6 +3544,218 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             }
         }
 
+    // --- U43: the shared-arc-id oscillator phase ---------------------------------
+    // The oscillator phase pool keys one double per arc.id (UpicEngine.cpp:598
+    // `double& ph = phaseFor (arc.id)`, phaseFor at :952-971, phaseSlotFor at :922-926,
+    // releasePhaseSlot at :976-979). Two arcs sharing one id on one page therefore bind
+    // the same accumulator: A leaves its phase to B and B leaves its phase to the next
+    // block's A. A loaded piece cannot bring that page to the engine - pageFromVar runs
+    // uniquifyIds (PageCodec.h:182, Ids.h:28-57) and keeps the first id, renaming a
+    // duplicate - but a directly built Page reaches render without that door. These
+    // five rows measure the consequence and the door.
+    {
+        const double srU = 44100.0;
+        const int blkU = 1024;
+        const int halfU = 512;
+        auto wavesU = upic::defaultWaveforms();
+        auto envsU = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlotsU;
+
+        auto arcU = [] (int id, double freq)
+        {
+            upic::Arc a;
+            a.id = id;
+            a.mode = 0;
+            a.waveformId = 0;
+            a.envelopeId = 0;
+            a.intensity = 1.0f;
+            a.points = { { 0.0, freq }, { 1.0, freq } };
+            return a;
+        };
+        const upic::Arc a233 = arcU (7, 233.0);
+        const upic::Arc b587Same = arcU (7, 587.0);
+        const upic::Arc b587 = arcU (8, 587.0);
+
+        auto pageU = [&] (const upic::Arc& first, const upic::Arc& second)
+        {
+            upic::Page p;
+            p.durationSec = 1.0;
+            p.arcs = { first, second };
+            return p;
+        };
+        auto prepU = [&] (UpicEngine& e)
+        {
+            e.prepare (srU, 8192);
+            e.setOverloadGuardEnabled (false);
+        };
+        auto peakU = [] (const std::vector<float>& x)
+        {
+            double pk = 0.0;
+            for (float v : x) pk = juce::jmax (pk, (double) std::abs (v));
+            return pk;
+        };
+        auto maxDiffU = [] (const std::vector<float>& x, const std::vector<float>& y)
+        {
+            double m = 0.0;
+            for (size_t i = 0; i < x.size(); ++i)
+                m = juce::jmax (m, std::abs ((double) x[i] - (double) y[i]));
+            return m;
+        };
+
+        // one 1024-sample block each: the shared id 7 twice, then distinct ids 7 and 8
+        const upic::Page pgSharedU = pageU (a233, b587Same);
+        const upic::Page pgDistinctU = pageU (a233, b587);
+        UpicEngine eSharedU, eDistinctU;
+        prepU (eSharedU);
+        prepU (eDistinctU);
+        std::vector<float> sharedU ((size_t) blkU, 0.0f);
+        std::vector<float> distinctU ((size_t) blkU, 0.0f);
+        eSharedU.render (pgSharedU, 0.0, wavesU, envsU, noSlotsU,
+                         sharedU.data(), nullptr, blkU, 1.0f);
+        eDistinctU.render (pgDistinctU, 0.0, wavesU, envsU, noSlotsU,
+                           distinctU.data(), nullptr, blkU, 1.0f);
+
+        const int shOccU = SelfTestAccess::phaseOccupancy (eSharedU);
+        const int dsOccU = SelfTestAccess::phaseOccupancy (eDistinctU);
+        const double shPeakU = peakU (sharedU);
+        const double dsPeakU = peakU (distinctU);
+        const double shVsDsU = maxDiffU (sharedU, distinctU);
+        check (shOccU == 1 && dsOccU == 2 && shPeakU > 0.001 && dsPeakU > 0.001
+                   && shVsDsU > 0.001,
+               "U43 two arcs carrying one id share one phase slot and render apart from distinct ids",
+               "phase occupancy " + juce::String (shOccU) + " for the shared id against "
+                   + juce::String (dsOccU) + " for the distinct pair; peaks "
+                   + juce::String (shPeakU, 4) + " / " + juce::String (dsPeakU, 4)
+                   + ", max sample difference " + juce::String (shVsDsU, 4));
+
+        // R2: reverse the arc order. Distinct ids keep their own slots and the two finite
+        // samples add commutatively, so the sum is bit-identical; one shared slot makes
+        // each arc start from the other's leftover phase.
+        UpicEngine eSharedRevU, eDistinctRevU;
+        prepU (eSharedRevU);
+        prepU (eDistinctRevU);
+        std::vector<float> sharedRevU ((size_t) blkU, 0.0f);
+        std::vector<float> distinctRevU ((size_t) blkU, 0.0f);
+        eSharedRevU.render (pageU (b587Same, a233), 0.0, wavesU, envsU, noSlotsU,
+                            sharedRevU.data(), nullptr, blkU, 1.0f);
+        eDistinctRevU.render (pageU (b587, a233), 0.0, wavesU, envsU, noSlotsU,
+                              distinctRevU.data(), nullptr, blkU, 1.0f);
+        const double shOrderU = maxDiffU (sharedU, sharedRevU);
+        const double dsOrderU = maxDiffU (distinctU, distinctRevU);
+        const double shRevPeakU = peakU (sharedRevU);
+        const double dsRevPeakU = peakU (distinctRevU);
+        check (shOrderU > 0.001 && dsOrderU == 0.0
+                   && shPeakU > 0.001 && dsPeakU > 0.001
+                   && shRevPeakU > 0.001 && dsRevPeakU > 0.001,
+               "U43 a duplicate id makes the sum depend on arc order, where distinct ids add to the same bits",
+               "shared-order max diff " + juce::String (shOrderU, 4) + ", distinct-order max diff "
+                   + juce::String (dsOrderU, 4) + " (exact), peaks "
+                   + juce::String (shPeakU, 4) + " / " + juce::String (shRevPeakU, 4) + " and "
+                   + juce::String (dsPeakU, 4) + " / " + juce::String (dsRevPeakU, 4));
+
+        // R3: split the same 1024 samples at 512. A distinct id continues its own phase
+        // across the call; a shared id hands the pool's one double from A to B inside each
+        // block, so the split changes when the hand-off happens.
+        UpicEngine eSharedSplitU, eDistinctSplitU;
+        prepU (eSharedSplitU);
+        prepU (eDistinctSplitU);
+        std::vector<float> sharedSplitU ((size_t) blkU, 0.0f);
+        std::vector<float> distinctSplitU ((size_t) blkU, 0.0f);
+        const double tHalfU = (double) halfU / srU;
+        eSharedSplitU.render (pgSharedU, 0.0, wavesU, envsU, noSlotsU,
+                              sharedSplitU.data(), nullptr, halfU, 1.0f);
+        eSharedSplitU.render (pgSharedU, tHalfU, wavesU, envsU, noSlotsU,
+                              sharedSplitU.data() + halfU, nullptr, halfU, 1.0f);
+        eDistinctSplitU.render (pgDistinctU, 0.0, wavesU, envsU, noSlotsU,
+                                distinctSplitU.data(), nullptr, halfU, 1.0f);
+        eDistinctSplitU.render (pgDistinctU, tHalfU, wavesU, envsU, noSlotsU,
+                                distinctSplitU.data() + halfU, nullptr, halfU, 1.0f);
+        const double shSplitDiffU = maxDiffU (sharedU, sharedSplitU);
+        const double dsSplitDiffU = maxDiffU (distinctU, distinctSplitU);
+        const double shSplitPeakU = peakU (sharedSplitU);
+        const double dsSplitPeakU = peakU (distinctSplitU);
+        check (shSplitDiffU > 0.001 && dsSplitDiffU < 1e-4
+                   && shPeakU > 0.001 && dsPeakU > 0.001
+                   && shSplitPeakU > 0.001 && dsSplitPeakU > 0.001,
+               "U43 a duplicate id makes the render depend on the block split, where distinct ids agree across it",
+               "shared single-vs-split max diff " + juce::String (shSplitDiffU, 4)
+                   + ", distinct " + juce::String (dsSplitDiffU, 12) + " (bound 1e-4), peaks "
+                   + juce::String (shSplitPeakU, 4) + " / " + juce::String (dsSplitPeakU, 4));
+
+        // R4: the stored state after the block. Predicted from double arithmetic:
+        // shared 0.04036281179138923 (B's 587 Hz continues A's leftover),
+        // distinct 0.41024943310659845 (233 Hz) in slot 0 and 0.6301133786847921 (587 Hz) in slot 1.
+        const int shId0U = SelfTestAccess::phaseIdAt (eSharedU, 0);
+        const double shPh0U = SelfTestAccess::phaseValueAt (eSharedU, 0);
+        eSharedU.noteOffArc (7);
+        const int shOccAfterU = SelfTestAccess::phaseOccupancy (eSharedU);
+
+        const int dsId0U = SelfTestAccess::phaseIdAt (eDistinctU, 0);
+        const int dsId1U = SelfTestAccess::phaseIdAt (eDistinctU, 1);
+        const double dsPh0U = SelfTestAccess::phaseValueAt (eDistinctU, 0);
+        const double dsPh1U = SelfTestAccess::phaseValueAt (eDistinctU, 1);
+        eDistinctU.noteOffArc (7);
+        const int dsOccAfterU = SelfTestAccess::phaseOccupancy (eDistinctU);
+        const int dsId0AfterU = SelfTestAccess::phaseIdAt (eDistinctU, 0);
+        const int dsId1AfterU = SelfTestAccess::phaseIdAt (eDistinctU, 1);
+        const double dsPh1AfterU = SelfTestAccess::phaseValueAt (eDistinctU, 1);
+        const double wantShU = 0.04036281179138923;
+        const double wantDs0U = 0.41024943310659845;
+        const double wantDs1U = 0.6301133786847921;
+        check (shOccU == 1 && shId0U == 7 && std::abs (shPh0U - wantShU) <= 1e-9
+                   && shOccAfterU == 0
+                   && dsOccU == 2 && dsId0U == 7 && dsId1U == 8
+                   && std::abs (dsPh0U - wantDs0U) <= 1e-9
+                   && std::abs (dsPh1U - wantDs1U) <= 1e-9
+                   && dsOccAfterU == 1 && dsId0AfterU == -1 && dsId1AfterU == 8
+                   && std::abs (dsPh1AfterU - wantDs1U) <= 1e-9,
+               "U43 one shared slot holds the last arc's phase and one release frees both arcs",
+               "shared slot 0 id " + juce::String (shId0U) + " holds "
+                   + juce::String (shPh0U, 17) + " (booked " + juce::String (wantShU, 17)
+                   + "), noteOffArc(7) leaves occupancy " + juce::String (shOccAfterU)
+                   + "; distinct slots hold ids " + juce::String (dsId0U) + "/" + juce::String (dsId1U)
+                   + " and " + juce::String (dsPh0U, 17) + " / " + juce::String (dsPh1U, 17)
+                   + " (booked " + juce::String (wantDs0U, 17) + " / " + juce::String (wantDs1U, 17)
+                   + "), noteOffArc(7) leaves occupancy " + juce::String (dsOccAfterU)
+                   + " with slot 0 id " + juce::String (dsId0AfterU) + " and slot 1 unchanged at "
+                   + juce::String (dsPh1AfterU, 17));
+
+        // R5: the file door. pageFromVar calls uniquifyIds on the arcs, which keeps the
+        // first id and hands the duplicate the first free id (here 1, since nextArcId 1
+        // is only a suggestion and the loaded page derives nextArcId from the arcs).
+        int renamedU = 0;
+        const upic::Page loadedU = upic::pageFromVar (juce::JSON::parse (
+            "{\"duration\":1,\"nextArcId\":1,\"arcs\":["
+            "{\"id\":7,\"mode\":0,\"waveformId\":0,\"envelopeId\":0,\"intensity\":1,"
+            "\"points\":[{\"t\":0,\"f\":233},{\"t\":1,\"f\":233}]},"
+            "{\"id\":7,\"mode\":0,\"waveformId\":0,\"envelopeId\":0,\"intensity\":1,"
+            "\"points\":[{\"t\":0,\"f\":587},{\"t\":1,\"f\":587}]}]}"), &renamedU);
+        UpicEngine eLoadedU;
+        prepU (eLoadedU);
+        std::vector<float> loadedAudioU ((size_t) blkU, 0.0f);
+        eLoadedU.render (loadedU, 0.0, wavesU, envsU, noSlotsU,
+                         loadedAudioU.data(), nullptr, blkU, 1.0f);
+        const int loadedOccU = SelfTestAccess::phaseOccupancy (eLoadedU);
+        const double loadedPeakU = peakU (loadedAudioU);
+        const double loadedDiffU = maxDiffU (distinctU, loadedAudioU);
+        const bool loadedIdsU = loadedU.arcs.size() == 2
+                                && loadedU.arcs[0].id == 7 && loadedU.arcs[1].id == 1
+                                && loadedU.nextArcId == 8;
+        check (renamedU == 1 && loadedIdsU && loadedOccU == 2
+                   && loadedPeakU > 0.001 && loadedDiffU < 1e-4,
+               "U43 the file door separates a duplicate id before the engine can see it",
+               "pageFromVar renamed " + juce::String (renamedU) + " id(s), arcs came back as "
+                   + (loadedU.arcs.size() >= 2
+                          ? juce::String (loadedU.arcs[0].id) + " and " + juce::String (loadedU.arcs[1].id)
+                          : juce::String ("? (only ") + juce::String ((int) loadedU.arcs.size()) + ")")
+                   + ", nextArcId " + juce::String (loadedU.nextArcId)
+                   + "; rendering the loaded page takes " + juce::String (loadedOccU)
+                   + " phase slots, peaks " + juce::String (loadedPeakU, 4)
+                   + " and differs from the distinct-id control by " + juce::String (loadedDiffU, 12)
+                   + " (bound 1e-4). Ids.h:28-57 and PageCodec.h:176-192 close this door for "
+                     "loaded pieces; only a Page built directly in memory reaches the collision.");
+    }
+
     }
 
 }
