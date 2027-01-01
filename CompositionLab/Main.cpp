@@ -9951,6 +9951,48 @@ public:
                     std::cout << "FAIL sealed note display, cross-layer fit or undo\n";
                 ok &= guidesOk;
 
+                // Capture an unordered two-layer scale, including a unison
+                // and octave equivalents. Change the target after copying.
+                auto source = score;
+                source.events.front().pitch = guerrero::QuarterTonePitch {80};
+                source.events.front().chord = {{84}, {88}, {96}};
+                source.secondLayer.front().chord = {{76}, {80}};
+                doc.setComposition (source);
+                lab->setDocument (&doc);
+                const auto sourceId = doc.identity();
+                bool copyOk = lab->selectEventInScoreForTest (true, 0)
+                    && lab->selectEventInScoreForTest (false, 0, true)
+                    && lab->copyScoreSelectionForTest() && doc.identity() == sourceId;
+                auto target = score;
+                target.secondLayer.front().notationFlags |= guerrero::MusicalEvent::kFlagSealed;
+                doc.setComposition (target);
+                lab->setDocument (&doc);
+                const auto targetId = doc.identity();
+                copyOk = copyOk && lab->selectEventInScoreForTest (false, 0) && lab->showCopiedScaleFitForTest();
+                auto* fitDialog = dynamic_cast<juce::AlertWindow*> (
+                    juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                juce::String capturedScale;
+                if (fitDialog && fitDialog->getName() == "Fit from scale")
+                {
+                    capturedScale = fitDialog->getTextEditorContents ("shapes");
+                    copyOk = copyOk && capturedScale == "72 76 80 84 88 96"
+                        && fitDialog->getTextEditorContents ("interval") == "2"
+                        && fitDialog->getTextEditorContents ("tones") == "6";
+                    fitDialog->exitModalState (0);
+                }
+                copyOk = copyOk && doc.identity() == targetId && ! capturedScale.isEmpty()
+                    && lab->fitScaleForTest (capturedScale, "2", "6", "")
+                    && doc.composition().events.front().pitch->value == 76
+                    && doc.composition().secondLayer.front().pitch->value == 72;
+                lab->undoDocument();
+                copyOk = copyOk && doc.identity() == targetId
+                    && lab->selectEventInScoreForTest (true, 0) && lab->copyScoreSelectionForTest()
+                    && ! lab->showCopiedScaleFitForTest() && doc.identity() == targetId;
+                if (! copyOk)
+                    std::cout << "FAIL harmonic scale from copied pitches, cross-layer chord or undo, scale "
+                              << capturedScale << " restored=" << (doc.identity() == targetId) << '\n';
+                ok &= copyOk;
+
                 // A sealed note of another material conflicts unless the
                 // fit is restricted. Leave its selected attack unchanged.
                 score.secondLayer.front().notationFlags |= guerrero::MusicalEvent::kFlagSealed;

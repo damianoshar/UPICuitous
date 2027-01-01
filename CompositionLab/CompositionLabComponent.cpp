@@ -905,6 +905,7 @@ CompositionLabComponent::CompositionLabComponent()
         guides.addItem (32, "Unseal selection", hasSelection);
         guides.addItem (33, "Fit selection to harmony...", hasSelection);
         guides.addItem (34, "Fit from scale...", hasSelection);
+        guides.addItem (39, "Fit from copied pitches...", hasSelection && ! copiedScoreEvents.empty());
         menu.addSubMenu ("Sealed notes", guides, hasComposition());
         constexpr int firstMaterial = 100;
         int command = firstMaterial;
@@ -929,6 +930,8 @@ CompositionLabComponent::CompositionLabComponent()
                 safe->scoreView.setShowSealed (! safe->scoreView.showsSealed());
             else if (item == 31 || item == 32)
                 safe->editHarmonicGuides (item == 31);
+            else if (item == 39)
+                safe->showCopiedScaleFit();
             else if (item == 33 || item == 34)
                 safe->showHarmonicFit (item == 34);
             else if (item >= firstMaterial && item - firstMaterial < (int) ids.size())
@@ -5703,7 +5706,36 @@ bool CompositionLabComponent::setSelectedSpelling (bool preferFlats)
     return true;
 }
 
-void CompositionLabComponent::showHarmonicFit (bool fromScale)
+bool CompositionLabComponent::showCopiedScaleFit()
+{
+    if (! hasComposition() || ! scoreView.hasSelection())
+        return false;
+    // Keep distinct octaves until the scale degrees have been counted.
+    std::set<int> pitches;
+    for (const auto& event : copiedScoreEvents)
+    {
+        if (! event.pitch || event.isGraceNote())
+            continue;
+        pitches.insert (event.pitch->value);
+        for (const auto tone : event.chord)
+            pitches.insert (tone.value);
+        if (pitches.size() > 32)
+            break;
+    }
+    if (pitches.size() < 2 || pitches.size() > 32)
+    {
+        status.setText ("Copy 2 to 32 distinct pitches from notes or chords. Rests and grace notes are skipped.",
+                        juce::dontSendNotification);
+        return false;
+    }
+    juce::StringArray degrees;
+    for (const auto pitch : pitches)
+        degrees.add (juce::String (pitch));
+    showHarmonicFit (true, degrees);
+    return true;
+}
+
+void CompositionLabComponent::showHarmonicFit (bool fromScale, const juce::StringArray& initialScale)
 {
     if (! hasComposition() || ! scoreView.hasSelection())
         return;
@@ -5714,11 +5746,15 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale)
                     "A material ID limits both guides and changes. Leave blank for all.";
     auto* window = new juce::AlertWindow (fromScale ? "Fit from scale" : "Fit selection to harmony",
         instructions, juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor ("shapes", fromScale ? "" : "0 8 14 | 0 6 14", fromScale ? "Scale pitches" : "Chord shapes");
+    window->addTextEditor ("shapes", fromScale ? initialScale.joinIntoString (" ") : juce::String ("0 8 14 | 0 6 14"),
+                           ! initialScale.isEmpty() ? "Copied scale pitches (editable)" : fromScale ? "Scale pitches" : "Chord shapes");
     if (fromScale)
     {
-        window->addTextEditor ("interval", "4", "Inclusive interval");
-        window->addTextEditor ("tones", "6", "Tones per shape");
+        const int count = initialScale.size();
+        // Fall back to adjacent degrees when a stride of three cycles too soon.
+        const bool shortCycle = count > 0 && (count < 4 || (count % 3 == 0 && count / 3 < 6));
+        window->addTextEditor ("interval", shortCycle ? "2" : "4", "Inclusive interval");
+        window->addTextEditor ("tones", juce::String (count ? std::min (count, 6) : 6), "Tones per shape");
     }
     window->addTextEditor ("material", "", "Material ID (optional)");
     window->addComboBox ("scope", {"Sounding selection", "New attacks only",

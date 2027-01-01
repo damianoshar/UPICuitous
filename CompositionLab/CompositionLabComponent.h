@@ -345,6 +345,7 @@ public:
     }
     void showScoreVoicePickerForTest() { showScoreVoicePicker(); }
     bool setSelectedMaterialForTest (const juce::String& text) { return setSelectedCategory (text, false); }
+    bool showCopiedScaleFitForTest() { return showCopiedScaleFit(); }
     bool sealForTest (bool on) { return editHarmonicGuides (on); }
     bool fitHarmonyForTest (const juce::String& shapes, const juce::String& material = {},
                             bool sounding = true, const juce::String& seed = {}, const juce::String& ranges = {},
@@ -419,7 +420,8 @@ private:
     bool setScoreFilters (const juce::String& voices, const juce::String& materials,
                           const juce::String& instruments);
     void showCategoryEditor (bool isFlavour);
-    void showHarmonicFit (bool fromScale);
+    void showHarmonicFit (bool fromScale, const juce::StringArray& initialScale = {});
+    bool showCopiedScaleFit();
     bool editHarmonicGuides (std::optional<bool> seal, const juce::String& shapes = {},
                              const juce::String& material = {},
                              std::optional<std::pair<juce::String, juce::String>> scaleSettings = {},
