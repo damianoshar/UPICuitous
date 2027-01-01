@@ -4851,7 +4851,8 @@ public:
         timbre.onChange = [this] { stopListening(); };
         addAndMakeVisible (timbre);
         chartView.setTitle ("Spectrum view");
-        chartView.addItemList ({"Wavelength", "Mapped pitch", "Vertical spectrum (nm)"}, 1);
+        chartView.addItemList ({"Wavelength", "Mapped pitch", "Vertical spectrum (nm)", "Intensity (%)"}, 1);
+        chartView.setTooltip ("Vertical views split overlapping lines left to right by wavelength. Click a segment to measure it.");
         chartColour.setTitle ("Spectrum colour");
         chartColour.addItemList ({"Intensity gradient", "Dynamic bands", "Monochrome"}, 1);
         for (auto* control : {&chartView, &chartColour})
@@ -4982,6 +4983,7 @@ public:
         const auto mapping = pitchMapping();
         g.setFont (12.0f);
         const auto ticks = pitchView ? std::array<int, 5> {0, 32, 64, 96, 127}
+                         : intensityView() ? std::array<int, 5> {0, 25, 50, 75, 100}
                          : wideRange ? std::array<int, 5> {30, 150, 600, 3000, 13000}
                                      : std::array<int, 5> {100, 200, 400, 800, 2000};
         for (const auto value : ticks)
@@ -4990,7 +4992,7 @@ public:
             if (vertical)
             {
                 g.setColour (findColour (juce::Label::textColourId));
-                g.drawText (juce::String (value) + " nm", (int) plot.getX() - 59,
+                g.drawText (juce::String (value) + (intensityView() ? "%" : " nm"), (int) plot.getX() - 59,
                             tick - 8, 54, 16, juce::Justification::centredRight);
                 continue;
             }
@@ -5000,8 +5002,16 @@ public:
             g.drawText (juce::String (value) + (pitchView ? " q.t." : " nm"), tick - 25,
                         (int) plot.getBottom() + 2, 50, 16, juce::Justification::centred);
         }
-        for (const auto& line : lines)
+        if (intensityView() && unknownRow())
         {
+            g.setColour (findColour (juce::Label::textColourId));
+            g.drawText ("Unknown", (int) plot.getX() - 59, (int) plot.getBottom() - 9, 54, 16,
+                        juce::Justification::centredRight);
+        }
+        const auto segments = verticalSegments();
+        for (size_t i = 0; i < lines.size(); ++i)
+        {
+            const auto& line = lines[i];
             if (! visible (line))
                 continue;
             const auto position = linePosition (line, mapping);
@@ -5017,7 +5027,11 @@ public:
             g.setColour (ink);
             const auto height = known ? juce::jmax (3.0f, strength * (plot.getHeight() - 3.0f)) : 8.0f;
             if (vertical)
-                g.drawHorizontalLine (juce::roundToInt (*position), plot.getX(), plot.getRight());
+            {
+                const auto segment = segments[i];
+                const int gap = segment.getWidth() > 5 && segment.getRight() < (int) plot.getRight() ? 1 : 0;
+                g.fillRect (segment.withTrimmedRight (gap));
+            }
             else
                 g.fillRect (*position - 1.0f, plot.getBottom() - height, 2.0f, height);
         }
@@ -5028,7 +5042,10 @@ public:
                 if (const auto position = linePosition (lines[(size_t) id - 1], mapping))
                 {
                     if (vertical)
-                        g.fillRect (plot.getRight() + 1.0f, *position - 2.0f, 4.0f, 5.0f);
+                    {
+                        const auto segment = segments[(size_t) id - 1];
+                        g.fillRect (segment.getCentreX() - 1, segment.getY() - 2, 3, 5);
+                    }
                     else
                         g.fillRect (*position - 3.0f, plot.getY(), 6.0f, 3.0f);
                 }
@@ -5042,6 +5059,7 @@ public:
         const auto mapping = pitchMapping();
         int picked = 0;
         float distance = 7.0f;
+        const auto segments = verticalSegments();
         for (size_t i = 0; i < lines.size(); ++i)
         {
             const auto& line = lines[i];
@@ -5049,7 +5067,11 @@ public:
                 continue;
             if (const auto position = linePosition (line, mapping))
             {
-                const auto offset = std::abs ((verticalSpectrum() ? event.position.y : event.position.x) - *position);
+                if (verticalSpectrum() && (event.position.x < segments[i].getX()
+                                           || event.position.x >= segments[i].getRight()))
+                    continue;
+                const auto offset = verticalSpectrum() ? std::abs (event.position.y - (float) segments[i].getY())
+                                                       : std::abs (event.position.x - *position);
                 if (offset < distance)
                 {
                     distance = offset;
@@ -5074,10 +5096,46 @@ public:
     }
 
 private:
-    bool verticalSpectrum() const { return chartView.getSelectedId() == 3; }
+    bool intensityView() const { return chartView.getSelectedId() == 4; }
+    bool verticalSpectrum() const { return chartView.getSelectedId() == 3 || intensityView(); }
+
+    bool unknownRow() const
+    {
+        return std::any_of (lines.begin(), lines.end(), [] (const auto& line) { return line.relativeIntensity == 0; });
+    }
+
+    // The source is wavelength sorted. Share the same integer pixel bounds
+    // between painting and interval selection, including after filtering.
+    std::vector<juce::Rectangle<int>> verticalSegments() const
+    {
+        if (! verticalSpectrum())
+            return {};
+        std::vector<juce::Rectangle<int>> result (lines.size());
+        std::map<int, std::vector<size_t>> rows;
+        const auto mapping = pitchMapping();
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (visible (lines[i]))
+                if (const auto y = linePosition (lines[i], mapping))
+                    rows[juce::roundToInt (*y)].push_back (i);
+        for (const auto& [y, indices] : rows)
+        {
+            const auto edge = [&] (size_t n)
+            {
+                return (int) plot.getX() + (int) plot.getWidth() * (int) n / (int) indices.size();
+            };
+            for (size_t n = 0; n < indices.size(); ++n)
+                result[indices[n]] = {edge (n), y, edge (n + 1) - edge (n), 1};
+        }
+        return result;
+    }
 
     float axisPosition (double value) const
     {
+        if (intensityView())
+        {
+            const auto height = plot.getHeight() - 1.0f - (unknownRow() ? 18.0f : 0.0f);
+            return plot.getY() + height * (1.0f - (float) (value / 100.0));
+        }
         const auto unit = chartView.getSelectedId() == 2 ? value / 127.0 : wavelengthPosition (value, wideRange);
         if (verticalSpectrum())
             return plot.getBottom() - 1.0f - (plot.getHeight() - 1.0f) * static_cast<float> (unit);
@@ -5086,6 +5144,8 @@ private:
 
     std::optional<float> linePosition (const Line& line, const PitchMapping& mapping) const
     {
+        if (intensityView())
+            return line.relativeIntensity == 0 ? plot.getBottom() - 1.0f : axisPosition (100.0 * fraction (line));
         if (chartView.getSelectedId() != 2)
             return axisPosition (line.wavelengthNm);
         const auto pitch = mapping.map (line);

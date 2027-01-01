@@ -1420,13 +1420,57 @@ public:
             {
                 auto& chart = *fullChart->getContentComponent();
                 juce::Slider* minimum = nullptr;
-                juce::ComboBox* lines = nullptr;
+                juce::ComboBox *lines = nullptr, *second = nullptr, *axis = nullptr, *colour = nullptr;
                 for (auto* child : chart.getChildren())
                 {
                     if (child->getTitle() == "Chart minimum intensity") minimum = dynamic_cast<juce::Slider*> (child);
                     if (child->getTitle() == "First interval line") lines = dynamic_cast<juce::ComboBox*> (child);
+                    if (child->getTitle() == "Second interval line") second = dynamic_cast<juce::ComboBox*> (child);
+                    if (child->getTitle() == "Spectrum view") axis = dynamic_cast<juce::ComboBox*> (child);
+                    if (child->getTitle() == "Spectrum colour") colour = dynamic_cast<juce::ComboBox*> (child);
                 }
                 expandedOk = expandedOk && minimum && minimum->isEnabled() && lines && lines->getNumItems() == 30;
+                bool overlapOk = false;
+                if (expandedOk && axis && colour && second)
+                {
+                    axis->setSelectedId (3, juce::sendNotificationSync);
+                    colour->setSelectedId (2, juce::sendNotificationSync);
+                    const auto snapshot = chart.createComponentSnapshot (chart.getLocalBounds());
+                    for (int y = axis->getBottom() + 28; y < chart.getHeight() - 210; ++y)
+                    {
+                        if (snapshot.getPixelAt (90, y) != juce::Colour (0xfff90000)
+                            || snapshot.getPixelAt (155, y) != juce::Colour (0xff008dff))
+                            continue;
+                        for (const float x : {90.0f, 155.0f})
+                        {
+                            const juce::Point<float> point {x, (float) y};
+                            const auto now = juce::Time::getCurrentTime();
+                            chart.mouseDown ({juce::Desktop::getInstance().getMainMouseSource(), point,
+                                juce::ModifierKeys::leftButtonModifier, 1, 0, 0, 0, 0, &chart, &chart, now, point, now, 1, false});
+                        }
+                        overlapOk = lines->getText().startsWith ("121.566824") && second->getText().startsWith ("121.567364");
+                        break;
+                    }
+                    axis->setSelectedId (4, juce::sendNotificationSync);
+                    const auto intensity = chart.createComponentSnapshot (chart.getLocalBounds());
+                    int peakY = -1, halfY = -1;
+                    for (int y = axis->getBottom() + 28; y < chart.getHeight() - 210; ++y)
+                    {
+                        if (intensity.getPixelAt (90, y) == juce::Colour (0xfff90000)) peakY = y;
+                        if (intensity.getPixelAt (90, y) == juce::Colour (0xff008dff)) halfY = y;
+                    }
+                    if (! overlapOk || peakY < 0 || halfY <= peakY + 40)
+                        std::cout << "Hydrogen lines " << lines->getText() << " / " << second->getText()
+                                  << " peak and half rows " << peakY << " " << halfY << '\n';
+                    overlapOk = overlapOk && peakY >= 0 && halfY > peakY + 40 && lines->getNumItems() == 30;
+                    minimum->setValue (75, juce::sendNotificationSync);
+                    overlapOk = overlapOk && lines->getNumItems() == 1 && second->getSelectedId() == 0
+                        && chart.createComponentSnapshot (chart.getLocalBounds()).getPixelAt (90, peakY) == juce::Colour (0xfff90000);
+                    minimum->setValue (0, juce::sendNotificationSync);
+                }
+                if (! overlapOk)
+                    std::cout << "FAIL hydrogen overlapping wavelengths or intensity view\n";
+                expandedOk = expandedOk && overlapOk;
                 if (auto* change = findLabButton (chart, "Element: Hydrogen"))
                     change->onClick();
                 auto* picker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
@@ -1445,8 +1489,8 @@ public:
             }
             else
                 expandedOk = false;
-            expandedOk = expandedOk && panel->setParameterBoolean ("wideSpectrum", false)
-                && panel->previewEvents() && panel->previewEvents()->size() == 19;
+            expandedOk = panel->setParameterBoolean ("wideSpectrum", false)
+                && panel->previewEvents() && panel->previewEvents()->size() == 19 && expandedOk;
             panel->setParameterBoolean ("eliminateRepeated", true);
             panel->setParameterBoolean ("expandedSpectrum", false);
             if (! expandedOk || panel->previewHashForTest() != hydrogen)
