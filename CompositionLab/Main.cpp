@@ -4880,8 +4880,9 @@ public:
             event.duration = {1, 1};
             event.pitch = QuarterTonePitch {64};
             event.materialId = 17;
-            event.dynamics = 0.75;
+            event.dynamics = 73.0 / 127;
             event.notationFlags = guerrero::MusicalEvent::kFlagHideDynamicMark;
+            event.setWrittenDynamic (guerrero::WrittenDynamic::Mf);
             event.writtenArticulations = static_cast<uint8_t> (guerrero::WrittenArticulation::Fermata);
             event.writtenTechnique = 32; // Pedal release, beyond the original 30 techniques.
             event.flavour = 211;
@@ -4954,7 +4955,8 @@ public:
                  && (*notes)[0].hasWrittenArticulation (guerrero::WrittenArticulation::Tenuto)
                  && (*notes)[1].startTime == RationalBeatTime (2, 1)
                  && (*notes)[1].duration == RationalBeatTime (2, 1)
-                 && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 0.75
+                 && (*notes)[1].materialId == 17 && (*notes)[1].dynamics == 73.0 / 127
+                 && (*notes)[1].writtenDynamic() == guerrero::WrittenDynamic::Mf
                  && ! (*notes)[1].hasDynamicMark()
                  && (*notes)[1].flavour == 211 && (*notes)[1].writtenTechnique == 32
                  && (*notes)[1].articulation == 0 && (*notes)[1].flags == 16
@@ -4983,7 +4985,7 @@ public:
                         && pasted[2].flags == source.events[0].flags
                         && pasted[2].flavour == source.events[0].flavour && pasted[2].writtenTechnique == 1
                         && pasted[3].startTime == graftPasteSlot->start + RationalBeatTime (2, 1)
-                        && pasted[3].materialId == 17 && pasted[3].dynamics == 0.75
+                        && pasted[3].materialId == 17 && pasted[3].dynamics == 73.0 / 127
                         && pasted[3].notationFlags == source.secondLayer[0].notationFlags
                         && pasted[3].writtenArticulations == source.secondLayer[0].writtenArticulations
                         && pasted[3].articulation == source.secondLayer[0].articulation
@@ -13004,6 +13006,16 @@ private:
             click (0, true);
             mouseOk = mouseOk && mouseDoc.composition().secondLayer[0].dynamics == 0.26
                 && mouseDoc.composition().events[0].dynamics == 0.87;
+            editor->armExpressionForTest ("mf@73", 12);
+            click (0, true);
+            mouseOk = mouseOk && mouseDoc.composition().secondLayer[0].dynamics == 73.0 / 127
+                && mouseDoc.composition().secondLayer[0].writtenDynamic() == guerrero::WrittenDynamic::Mf;
+            editor->armExpressionForTest ("ff@109");
+            click (0, false);
+            mouseOk = mouseOk && mouseDoc.composition().events[0].dynamics == 109.0 / 127
+                && mouseDoc.composition().events[0].writtenDynamic() == guerrero::WrittenDynamic::Ff;
+            editor->undoDocument();
+            editor->undoDocument();
             editor->armExpressionForTest ("Accent");
             click (0, false);
             mouseOk = mouseOk && mouseDoc.composition().events[0].hasWrittenArticulation (guerrero::WrittenArticulation::Accent);
