@@ -344,11 +344,17 @@ private:
     juce::TextButton applyButton {"Apply"};
 };
 
+struct FractalPaletteSettings
+{
+    int first, last;
+    bool transfer, swatches, merges;
+};
+
 class FractalColourFilterEditor final : public juce::Component
 {
 public:
-    FractalColourFilterEditor (const FractalViewport& view, bool usesPalette,
-                               std::function<bool (FractalViewport)> apply)
+    FractalColourFilterEditor (const FractalViewport& view, FractalPaletteSettings settings, bool pitchByPalette,
+                               std::function<bool (FractalViewport, FractalPaletteSettings)> apply)
     {
         sourceClass.setCaptionWidth (145);
         sourceClass.setValue (view.filterClass);
@@ -358,20 +364,55 @@ public:
         paletteIds.setInputRestrictions (1024);
         paletteIds.setText (view.paletteIds.isEmpty() && view.filterPalette >= 0
                                 ? juce::String (view.filterPalette) : view.paletteIds.joinIntoString (", "), false);
-        paletteIds.setEnabled (usesPalette);
-        paletteLabel.setText (usesPalette ? "Palette IDs (0 to 127)" : "Palette is inactive", juce::dontSendNotification);
+        first.setName ("First palette ID");
+        last.setName ("Last palette ID");
+        first.setCaptionWidth (63);
+        last.setCaptionWidth (63);
+        first.setValue (settings.first);
+        last.setValue (settings.last);
+        transfer.setToggleState (settings.transfer, juce::dontSendNotification);
+        transfer.onClick = [this, settings, pitchByPalette]
+        {
+            const bool active = transfer.getToggleState() || settings.swatches || settings.merges || pitchByPalette;
+            paletteIds.setEnabled (active);
+            paletteLabel.setText (active ? "Keep IDs (0 to 127)" : "Palette is inactive", juce::dontSendNotification);
+            first.setFieldEnabled (active && ! settings.swatches);
+            last.setFieldEnabled (active && ! settings.swatches);
+        };
+        transfer.onClick();
+        hint.setText (settings.swatches ? "RGB swatches supply the IDs instead of a range."
+                      : "Map source classes to this range before merging IDs.", juce::dontSendNotification);
+        addAndMakeVisible (first);
+        addAndMakeVisible (last);
+        addAndMakeVisible (transfer);
+        addAndMakeVisible (hint);
+        sourceClass.setName ("Source class");
         addAndMakeVisible (sourceClass);
         addAndMakeVisible (paletteLabel);
         addAndMakeVisible (paletteIds);
         addAndMakeVisible (status);
         addAndMakeVisible (applyButton);
-        applyButton.onClick = [this, view, usesPalette, apply = std::move (apply)]
+        applyButton.onClick = [this, view, settings, apply = std::move (apply)]
         {
             if (! sourceClass.commit())
                 return;
+            auto palette = settings;
+            palette.transfer = transfer.getToggleState();
+            if (paletteIds.isEnabled() && ! settings.swatches)
+            {
+                if (! first.commit() || ! last.commit())
+                    return;
+                palette.first = (int) first.getValue();
+                palette.last = (int) last.getValue();
+                if (palette.first > palette.last)
+                {
+                    status.setText ("First palette ID must not exceed the last.", juce::dontSendNotification);
+                    return;
+                }
+            }
             auto next = view;
             next.filterClass = (int) sourceClass.getValue();
-            if (usesPalette)
+            if (paletteIds.isEnabled())
             {
                 next.filterPalette = -1;
                 next.paletteIds.clear();
@@ -389,7 +430,7 @@ public:
                     next.paletteIds.addIfNotAlreadyThere (juce::String (id));
                 }
             }
-            if (! apply (std::move (next)))
+            if (! apply (std::move (next), palette))
             {
                 status.setText ("Could not update the work matrix.", juce::dontSendNotification);
                 return;
@@ -397,12 +438,17 @@ public:
             if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
                 dialog->exitModalState (1);
         };
-        setSize (400, 126);
+        setSize (420, 210);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
+        transfer.setBounds (area.removeFromTop (28));
+        hint.setBounds (area.removeFromTop (26));
+        auto row = area.removeFromTop (30);
+        first.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2));
+        last.setBounds (row.reduced (2));
         sourceClass.setBounds (area.removeFromTop (28).reduced (2));
         auto paletteRow = area.removeFromTop (28);
         paletteLabel.setBounds (paletteRow.removeFromLeft (145));
@@ -414,7 +460,9 @@ public:
 private:
     compositionlab::ui::LabNumberField sourceClass {"Source class (-1 = all)", -1,
         (double) guerrero::limits::kMaxEventsPerComposition, 1};
-    juce::Label paletteLabel;
+    juce::ToggleButton transfer {"Transfer matrix colours as score materials"};
+    compositionlab::ui::LabNumberField first {"First ID", 0, 127, 1}, last {"Last ID", 0, 127, 1};
+    juce::Label paletteLabel, hint;
     juce::TextEditor paletteIds;
     juce::Label status;
     juce::TextButton applyButton {"Apply"};
@@ -695,6 +743,7 @@ public:
         FractalModelSettings model;
         int inversePoints = 1000;
         FractalMatrixRouting routing;
+        FractalPaletteSettings palette;
     };
     static constexpr std::array<const char*, 6> scoreReadingModes {"points", "top-down", "bottom-up", "rows", "edges", "y-sequence"};
     static constexpr std::array<const char*, 4> edgeModes {"all", "upper", "lower", "both"};
@@ -731,10 +780,17 @@ public:
         editColourFilter.onClick = [this]
         {
             const auto safe = juce::Component::SafePointer<FractalMatrixView> (this);
-            auto editor = std::make_unique<FractalColourFilterEditor> (view, matrix.usesPalette,
-                [safe] (FractalViewport next)
+            auto editor = std::make_unique<FractalColourFilterEditor> (view, scoreReading.palette, scoreReading.routing.pitchByPalette,
+                [safe] (FractalViewport next, FractalPaletteSettings palette)
                 {
-                    return safe != nullptr && safe->view.mode == next.mode && safe->update (next);
+                    if (safe == nullptr || safe->view.mode != next.mode)
+                        return false;
+                    auto settings = safe->scoreReading;
+                    settings.palette = palette;
+                    if (! safe->update (next, std::nullopt, std::nullopt, settings))
+                        return false;
+                    safe->scoreReading = settings;
+                    return true;
                 });
             juce::DialogWindow::LaunchOptions options;
             options.content.setOwned (editor.release());
@@ -997,7 +1053,7 @@ public:
             const ScoreReading next {readingMode.getSelectedId(), skipColumns.getToggleState(), joinPitches.getToggleState(),
                                      contractPitch.getValue(), (int) shiftPitch.getValue(), microintervalDepth.getValue(),
                                      filamentMode.getSelectedId(), (int) filamentColours.getValue(), scoreReading.model,
-                                     scoreReading.inversePoints, scoreReading.routing};
+                                     scoreReading.inversePoints, scoreReading.routing, scoreReading.palette};
             if (update (view, std::nullopt, std::nullopt, next))
                 scoreReading = next;
             else
@@ -1691,6 +1747,10 @@ private:
             details.setText ("The requested view has no work matrix.", juce::dontSendNotification);
             return false;
         }
+        if (matrix.usesPalette != replacement.matrix.usesPalette
+            || (reading && (reading->palette.first != scoreReading.palette.first
+                         || reading->palette.last != scoreReading.palette.last)))
+            displayColour.reset();
         displayReading (next, std::move (replacement), showComparison);
         const bool samplingChanged = iterationEdit
             && (sampling.maxIterations != iterationEdit->sampling.maxIterations
@@ -8705,7 +8765,10 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
              juce::String (parameters.at ("matrixDestinationVoices").text),
              juce::String (parameters.at ("matrixVoicePolyphony").text),
              choiceId ("matrixEdges", FractalMatrixView::edgeModes), juce::String (parameters.at ("matrixEdgeMaterials").text),
-             parameters.at ("matrixRetrograde").boolean, (int) parameters.at ("matrixLowerShift").integer}};
+             parameters.at ("matrixRetrograde").boolean, (int) parameters.at ("matrixLowerShift").integer},
+            {(int) parameters.at ("paletteFirst").integer, (int) parameters.at ("paletteLast").integer,
+             parameters.at ("matrixMaterials").boolean, ! parameters.at ("matrixRgbPalette").text.empty(),
+             ! parameters.at ("matrixPaletteMerge").text.empty()}};
     };
     const auto initialScoreReading = readScoreReading (params);
     auto matrixView = std::make_unique<FractalMatrixView> (std::move (reading), std::move (initialView), initialScoreReading,
@@ -8800,6 +8863,9 @@ std::unique_ptr<juce::Component> GeneratorLabPanel::makeFractalMatrix()
                 safe->setParameterNumber ("fractalMicrointervalDepth", settings.microintervalDepth, false);
                 safe->setParameterChoice ("filamentMode", filaments[(size_t) settings.filamentMode - 1], false);
                 safe->setParameterNumber ("filamentColours", settings.filamentColours, false);
+                safe->setParameterNumber ("paletteFirst", settings.palette.first, false);
+                safe->setParameterNumber ("paletteLast", settings.palette.last, false);
+                safe->setParameterBoolean ("matrixMaterials", settings.palette.transfer, false);
                 safe->setParameterBoolean ("matrixRetrograde", settings.routing.retrograde, false);
                 safe->setParameterNumber ("matrixLowerShift", settings.routing.lowerShift, false);
                 safe->setParameterText ("matrixEdgeMaterials", settings.routing.edgeMaterials, false);
