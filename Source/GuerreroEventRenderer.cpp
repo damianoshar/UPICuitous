@@ -7,6 +7,23 @@
 
 namespace upic
 {
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+std::unique_ptr<gendynbridge::GendynBackend> openDevelopmentGendynBackend()
+{
+    auto library = std::make_shared<juce::DynamicLibrary>();
+    if (! library->open (juce::String::fromUTF8 (UPIC_GENDYN_DEVELOPMENT_LIBRARY)))
+        return {};
+    gendynbridge::CAbi api;
+    api.version = reinterpret_cast<decltype (api.version)> (library->getFunction ("gendyn_c_version"));
+    api.create = reinterpret_cast<decltype (api.create)> (library->getFunction ("gendyn_create"));
+    api.destroy = reinterpret_cast<decltype (api.destroy)> (library->getFunction ("gendyn_destroy"));
+    api.configure = reinterpret_cast<decltype (api.configure)> (library->getFunction ("gendyn_configure"));
+    api.reset = reinterpret_cast<decltype (api.reset)> (library->getFunction ("gendyn_reset"));
+    api.render = reinterpret_cast<decltype (api.render)> (library->getFunction ("gendyn_render_samples"));
+    return gendynbridge::CAbiBackend::open (api, std::move (library));
+}
+#endif
+
 namespace
 {
     constexpr double kTwoPi = 6.283185307179586476925286766559;
@@ -77,6 +94,12 @@ void GuerreroEventRenderer::setGendynBackend (std::unique_ptr<gendynbridge::Gend
     for (auto& voice : voices)
         voice.gendyn = gendynBackend != nullptr ? gendynBackend->create (sampleRate)
                                                 : nullptr;
+}
+
+bool GuerreroEventRenderer::hasGendynVoices() const noexcept
+{
+    return std::all_of (voices.begin(), voices.end(), [] (const auto& voice)
+                        { return voice.gendyn != nullptr; });
 }
 
 void GuerreroEventRenderer::reset()

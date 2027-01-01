@@ -139,6 +139,20 @@ endif()
 # -DUPIC_ALLOW_TEST_HOOKS=OFF, which removes every self-test translation unit
 # and leaves the hooks out of the headers (P3, test-hook isolation).
 option(UPIC_ALLOW_TEST_HOOKS "Compile the development test hooks and the self-test" ON)
+set(UPIC_GENDYN_DEVELOPMENT_LIBRARY "" CACHE FILEPATH
+    "Absolute path to a private, locally built GENDYN C ABI library")
+if (UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+    if (NOT UPIC_ALLOW_TEST_HOOKS OR NOT GUERRERO_AVAILABLE)
+        message(FATAL_ERROR "The private GENDYN adapter requires Guerrero and development test hooks. Release integration requires the licensing decision in 06-DECISIONS.md.")
+    endif()
+    if (NOT IS_ABSOLUTE "${UPIC_GENDYN_DEVELOPMENT_LIBRARY}"
+        OR NOT EXISTS "${UPIC_GENDYN_DEVELOPMENT_LIBRARY}"
+        OR IS_DIRECTORY "${UPIC_GENDYN_DEVELOPMENT_LIBRARY}")
+        message(FATAL_ERROR "Set UPIC_GENDYN_DEVELOPMENT_LIBRARY to an existing absolute library path.")
+    endif()
+    file(TO_CMAKE_PATH "${UPIC_GENDYN_DEVELOPMENT_LIBRARY}" _gendyn_library)
+    target_compile_definitions(UPICuitous PRIVATE "UPIC_GENDYN_DEVELOPMENT_LIBRARY=\"${_gendyn_library}\"")
+endif()
 if (UPIC_ALLOW_TEST_HOOKS)
     target_compile_definitions(UPICuitous PRIVATE UPIC_ALLOW_TEST_HOOKS=1)
 else()

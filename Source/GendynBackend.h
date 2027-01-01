@@ -1,21 +1,26 @@
 #pragma once
 
 //==============================================================================
-// G1 of 13-GENDYN-ADAPTER-PLAN.md: the backend boundary.
+// G1 and G2 of 13-GENDYN-ADAPTER-PLAN.md: the backend boundary.
 //
 // The host scheduler speaks note-on/off and a frequency; GENDYN is a mono
 // oscillator. This header is the seam between them, deliberately small and
-// JUCE-free so the scheduler can be tested with a fake and the real C-ABI
-// backend (G2) can replace it without touching the renderer.
+// JUCE-free so the scheduler can use either a test fake or the C ABI backend.
 //
-// The oscillator interface is per sample. The C-ABI backend will buffer
-// internally (its render is block-shaped) and still meet this contract; the
-// pitch is set at the renderer's control interval, not per sample.
+// The oscillator interface is per sample. The C ABI backend buffers blocks
+// internally, and the renderer sets pitch at its control interval.
 //==============================================================================
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
+
+struct gendyn_oscillator;
 
 namespace upic
 {
@@ -43,6 +48,98 @@ namespace upic
 
             // Called on the message thread (prepare); one instance per voice.
             virtual std::unique_ptr<GendynOscillator> create (double sampleRate) = 0;
+        };
+
+        struct CAbi
+        {
+            unsigned (*version)() = nullptr;
+            gendyn_oscillator* (*create) (double) = nullptr;
+            void (*destroy) (gendyn_oscillator*) = nullptr;
+            int (*configure) (gendyn_oscillator*, int, float, float, float) = nullptr;
+            int (*reset) (gendyn_oscillator*, std::uint32_t) = nullptr;
+            int (*render) (gendyn_oscillator*, float*, std::size_t) = nullptr;
+        };
+
+        class CAbiOscillator final : public GendynOscillator
+        {
+        public:
+            CAbiOscillator (CAbi functions, gendyn_oscillator* handle, double rate,
+                            std::shared_ptr<void> module)
+                : api (functions), oscillator (handle), sampleRate (rate), library (std::move (module)) {}
+            ~CAbiOscillator() override { api.destroy (oscillator); }
+
+            void reset (std::uint32_t seed) override
+            {
+                cursor = samples.size();
+                active = configured && api.reset (oscillator, seed) != 0;
+            }
+
+            void setFrequency (double hz) override
+            {
+                if (! std::isfinite (hz))
+                {
+                    configured = active = false;
+                    return;
+                }
+                const auto bounded = (float) std::clamp (hz, 1.0, std::min (100000.0, 0.45 * sampleRate));
+                configured = api.configure (oscillator, 12, 0.12f, 0.08f, bounded) != 0;
+                active = active && configured;
+            }
+
+            float nextSample() override
+            {
+                if (! active)
+                    return 0.0f;
+                if (cursor == samples.size())
+                {
+                    if (api.render (oscillator, samples.data(), samples.size()) == 0)
+                    {
+                        active = false;
+                        return 0.0f;
+                    }
+                    cursor = 0;
+                }
+                const auto sample = samples[cursor++];
+                return std::isfinite (sample) ? std::clamp (sample, -1.0f, 1.0f) : 0.0f;
+            }
+
+        private:
+            CAbi api;
+            gendyn_oscillator* oscillator;
+            double sampleRate;
+            std::shared_ptr<void> library;
+            std::array<float, 64> samples {};
+            std::size_t cursor = samples.size();
+            bool configured = false;
+            bool active = false;
+        };
+
+        class CAbiBackend final : public GendynBackend
+        {
+        public:
+            static std::unique_ptr<GendynBackend> open (CAbi api, std::shared_ptr<void> module = {})
+            {
+                if (! api.version || api.version() != 1 || ! api.create || ! api.destroy
+                    || ! api.configure || ! api.reset || ! api.render)
+                    return {};
+                return std::unique_ptr<GendynBackend> (new CAbiBackend (api, std::move (module)));
+            }
+
+            std::unique_ptr<GendynOscillator> create (double sampleRate) override
+            {
+                if (! std::isfinite (sampleRate) || sampleRate < 1000.0 || sampleRate > 768000.0)
+                    return {};
+                auto* oscillator = api.create (sampleRate);
+                if (oscillator == nullptr)
+                    return {};
+                return std::make_unique<CAbiOscillator> (api, oscillator, sampleRate, library);
+            }
+
+        private:
+            CAbiBackend (CAbi functions, std::shared_ptr<void> module)
+                : api (functions), library (std::move (module)) {}
+            CAbi api;
+            std::shared_ptr<void> library;
         };
 
         //--------------------------------------------------------------------------

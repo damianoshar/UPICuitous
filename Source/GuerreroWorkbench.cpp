@@ -19,6 +19,8 @@
 #include "guerrero/core/GenerationProvenance.h"
 
 #include <cmath>
+#include <set>
+#include <limits>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -858,6 +860,20 @@ namespace upic
             juce::Font::getDefaultMonospacedFontName())));
         addAndMakeVisible (previewText);
 
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+        gendynVoice.setName ("Playback voice");
+        gendynVoice.setTextWhenNothingSelected ("No score voices");
+        const auto assign = [this] (bool enable)
+        {
+            if (onGendynMaterial)
+                voiceResult.setText (onGendynMaterial (gendynVoice.getSelectedId(), enable), juce::dontSendNotification);
+        };
+        assignGendyn.onClick = [assign] { assign (true); };
+        clearGendyn.onClick = [assign] { assign (false); };
+        addChildComponent (gendynVoice);
+        addChildComponent (assignGendyn);
+        addChildComponent (clearGendyn);
+#endif
         // Voices (M3).
         voiceBox.setTextWhenNothingSelected ("No thread selected");
         voiceBox.setTooltip ("Thread to transform\nwhich thread the transform "
@@ -2027,6 +2043,12 @@ namespace upic
         const auto previousThread = threadBox.getText();
         curveBox.clear (juce::dontSendNotification);
         threadBox.clear (juce::dontSendNotification);
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+        const int previousVoiceId = gendynVoice.getSelectedId();
+        gendynVoice.clear (juce::dontSendNotification);
+        assignGendyn.setEnabled (false);
+        clearGendyn.setEnabled (false);
+#endif
         voiceBox.clear (juce::dontSendNotification);
         seedBox.clear (juce::dontSendNotification);
         massBox.clear (juce::dontSendNotification);
@@ -2053,6 +2075,21 @@ namespace upic
         }
 
         const auto& c = document->composition();
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+        std::set<int> playbackIds;
+        for (const auto& event : c.events)
+            if (event.voiceId > 0 && event.voiceId <= (unsigned) std::numeric_limits<int>::max())
+                playbackIds.insert ((int) event.voiceId);
+        for (const auto& event : c.secondLayer)
+            if (event.voiceId > 0 && event.voiceId <= (unsigned) std::numeric_limits<int>::max())
+                playbackIds.insert ((int) event.voiceId);
+        for (int id : playbackIds) gendynVoice.addItem ("Voice " + juce::String (id), id);
+        if (! playbackIds.empty())
+            gendynVoice.setSelectedId (playbackIds.count (previousVoiceId) ? previousVoiceId : *playbackIds.begin(),
+                                       juce::dontSendNotification);
+        assignGendyn.setEnabled (! playbackIds.empty());
+        clearGendyn.setEnabled (! playbackIds.empty());
+#endif
         layersText.setText (layersSummary (c), juce::dontSendNotification);
         metersTable.setLines (formatMeters (c));
         phrasesTable.setLines (formatPhrases (c));
@@ -4454,6 +4491,11 @@ namespace upic
             { &sendSeedButton, 170 } });
 
         area.removeFromTop (met::sectionGap);
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+        layoutControlRow (area.removeFromTop (srf::workbenchEditorRow),
+                          { { &gendynVoice, 160 }, { &assignGendyn, 160 }, { &clearGendyn, 160 } });
+        area.removeFromTop (met::sectionGap);
+#endif
         voiceResult.setBounds (area.removeFromTop (srf::workbenchCompactRow));
     }
 
@@ -4697,6 +4739,11 @@ namespace upic
         materialResult.setVisible (rhythm);
 
         voiceBox.setVisible (voices);
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+        gendynVoice.setVisible (voices);
+        assignGendyn.setVisible (voices);
+        clearGendyn.setVisible (voices);
+#endif
         transformField.setVisible (voices);
         transformParamAField.setVisible (voices);
         transformParamBField.setVisible (voices);

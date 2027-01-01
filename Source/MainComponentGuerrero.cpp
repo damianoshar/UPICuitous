@@ -140,12 +140,14 @@ juce::String MainComponent::describeGuerreroVoiceMaterial (int voice) const
         return heading + "Sample " + juce::String (material.sampleId);
     if (material.mode == 2)
         return heading + "Live input";
+    if (material.mode == 4)
+        return heading + (gendynPlaybackReady.load() ? "GENDYN" : "GENDYN (unavailable)");
     if (material.mode == 3)
         return heading + "PM · " + juce::String (material.pmOps) + " operators";
     return heading + "Oscillator · wave " + juce::String (material.waveformId);
 }
 
-juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture)
+juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture, bool useGendyn)
 {
     if (voice <= 0 || ! guerreroDocument.hasDocument())
         return "Select a score voice first.";
@@ -159,6 +161,12 @@ juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture)
             return "This piece has no free voice material slots.";
 
         material = currentGuerreroMaterial();
+        if (useGendyn)
+        {
+            if (! gendynPlaybackReady.load (std::memory_order_relaxed))
+                return "GENDYN is unavailable. Check the development library and ABI 1.";
+            material.mode = 4;
+        }
         if (material.mode == 1)
         {
             const juce::ScopedLock l (dataLock);
@@ -1089,6 +1097,13 @@ void MainComponent::showGuerreroWorkbench()
 
     std::function<void()> refresh = [this] { refreshGuerreroWorkbench(); };
 
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+    guerreroWorkbench.onGendynMaterial = [this] (int voice, bool assign)
+    {
+        const auto error = editGuerreroVoiceMaterial (voice, assign, assign);
+        return error.isEmpty() ? describeGuerreroVoiceMaterial (voice) : error;
+    };
+#endif
     guerreroWorkbench.onDocumentEdited = [this, refresh]
     {
         // A committed edit changes the canonical document: republish the

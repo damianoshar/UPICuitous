@@ -478,6 +478,14 @@ void MainComponent::applyAudioPreparation (std::uint64_t generation,
     audioRuntime.resetDrawingTone();
 #if GUERRERO_INTEGRATION
     guerreroRenderer.prepare (audioSampleRate());
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+    if (! guerreroRenderer.hasGendynVoices())
+        guerreroRenderer.setGendynBackend (upic::openDevelopmentGendynBackend());
+    const bool ready = guerreroRenderer.hasGendynVoices();
+    if (! ready)
+        guerreroRenderer.setGendynBackend (nullptr);
+    gendynPlaybackReady.store (ready, std::memory_order_relaxed);
+#endif
 #endif
     // v1.33.4 (U6-B): the realtime engine bounds its own work; the scrub
     // preview is a single block and stays exact.

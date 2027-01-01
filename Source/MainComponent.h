@@ -2413,7 +2413,7 @@ public:
     // of the selected PM arc when there is one, and the index envelope.
     upic::GuerreroHostMaterial currentGuerreroMaterial() const;
     juce::String describeGuerreroVoiceMaterial (int voice) const;
-    juce::String editGuerreroVoiceMaterial (int voice, bool capture);
+    juce::String editGuerreroVoiceMaterial (int voice, bool capture, bool useGendyn = false);
 
     // P0.1b: project the loaded composition's threads into the current page as
     // arcs, in one undo transaction. Events/masses/sections are not projected
@@ -2575,6 +2575,7 @@ public:
     // `guerreroScheduleLive` is audio-thread owned; the publisher is message
     // thread owned.
     upic::GuerreroEventRenderer guerreroRenderer;
+    std::atomic<bool> gendynPlaybackReady { false };
     SnapshotHandover<upic::GuerreroScheduleSnapshot> guerreroSchedulePublisher;
     upic::GuerreroScheduleSnapshot* guerreroScheduleLive = nullptr;
     std::uint64_t guerreroScheduleGeneration = 0;

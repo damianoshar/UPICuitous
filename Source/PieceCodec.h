@@ -76,7 +76,8 @@ namespace upic
         const auto arc = arcFromVar (v);
         material.waveformId = arc.waveformId;
         material.envelopeId = arc.envelopeId;
-        material.mode = arc.mode;
+        // Mode 4 is reserved for scheduled voices, never a drawn arc.
+        material.mode = (int) v.getProperty ("mode", 0) == 4 ? 4 : arc.mode;
         material.sampleId = arc.sampleId;
         material.refFreq = arc.refFreq;
         material.pmRatio = arc.pmRatio;
@@ -506,7 +507,7 @@ namespace upic
                 int voice = 0, mode = 0;
                 if (! guerreroio::readIntStrict (row, "voice", voice) || voice <= 0
                     || ! guerreroio::readIntStrict (row, "mode", mode)
-                    || mode < 0 || mode > 3)
+                    || mode < 0 || mode > 4)
                     continue;
                 m.guerreroVoiceMaterials.emplace (voice, voiceMaterialFromVar (row));
             }

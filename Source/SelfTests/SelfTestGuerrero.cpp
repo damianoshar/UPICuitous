@@ -2836,6 +2836,75 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
                  "Scheduled Live: a note starting without input is silent");
     }
 
+    // Exercise the versioned entry points with an independent test oscillator.
+    {
+        using namespace upic::gendynbridge;
+        struct TestOscillator { float frequency = 0.0f; std::uint32_t cursor = 0; };
+        CAbi abi;
+        abi.version = [] { return 1u; };
+        abi.create = [] (double)
+        {
+            return reinterpret_cast<gendyn_oscillator*> (new TestOscillator());
+        };
+        abi.destroy = [] (gendyn_oscillator* handle) { delete reinterpret_cast<TestOscillator*> (handle); };
+        abi.configure = [] (gendyn_oscillator* handle, int, float, float, float hz)
+        {
+            reinterpret_cast<TestOscillator*> (handle)->frequency = hz;
+            return hz == 450.0f ? 1 : 0;
+        };
+        abi.reset = [] (gendyn_oscillator* handle, std::uint32_t seed)
+        {
+            reinterpret_cast<TestOscillator*> (handle)->cursor = seed;
+            return 1;
+        };
+        abi.render = [] (gendyn_oscillator* handle, float* buffer, std::size_t count)
+        {
+            auto& oscillator = *reinterpret_cast<TestOscillator*> (handle);
+            for (std::size_t i = 0; i < count; ++i)
+                buffer[i] = (float) (oscillator.cursor++ % 128u) / 128.0f;
+            return count == 64 ? 1 : 0;
+        };
+        auto incompatible = abi;
+        incompatible.version = [] { return 2u; };
+        auto incomplete = abi;
+        incomplete.render = nullptr;
+        t.check (! CAbiBackend::open (incompatible) && ! CAbiBackend::open (incomplete),
+                 "GENDYN C ABI: incompatible versions and missing symbols are refused");
+        auto backend = CAbiBackend::open (abi);
+        auto oscillator = backend != nullptr ? backend->create (1000.0) : nullptr;
+        bool continuous = oscillator != nullptr;
+        if (oscillator != nullptr)
+        {
+            oscillator->setFrequency (20000.0);
+            oscillator->reset (7);
+            for (unsigned i = 0; i < 160; ++i)
+                continuous = (oscillator->nextSample() == (float) ((i + 7) % 128) / 128.0f) && continuous;
+            oscillator->reset (7);
+            continuous = continuous && oscillator->nextSample() == 7.0f / 128.0f;
+        }
+        t.check (continuous, "GENDYN C ABI: retune bounds, seeded reset and block continuity");
+    }
+
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+    if (schedule.success)
+    {
+        upic::GuerreroScheduleSnapshot snapshot;
+        snapshot.generation = 1;
+        snapshot.material.mode = 4;
+        snapshot.commands = schedule.commands;
+        upic::GuerreroEventRenderer renderer;
+        renderer.prepare (1000.0);
+        renderer.setGendynBackend (upic::openDevelopmentGendynBackend());
+        std::array<float, 128> first {}, second {};
+        renderer.render (&snapshot, nullptr, true, (int) first.size(), first.data(), nullptr);
+        renderer.seek (0.0);
+        renderer.render (&snapshot, nullptr, true, (int) second.size(), second.data(), nullptr);
+        const auto range = std::minmax_element (first.begin(), first.end());
+        t.check (renderer.hasGendynVoices() && *range.second - *range.first > 0.001f && first == second,
+                 "GENDYN C ABI: the private library renders nonconstant, repeatable scheduled audio");
+    }
+#endif
+
     // G1: the GENDYN backend seam. The fake records each note's frequency and
     // seed and renders a constant, so the contract is testable without GENDYN.
     if (schedule.success)
@@ -6869,7 +6938,7 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
 //==============================================================================
 void upic::runLabLivePreviewChecks (SelfTest& t)
 {
-#if GUERRERO_INTEGRATION
+#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
     auto makeFixture = []
     {
         guerrero::Composition seed;

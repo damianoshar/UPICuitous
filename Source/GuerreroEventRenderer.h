@@ -35,6 +35,9 @@
 
 namespace upic
 {
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+    std::unique_ptr<gendynbridge::GendynBackend> openDevelopmentGendynBackend();
+#endif
     // A page change or a forward playhead reset means the composition timeline
     // must re-start. Reverse motion is not a wrap.
     inline bool guerreroTransportWrapped (int pageBefore, int pageAfter,
@@ -70,6 +73,8 @@ namespace upic
         // audio thread when the host seeks or changes page; the next block
         // applies the seek and drops any sounding voices.
         void seek (double seconds);
+
+        bool hasGendynVoices() const noexcept;
 
         // G1: install the GENDYN backend (the fake in tests, the C ABI in G2).
         // One oscillator per voice is created here, on the message thread.

@@ -86,6 +86,9 @@ namespace upic
         // Called after a committed edit, so the owner can republish the
         // schedule and refresh the status (the stale count is its knowledge).
         std::function<void()> onDocumentEdited;
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+        std::function<juce::String (int, bool)> onGendynMaterial;
+#endif
 
         // M5: the action bar. The owner binds these to its existing commands
         // (projections, re-bake, export); the workbench adds no second path.
@@ -508,6 +511,10 @@ namespace upic
 
         // Voices (M3)
         juce::ComboBox voiceBox;
+#if defined(UPIC_GENDYN_DEVELOPMENT_LIBRARY)
+        juce::ComboBox gendynVoice;
+        juce::TextButton assignGendyn {"Assign GENDYN"}, clearGendyn {"Clear assignment"};
+#endif
         compositionlab::ui::LabChoiceField transformField {"Transform"};
         compositionlab::ui::LabNumberField transformParamAField {"Param A", -1000000.0, 1000000.0, 0.25, 4};
         compositionlab::ui::LabNumberField transformParamBField {"Param B", -1000000.0, 1000000.0, 0.25, 4};
