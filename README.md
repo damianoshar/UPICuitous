@@ -73,6 +73,15 @@ tags or manual dispatch.
 `git push origin refs/remotes/origin/main:refs/heads/pages-live`.
 Keep site changes on `main` so publication stays a fast-forward.
 
+## WAV export limits
+
+Page and stem exports use 16-bit RIFF WAV. Each file reserves 64 KiB for
+headers within the 32-bit RIFF size limit and supports up to 2,147,483,647
+frames. The exporter checks the duration after time warping, rounded up to
+whole frames. Stereo uses four bytes per frame and mono uses two. If a
+requested file would exceed either limit, reduce the sample rate or shorten
+the page. The exporter refuses the request before replacing existing files.
+
 ## Quick start
 
 ```powershell

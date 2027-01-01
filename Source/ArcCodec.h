@@ -23,6 +23,7 @@
 // order and the clamps are the file format, and the suite
 // (Source/SelfTestArc.cpp) pins them.
 #include <JuceHeader.h>
+#include <cstring>
 
 #include "Arc.h"
 #include "AdditiveVoice.h"
@@ -30,6 +31,11 @@
 
 namespace upic
 {
+    inline double legacyPointTime (double seconds)
+    {
+        return juce::JSON::toString (juce::var (seconds)).getDoubleValue();
+    }
+
     // The arc as a piece file carries it: its identity, its material, its
     // settings and its points. The optional keys are left out when they
     // are the defaults, so a plain piece stays as small as it was.
@@ -89,6 +95,15 @@ namespace upic
         {
             auto* po = new juce::DynamicObject();
             po->setProperty("t", p.t); po->setProperty("f", p.freq);
+            // Keep the numeric field for legacy readers. A fractional time
+            // can cross a sample boundary in JUCE's decimal JSON formatter.
+            if (std::isfinite (p.t) && p.t != std::floor (p.t) && legacyPointTime (p.t) != p.t)
+            {
+                juce::int64 bits;
+                static_assert (sizeof bits == sizeof p.t);
+                std::memcpy (&bits, &p.t, sizeof bits);
+                po->setProperty ("tExact", juce::String::toHexString (bits));
+            }
             if (p.i != 1.0f) po->setProperty("i", p.i); // omit default (keeps files compact)
             arr.add(juce::var(po));
         }
@@ -179,6 +194,20 @@ namespace upic
                 if ((int) a.points.size() >= limits::kMaxPointsPerArc) break;
                 upic::ArcPoint pt;
                 pt.t = limits::clampFinite((double) pv.getProperty("t", 0), 0.0, kMaxPageSeconds);
+                if (pv.hasProperty ("tExact") && pv.hasProperty ("t"))
+                {
+                    const auto hex = pv.getProperty ("tExact", {}).toString();
+                    if (hex.length() <= 16 && hex.isNotEmpty() && hex.containsOnly ("0123456789abcdefABCDEF"))
+                    {
+                        const auto bits = hex.getHexValue64();
+                        double exact;
+                        std::memcpy (&exact, &bits, sizeof exact);
+                        // Ignore stale precision data if an external editor changed t.
+                        if (std::isfinite (exact) && exact >= 0.0 && exact <= kMaxPageSeconds
+                            && (exact == pt.t || legacyPointTime (exact) == pt.t))
+                            pt.t = exact;
+                    }
+                }
                 pt.freq = limits::clampFinite((double) pv.getProperty("f", 440), kMinFreq, kMaxFreq);
                 pt.i = limits::clampIntensity((float)(double) pv.getProperty("i", 1.0));
                 a.points.push_back(pt);

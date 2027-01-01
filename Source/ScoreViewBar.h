@@ -152,12 +152,16 @@ public:
         freqEdit.setEnabled (hasPoint);
         if (! hasPoint)
         {
+            displayedTime.clear();
             timeEdit.setText ("", juce::dontSendNotification);
             freqEdit.setText ("", juce::dontSendNotification);
             return;
         }
         if (! timeEdit.hasKeyboardFocus (true))
-            timeEdit.setText (juce::String (tSec * 1000.0, 1), juce::dontSendNotification);
+        {
+            displayedTime = juce::String (tSec * 1000.0, 1);
+            timeEdit.setText (displayedTime, juce::dontSendNotification);
+        }
         if (! freqEdit.hasKeyboardFocus (true))
             freqEdit.setText (juce::String (fHz, 1), juce::dontSendNotification);
     }
@@ -370,12 +374,16 @@ private:
         return (int) std::lround ((double) designWidthFor (b) * (double) layoutScale);
     }
 
+    // A formatted value loses sub-millisecond precision. Only forward an edit once,
+    // even when Return is followed by focus loss before the next refresh.
+    juce::String displayedTime;
     void commitTime()
     {
         if (onTimeEdit == nullptr) return;
         const juce::String text = timeEdit.getText().trim();
-        if (! text.isEmpty())
-            onTimeEdit (text.getDoubleValue() / 1000.0);
+        if (text.isEmpty() || text == displayedTime) return;
+        displayedTime = text;
+        onTimeEdit (text.getDoubleValue() / 1000.0);
     }
 
     void commitFreq()

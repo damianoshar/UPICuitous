@@ -761,19 +761,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                      " ramp away");
     }
 
-    // --- U26: an oversized block is a SKIPPED block, not a silent one ---------------------------------------
-    // The comment at UpicEngine.cpp:250-252 tells a host that breaking the documented block limit "gets
-    // silence for the oversized request instead of an allocation". The guard at :253 returns before the mix
-    // is cleared at :254, before the routed check at :263-266, before the pitch-mode application at
-    // :272-284 and before the per-sample loop at :1288-1357 - and it writes neither `left` nor `right`. So
-    // the caller keeps whatever was in its buffer: silence is a property of the CALLER, not of render().
-    // U14 wrote it up as silence (BACKLOG.md:3393-3398) because the buffer in gate78's fixture happened to be
-    // zeroed, and nothing has ever been built to show the difference. No in-app call site can, either: all
-    // four of them clear their target first (MainComponentAudio.cpp:1111-1112, :1192-1193, :634-635) and the
-    // host's own channels are cleared at :600-602, so the promise is discharged by convention among callers
-    // rather than by the callee. The ceiling is also not the size prepared for - prepare() sizes scratch to
-    // jmax (blockSize, kMaxBlockSize) at :39 with kMaxBlockSize = 8192 (UpicEngine.h:43), and a smaller
-    // blockSize never shrinks it, so an engine prepared for 512 accepts 8,192 samples and refuses 8,193.
+    // U26/H21: clear all output on overflow without advancing voices or applying mode changes.
     {
         const int blk = 512, blocks = 9, flipAt = 3, total = blk * blocks;
         const int lim = UpicEngine::kMaxBlockSize;   // 8192, read off the class rather than from `blk`
@@ -849,27 +837,16 @@ void upic::runMaterialChecks (upic::SelfTest& t)
 
         // A page that is demonstrably sounding, then asked for one sample more than it may have.
         std::vector<float> warm ((size_t) blk, 0.0f);
-        std::vector<float> big1 ((size_t) over, sentinel);
+        std::vector<float> big1 ((size_t) over, sentinel), right1 ((size_t) over, sentinel);
         {
             UpicEngine e; e.prepare ((double) sr, blk); e.setOverloadGuardEnabled (false);
             e.render (page0 (0), 0.0, waves, envs, slots, warm.data(), nullptr, blk, 1.0f);
-            e.render (page0 (0), (double) blk / (double) sr, waves, envs, slots, big1.data(), nullptr,
+            e.render (page0 (0), (double) blk / (double) sr, waves, envs, slots, big1.data(), right1.data(),
                       over, 1.0f);
         }
         const double pkWarm = peakOf (warm);
-        const int kept1 = sentinels (big1);
-        check (kept1 == over && pkWarm > 0.01,
-               "U26 an oversized block is refused before anything is written, so the caller keeps its own buffer",
-               "the same page peaks " + juce::String (pkWarm, 4) + " across its first " + juce::String (blk)
-                   + " samples, so this is a sounding arc being skipped and not a silent one. The next call"
-                     " asked for " + juce::String (over) + " samples - one wider than the engine's own limit"
-                     " of " + juce::String (lim) + " - and " + juce::String (kept1) + " of those "
-                   + juce::String (over) + " slots still hold the " + juce::String (sentinel, 2)
-                   + " the fixture wrote. render() returned at :253 without clearing the mix at :254 and"
-                     " without touching the caller's pointer at all, so what a host hears in that window is"
-                     " whatever its buffer already contained. The comment at :250-252 promises silence; a"
-                     " caller that cleared first hears silence, and that is the only reason the app has"
-                     " never heard anything else.");
+        check (peakOf (big1) == 0 && peakOf (right1) == 0 && pkWarm > 0.01,
+               "U26 an oversized block clears a prefilled output without playing the arc");
 
         // The same boundary from the other side: exactly the limit is accepted, by an engine that was told
         // sixteen times fewer samples than that.
@@ -884,19 +861,8 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             UpicEngine e; e.prepare ((double) sr, blk); e.setOverloadGuardEnabled (false);
             e.render (page0 (0), 0.0, waves, envs, slots, big2.data(), nullptr, over, 1.0f);
         }
-        const int kept2 = sentinels (big2);
-        check (pkWide > 0.01 && tpWide > 0.01 && kept2 == over,
-               "U26 the block limit is the constant, not the block size you prepared for",
-               "prepared for " + juce::String (blk) + " samples, the engine took a call of "
-                   + juce::String (lim) + " and made sound across the whole of it: peak "
-                   + juce::String (pkWide, 4) + " overall against " + juce::String (tpWide, 4) + " across the"
-                   + " final " + juce::String (blk) + ", so it did not stop short at the prepared size. One"
-                     " sample wider - " + juce::String (over) + " - and all " + juce::String (kept2)
-                   + " sentinel samples survive. The step is UpicEngine::kMaxBlockSize at UpicEngine.h:43,"
-                     " reached through prepare()'s jmax (blockSize, kMaxBlockSize) at :39, which a smaller"
-                     " blockSize never lowers - the ceiling is the larger of the two, so a caller that was"
-                     " told to expect a bigger block lifts it above the documented limit, which no row"
-                     " here asks.");
+        check (pkWide > 0.01 && tpWide > 0.01 && peakOf (big2) == 0,
+               "U26 the minimum prepared limit renders fully and one more sample yields silence");
 
         // U25 read this write as landing "at the next block". It lands at the next block that FITS.
         std::vector<float> bigC, bigP;
@@ -927,7 +893,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         const double dLag = tailDiff (all4, ref4, blk * 4);
         const int kept4 = sentinels (bigB);
         check (fdBE == -1 && fdAB >= blk * 3 && fdAB < blk * 4 && dLag > 1.0e-3,
-               "U26 a refusal is a skipped block, not a silent one, because no position advances",
+               "U26 clearing a refused block does not advance voice positions",
                "mode 0 advances v.pos at :1351 inside the per-sample loop, and a refused call never reaches"
                  " the loop, so the engine cannot tell a refusal from a block nobody asked for: "
                    + juce::String (total) + " samples in the refused run and in the run that skipped"
@@ -942,20 +908,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                    + " sentinel samples survived the refused call.");
     }
 
-    // --- U27: the routed ceiling, and the limit that follows the largest block ever prepared -----------------
-    // U26 reasoned that the routed path shares the mono block limit and never measured it, and left open whether
-    // the app ever prepares above 8,192 (BACKLOG.md, U26's leftover list). Both are measured here on a channel
-    // bank. prepare() takes n = jmax (blockSize, kMaxBlockSize) at UpicEngine.cpp:39 and resizes scratch and
-    // chanBuf UP only (:41, :49), so the ceiling a call is judged against is the largest block the engine has
-    // ever been prepared for - and the app's only prepare site (MainComponentAudio.cpp:472) feeds it the host's
-    // own samplesPerBlockExpected. The routed guard at :266 asks for kChannelBuckets * numSamples against a
-    // buffer of kChannelBuckets * n, so no call that passed :253 can fail it: the refusal comes from the mono
-    // guard one line earlier and every buffer - the two mono pointers included - keeps its own samples.
-    // buildChannelMix numbers buckets from 1 in bank order (Channel.h:113) and an arc is matched by channel ID
-    // (UpicEngine.cpp:418-421), so a bank of four fills outputs 0..3 and outputs 4 and 5 are offered with no
-    // bucket behind them. The app hands ONE array to render() in two roles - outputs[0] as left, outputs[1] as
-    // right and outputs.data() as routedOutputs (MainComponentAudio.cpp:1400-1407) - reproduced here so these
-    // rows describe the layout the plugin actually negotiates rather than a tidier one.
+    // U27/H21: the high-water mark applies to every routed output.
     {
         const int lim = UpicEngine::kMaxBlockSize;      // 8192, read off the class
         const int over = lim + 1;                       // 8193, the first width the guard refuses
@@ -1000,9 +953,6 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         auto kept = [sentinel] (const std::vector<float>& b) {
             int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
         };
-        auto keptAll = [&kept] (const std::vector<std::vector<float>>& o) {
-            int k = 0; for (const auto& b : o) k += kept (b); return k;
-        };
         auto maxOf = [&peak] (const std::vector<std::vector<float>>& o) {
             float p = 0.0f; for (const auto& b : o) p = juce::jmax (p, peak (b)); return p;
         };
@@ -1045,36 +995,11 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                  " where the mix sums to exactly zero keeps the caller's value - which is why that count is"
                  " printed here and asserted nowhere.");
 
-        check (keptAll (oRef) == kBuses * over,
-               "U27 the routed path refuses an oversized block at the same width as the mono path, in every buffer at once",
-               "U27 the same bank and page refused at " + juce::String (over) + " samples: "
-                 + juce::String (keptAll (oRef)) + " of " + juce::String (kBuses * over)
-                 + " sentinel samples survive across all six buffers and the widest peak in them is "
-                 + juce::String (maxOf (oRef), 4) + ", the sentinel itself, so neither mono pointer nor any"
-                 " stem was touched. The refusal is the block guard at UpicEngine.cpp:253: the routed guard"
-                 " at :266 wants kChannelBuckets * numSamples against a buffer of kChannelBuckets * n, and a"
-                 " block narrow enough to pass :253 is by construction narrow enough to pass it.");
-
-        check (tailPeak (oBig[0]) > 0.01f && peak (oBig[2]) > 0.01f && keptAll (oBigRef) == kBuses * bigOver,
-               "U27 the block limit is the largest block prepare has ever been given, not the constant in the header",
-               "U27 prepared for " + juce::String (big) + " the engine takes " + juce::String (big)
-                 + " samples - the last " + juce::String (tail) + " of output 0 peak "
-                 + juce::String (tailPeak (oBig[0]), 4) + ", output 2 peaks " + juce::String (peak (oBig[2]), 4)
-                 + " - and refuse one sample more and all " + juce::String (kBuses * bigOver)
-                 + " sentinels stay (" + juce::String (keptAll (oBigRef)) + " counted). jmax (blockSize,"
-                 " kMaxBlockSize) at UpicEngine.cpp:39 is the ceiling; the header's " + juce::String (lim)
-                 + " is only its floor.");
-
-        check (tailPeak (oShrink[0]) > 0.01f && keptAll (oShrinkRef) == kBuses * bigOver,
-               "U27 preparing a smaller block does not lower the ceiling, because both pools only ever resize up",
-               "U27 preparing " + juce::String (blk) + " after " + juce::String (big) + " leaves the ceiling"
-                 " where it was: a call of " + juce::String (big) + " still runs to its end (tail peak "
-                 + juce::String (tailPeak (oShrink[0]), 4) + ", output 2 peak " + juce::String (peak (oShrink[2]), 4)
-                 + ") and " + juce::String (bigOver) + " still keeps all " + juce::String (kBuses * bigOver)
-                 + " sentinels (" + juce::String (keptAll (oShrinkRef)) + " counted), because :41 and :49"
-                 " resize up and never down. The app prepares once, from the host's own block size"
-                 " (MainComponentAudio.cpp:472), so the largest block a session ever negotiates is the limit"
-                 " for the rest of that engine's life.");
+        check (maxOf (oRef) == 0, "U27 every routed output is cleared on overflow");
+        check (tailPeak (oBig[0]) > 0.01f && peak (oBig[2]) > 0.01f && maxOf (oBigRef) == 0,
+               "U27 larger prepared blocks render to the end and overflow clears all outputs");
+        check (tailPeak (oShrink[0]) > 0.01f && maxOf (oShrinkRef) == 0,
+               "U27 a smaller prepare retains the high-water limit and overflow still clears all outputs");
     }
 
     // --- U28: what the routed right channel carries, and what the bus count moves -----------------

@@ -1214,6 +1214,25 @@ struct SelfTestAccess
 
     static int poolCapacity() { return UpicEngine::kPoolCapacity; }
 
+    static bool voicePoolLimits (UpicEngine& engine)
+    {
+        const int cap = poolCapacity();
+        auto exercise = [&] (auto acquire)
+        {
+            const auto drops = engine.droppedVoiceRequests();
+            for (int id = 1; id <= cap; ++id)
+                if ((engine.*acquire) (id) == nullptr) return false;
+            if ((engine.*acquire) (cap + 1) != nullptr || engine.droppedVoiceRequests() != drops + 1)
+                return false;
+            engine.noteOffArc (1);
+            if ((engine.*acquire) (cap + 1) == nullptr) return false;
+            engine.reset();
+            return (engine.*acquire) (1) != nullptr;
+        };
+        return exercise (&UpicEngine::acquirePmSlot) && exercise (&UpicEngine::acquireAdditiveSlot)
+            && exercise (&UpicEngine::acquireSampleSlot) && exercise (&UpicEngine::acquireLiveSlot);
+    }
+
     static int activeVoiceCount (const UpicEngine& engine)
     {
         // The oscillator phase slots are not counted: the phase is

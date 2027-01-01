@@ -98,6 +98,9 @@ bool MainComponent::loadFromVar(const juce::var& v)
         return false;
 
     commitPieceModel (candidate, diag);
+    // Opening a document establishes a save point. Applying a history
+    // snapshot via commitPieceModel must leave that save point unchanged.
+    markPieceSaved();
     return true;
 }
 
@@ -281,10 +284,6 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
     else if (! diag.adjusted.isEmpty())
         flash (diag.adjusted);
 
-    // v1.33.4 (L15): the loaded piece is what the file holds, so there is
-    // nothing to save yet (the app must not ask to save a piece that was
-    // just opened).
-    markPieceSaved();
 }
 
 juce::String MainComponent::pieceStateText()

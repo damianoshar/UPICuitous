@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "UpicModel.h"
+#include "Ids.h"
 #include "LivePitch.h"
 #include "PhaseModulation.h"
 #include "AdditiveVoice.h"
@@ -37,9 +38,22 @@ class UpicEngine
 public:
     UpicEngine() = default;
 
-    // The largest block a host may send (the same limit the score buffers
-    // use). The accumulation buffer is sized for it in prepare(), so the
-    // audio thread never grows it.
+    // Run on a private page copy before publishing it, never on the audio thread.
+    // Avoid building two ordered sets on every normal gesture update.
+    static int preparePlaybackIds (upic::Page& page)
+    {
+        std::vector<int> ids;
+        ids.reserve (page.arcs.size());
+        for (const auto& arc : page.arcs) ids.push_back (arc.id);
+        std::sort (ids.begin(), ids.end());
+        if (ids.empty() || (ids.front() > 0 && ids.back() <= upic::limits::kMaxItemId
+                           && std::adjacent_find (ids.begin(), ids.end()) == ids.end()))
+            return 0;
+        return upic::uniquifyIds (page.arcs, 1);
+    }
+
+    // Minimum prepared capacity. A larger prepare() raises the limit for
+    // this engine's lifetime. Oversized calls clear outputs and skip DSP.
     static constexpr int kMaxBlockSize = 8192;
 
     // WP6.3: the number of mix buckets. Bucket 0 is "Main" (the implicit
@@ -68,6 +82,10 @@ public:
     // material/ring readers (sample + live voices) have to re-anchor, because
     // the material or the input window changed under them.
     void reset();
+
+    // Cumulative failed voice requests, counted once per unvoiced arc per
+    // block. The UI can sample this without touching the realtime pools.
+    unsigned droppedVoiceRequests() const noexcept { return voiceDrops.load (std::memory_order_relaxed); }
 
     // v1.20: drop the live voices only (they re-anchor on their next
     // contact) - the oscillator phases keep running (v1.15).
@@ -223,7 +241,7 @@ public:
     // duration, in frames). The callback gets each block and returns false
     // to stop the render (a write error).
     template <typename BlockFn>
-    bool renderPageBlocks (const upic::Page& page,
+    bool renderPageBlocks (const upic::Page& sourcePage,
                            const std::vector<upic::Waveform>& waves,
                            const std::vector<upic::Envelope>& envs,
                            const std::vector<upic::SampleSlot>& slots,
@@ -233,12 +251,17 @@ public:
                            int totalFrames, BlockFn&& fn)
     {
         if (sr <= 0.0 || totalFrames <= 0) return false;
-        prepare (sr, 8192);
-
-        // v1.33.4 (U6-B): an export is exact - the overload guard must not
-        // shed an arc however long the render takes.
-        const bool savedGuardOffline = guardOffline;
-        guardOffline = true;
+        // Worker-only state. Cancellation and successful exports must both
+        // leave every live voice, input pointer and device setting untouched.
+        auto offline = std::make_unique<UpicEngine>();
+        offline->setSamplePitchMode (getSamplePitchMode());
+        offline->setSampleGrainMs (sampleGrainMs.load (std::memory_order_relaxed));
+        offline->setLiveGrainMs (getLiveGrainMs());
+        offline->setChannelFilter (channelFilter);
+        offline->prepare (sr, 8192);
+        offline->guardOffline = true;
+        auto page = sourcePage;
+        preparePlaybackIds (page);
 
         // the block size: small, so the export's timing matches a typical
         // host block and the memory stays flat
@@ -281,16 +304,15 @@ public:
             const double avgRate = page.averageRate (scorePos, (double) n / sr);
 
             block.clear();
-            render (page, scorePos, waves, envs, slots,
+            offline->render (page, scorePos, waves, envs, slots,
                     block.getWritePointer (0), block.getWritePointer (1),
                     n, masterGain, avgRate, false, &lutSet, ampTables,
                     overrides.empty() ? nullptr : &overrides, mix);
-            if (! fn (block, n)) { guardOffline = savedGuardOffline; return false; }
+            if (! fn (block, n)) return false;
 
             scorePos = s1;
             done += n;
         }
-        guardOffline = savedGuardOffline;
         return true;
     }
 
@@ -475,7 +497,7 @@ private:
 
     // The phase of an arc, creating the slot if the arc is new. The slot's
     // phase is free-running state (v1.15), so it survives a reset.
-    double& phaseFor (int id);
+    double* phaseFor (int id, const upic::Page& page);
 
     void releasePhaseSlots();
 
@@ -516,7 +538,12 @@ private:
 
     AdditiveSlot* acquireAdditiveSlot (int id);
 
-    double overflowPhase = 0.0; // the fallback when the phase pool is full
+    std::atomic<unsigned> voiceDrops { 0 };
+    std::nullptr_t reportVoiceDrop() noexcept
+    {
+        voiceDrops.fetch_add (1, std::memory_order_relaxed);
+        return nullptr;
+    }
 
     static float edgeFade(double t, double arcStart, double arcEnd);
 
@@ -629,6 +656,8 @@ bool writeWavFile (const juce::File& target,
 // finish, instead of writing one whose header says something else.
 inline bool wavLengthFits (double frames, int channels = 2, int bitsPerSample = 16)
 {
+    if (channels <= 0 || bitsPerSample <= 0 || bitsPerSample % 8 != 0
+        || ! std::isfinite (frames) || std::floor (frames) != frames) return false;
     const double bytes = frames * (double) channels * (double) bitsPerSample / 8.0;
     return frames >= 1.0 && frames <= 2147483647.0
            && bytes <= 4294967295.0 - 65536.0;

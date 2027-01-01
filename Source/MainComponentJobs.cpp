@@ -2,6 +2,7 @@
 #include "ApplicationPaths.h"
 #include "FilePickerService.h"
 #include "PickedFile.h"
+#include "PieceCodec.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -343,13 +344,18 @@ bool MainComponent::restorePieceModel (const upic::PieceModel& model)
     const int sampleSlotIndex = document.selection().sampleSlot;
     const bool wasPlaying = transportActive();
 
-    if (! loadFromVar (upic::pieceToVar (model)))
+    // Use the same validation as loading a file, without marking the
+    // restored snapshot as a newly opened document.
+    upic::PieceModel candidate;
+    upic::PieceDiagnostics diagnostics;
+    if (! upic::pieceFromVar (upic::pieceToVar (model), candidate, diagnostics))
         return false;
+    commitPieceModel (candidate, diagnostics);
 
     restoreHistorySelections (waveId, envelopeId, ampTableId, sequenceId,
                               sampleSlotIndex);
 
-    // the piece on the screen is not what is on the disk any more
+    // Advance the model revision. DocumentSession reconciles the save point.
     markModelChanged();
     // the transport was running: it starts again, so the undo does not
     // silence the app
@@ -459,8 +465,8 @@ void MainComponent::exportPageAsJob (const juce::URL& url)
             if (job.cancelled.load (std::memory_order_relaxed))
                 job.message = "Render cancelled - " + upic::pickedFileName (url) + " was not written";
             else if (! fitsAWav)
-                job.message = "Render refused - the page is too long for a WAV file at "
-                            + juce::String (model->sr / 1000.0, 1) + " kHz";
+                job.message = "Render refused - RIFF WAV size limit exceeded at "
+                            + juce::String (model->sr / 1000.0, 1) + " kHz. Lower the sample rate or shorten the page. File unchanged.";
             else if (ok)
                 job.message = "Rendered " + upic::pickedFileName (url);
             else

@@ -246,11 +246,21 @@ void UpicEngine::addToMix (int n, float v)
 void UpicEngine::render(const upic::Page& page, double playhead, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, float* left, float* right, int numSamples, float masterGain, double rate, bool freeze, const upic::PageLutSet* luts, const std::vector<upic::Envelope>* ampTables, const std::vector<upic::ArcRenderOverride>* overrides, const std::vector<upic::ChannelMix>* mix, float* const* routedOutputs, int routedChannelCount)
 {
         if (numSamples <= 0) return;
-        if (! freeze && std::abs(rate) < 1e-6) return; // stopped transport: silence
         // The render path is realtime-safe: prepare() sized these buffers on
         // the message thread. A host that breaks the documented block limit
         // gets silence for the oversized request instead of an allocation.
-        if (scratch.size() < (size_t) numSamples) return;
+        if (scratch.size() < (size_t) numSamples)
+        {
+            // Output pointers can alias the first two routed channels.
+            if (left) std::fill_n (left, numSamples, 0.0f);
+            if (right) std::fill_n (right, numSamples, 0.0f);
+            if (routedOutputs)
+                for (int c = 0; c < routedChannelCount; ++c)
+                    if (auto* out = routedOutputs[c])
+                        if (out != left && out != right) std::fill_n (out, numSamples, 0.0f);
+            return;
+        }
+        if (! freeze && std::abs(rate) < 1e-6) return;
         std::fill(scratch.begin(), scratch.begin() + numSamples, 0.0f);
 
         // WP6.4: channel routing only when the piece has channels. The mix
@@ -595,7 +605,9 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
             const upic::Waveform* w = findWave(waves, waveformId);
             if (w == nullptr) continue;
 
-            double& ph = phaseFor (arc.id); // 0..1, kept across blocks for continuity
+            auto* phase = phaseFor (arc.id, page);
+            if (! phase) continue;
+            double& ph = *phase; // 0..1, kept across blocks for continuity
 
             // v1.33.4 (U6-C): the cursors - the arc's segment and the
             // envelope's segment are followed, not searched.
@@ -785,21 +797,6 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
 
 void UpicEngine::renderPageOffline(const upic::Page& page, const std::vector<upic::Waveform>& waves, const std::vector<upic::Envelope>& envs, const std::vector<upic::SampleSlot>& slots, juce::AudioBuffer<float>& dest, double destSampleRate, float masterGain)
 {
-        prepare(destSampleRate > 0 ? destSampleRate : 44100.0);
-        // live input is realtime-only: offline voice reads nothing
-        const float* savedLA = liveRingA;
-        const float* savedLB = liveRingB;
-        const int savedLSize = liveRingSize;
-        const long long savedLWrite = liveWriteEnd;
-        const bool savedLActive = liveActive;
-        liveRingA = nullptr; liveRingB = nullptr; liveRingSize = 0;
-        liveWriteEnd = 0; liveActive = false;
-
-        // the offline render must not disturb the realtime state
-        // v1.33.4 (M21): the phase slots are saved and released (not
-        // destroyed), so the offline pass cannot touch the realtime voices
-        auto saved = phases; releasePhaseSlots();
-
         const int total = dest.getNumSamples();
         int pos = 0;
         renderPageBlocks (page, waves, envs, slots, nullptr, nullptr,
@@ -821,16 +818,7 @@ void UpicEngine::renderPageOffline(const upic::Page& page, const std::vector<upi
                               return true;
                           });
 
-        phases = saved;
-        // sample voices are recreated on the next realtime contact (they may
-        // hold vocoder state from this pass)
-        // v1.33.4 (M21): the slots are released, not destroyed - a voice
-        // keeps its buffers, so the next voice that takes the slot does not
-        // have to allocate them again
-        releaseSampleSlots();
-        releaseLiveSlots();
-        liveRingA = savedLA; liveRingB = savedLB; liveRingSize = savedLSize;
-        liveWriteEnd = savedLWrite; liveActive = savedLActive;
+
     }
 
 UpicEngine::GuardState UpicEngine::guardState() const noexcept
@@ -949,25 +937,45 @@ UpicEngine::LiveSlot* UpicEngine::liveSlotFor(std::vector<LiveSlot>& pool, int i
         return nullptr;
     }
 
-double& UpicEngine::phaseFor(int id)
+double* UpicEngine::phaseFor(int id, const upic::Page& page)
 {
-        if (auto* s = phaseSlotFor (phases, id)) return s->phase;
+        if (auto* s = phaseSlotFor (phases, id)) return &s->phase;
         // a free slot first - the pool only grows when every slot is taken
         for (auto& s : phases)
-            if (s.id < 0) { s.id = id; s.phase = 0.0; return s.phase; }
+            if (s.id < 0) { s.id = id; s.phase = 0.0; return &s.phase; }
         if (phases.size() < (size_t) kPoolCapacity)
         {
             phases.emplace_back();
             auto& s = phases.back();
             s.id = id; s.phase = 0.0;
-            return s.phase;
+            return &s.phase;
         }
-        // the pool is full (more arcs than the piece format allows): fall
-        // back to a scratch phase so the arc still sounds. One scratch shared by
-        // every arc past the reach of the pool, zeroed on each call, so those arcs
-        // lose the cross-block continuity above it - U15's last row measures it.
-        overflowPhase = 0.0;
-        return overflowPhase;
+        // Different pages can use disjoint ID ranges. On a full pool,
+        // reclaim absent IDs once, preserving every phase on this page.
+        // Fixed storage keeps this exceptional path allocation-free.
+        if (page.arcs.size() <= (size_t) kPoolCapacity)
+        {
+            std::array<int, kPoolCapacity> ids;
+            auto last = ids.begin();
+            for (const auto& arc : page.arcs) *last++ = arc.id;
+            std::sort (ids.begin(), last);
+            PhaseSlot* freeSlot = nullptr;
+            for (auto& slot : phases)
+                if (! std::binary_search (ids.begin(), last, slot.id))
+                {
+                    slot.id = -1;
+                    if (! freeSlot) freeSlot = &slot;
+                }
+            if (freeSlot)
+            {
+                freeSlot->id = id;
+                freeSlot->phase = 0.0;
+                return &freeSlot->phase;
+            }
+        }
+        // First admitted voices keep their state. Overflow is silent in
+        // every pool, with no shared or restarted oscillator phase.
+        return reportVoiceDrop();
     }
 
 void UpicEngine::releasePhaseSlots()
@@ -1014,7 +1022,7 @@ UpicEngine::SampleSlot* UpicEngine::acquireSampleSlot(int id)
 {
         for (auto& s : sampleVoices)
             if (s.id < 0) { s.id = id; return &s; }
-        if (sampleVoices.size() >= (size_t) kPoolCapacity) return nullptr;
+        if (sampleVoices.size() >= (size_t) kPoolCapacity) return reportVoiceDrop();
         sampleVoices.emplace_back();
         auto& s = sampleVoices.back();
         s.id = id;
@@ -1025,7 +1033,7 @@ UpicEngine::LiveSlot* UpicEngine::acquireLiveSlot(int id)
 {
         for (auto& s : liveShift)
             if (s.id < 0) { s.id = id; return &s; }
-        if (liveShift.size() >= (size_t) kPoolCapacity) return nullptr;
+        if (liveShift.size() >= (size_t) kPoolCapacity) return reportVoiceDrop();
         liveShift.emplace_back();
         auto& s = liveShift.back();
         s.id = id;
@@ -1036,7 +1044,7 @@ UpicEngine::PmSlot* UpicEngine::acquirePmSlot(int id)
 {
         for (auto& s : pmVoices)
             if (s.id < 0) { s.id = id; s.voice = upic::phase_modulation::VoiceState {}; return &s; }
-        if (pmVoices.size() >= (size_t) kPoolCapacity) return nullptr;
+        if (pmVoices.size() >= (size_t) kPoolCapacity) return reportVoiceDrop();
         pmVoices.emplace_back();
         auto& s = pmVoices.back();
         s.id = id;
@@ -1049,7 +1057,7 @@ UpicEngine::AdditiveSlot* UpicEngine::acquireAdditiveSlot(int id)
             // The stamp is what decides a re-anchor, so an invalid one is how a recycled slot
             // says it holds no bank: the arc that takes it seeds its own partials below.
             if (s.id < 0) { s.id = id; s.shapeCount = -1; return &s; }
-        if (additiveVoices.size() >= (size_t) kPoolCapacity) return nullptr;
+        if (additiveVoices.size() >= (size_t) kPoolCapacity) return reportVoiceDrop();
         additiveVoices.emplace_back();
         auto& s = additiveVoices.back();
         s.id = id;
@@ -1664,6 +1672,14 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
         return result;
     }
 
+    // Check the widest requested file before creating any of the stems.
+    const bool stereo = ! oneChannel && (! wIds.empty() || ! sIds.empty()
+                                      || ! pmVoices.empty() || ! addBanks.empty());
+    if (! wavLengthFits (std::ceil (page.audioDurationSec() * sr), stereo ? 2 : 1, 16))
+    {
+        result.note = "RIFF WAV size limit exceeded. Lower the sample rate or shorten the page. No files written.";
+        return result;
+    }
     outDir.createDirectory();
 
     // v1.33.4 (M28): the progress runs over the voices, and the cancel stops

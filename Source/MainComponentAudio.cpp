@@ -174,6 +174,11 @@ void MainComponent::publishModelSnapshot (bool continuous)
     // audio thread only reads it (and samples the LUT once per block).
     snap->channelMix = upic::buildChannelMix (channels);
     snap->pages = pages;
+    // The loader already repairs IDs, but programmatically built pages can
+    // bypass it. Resolve before group overrides and voice lookup, off the
+    // audio thread. The first occurrence retains all existing references.
+    for (auto& page : snap->pages)
+        UpicEngine::preparePlaybackIds (page);
     snap->slots = sampleSlots; // shared buffers: only the pointers are copied
     // WP7: the sample extraction panel's A/B preview is built here, on the
     // message thread. The audio thread only reads the finished page.

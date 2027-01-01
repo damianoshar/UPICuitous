@@ -395,6 +395,11 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
             std::vector<upic::SampleSlot> noSlots;
             UpicEngine e; e.prepare (kRate, 8192);
             e.renderPageOffline (pg, upic::defaultWaveforms(), envs, noSlots, buf, kRate, 1.0f);
+            check (SelfTestAccess::activeVoiceCount (e) == 0 && buf.getMagnitude (0, buf.getNumSamples()) > 0.0f,
+                   "M85 offline additive voices produce audio without occupying live slots");
+            buf.clear();
+            e.render (pg, 0.0, upic::defaultWaveforms(), envs, noSlots,
+                      buf.getWritePointer (0), buf.getWritePointer (1), 512, 1.0f);
             const int held = SelfTestAccess::activeVoiceCount (e);
             e.reset();
             const int after = SelfTestAccess::activeVoiceCount (e);

@@ -131,6 +131,7 @@ namespace upic
 
         void markSaved() noexcept
         {
+            ++saveGeneration_;
             dirty_.store (false, std::memory_order_relaxed);
         }
 
@@ -159,6 +160,7 @@ namespace upic
             dispatcher_.beginCommand (label);
             // after the begin, so a command still open at this begin has had
             // its own close (and its own reconciliation) before this is read
+            savedAtBegin_ = cleanGeneration();
             dirtyAtBegin_ = dirty_.load (std::memory_order_relaxed);
         }
         void endCommand()
@@ -253,6 +255,7 @@ namespace upic
 
             // the state we are leaving goes onto the redo stack
             Entry current;
+            current.saved = cleanGeneration();
             current.model = capture_();
             current.label = undoLabel();
             current.bytes = estimateModelBytes (current.model);
@@ -275,6 +278,7 @@ namespace upic
             if (! restore_ (entry.model))
                 return StepResult::failed;
 
+            dirty_.store (entry.saved == 0 || entry.saved != saveGeneration_, std::memory_order_relaxed);
             return StepResult::applied;
         }
 
@@ -290,6 +294,7 @@ namespace upic
             if (redoStack_.empty()) return StepResult::nothing;
 
             Entry current;
+            current.saved = cleanGeneration();
             current.model = capture_();
             current.label = redoLabel();
             current.bytes = estimateModelBytes (current.model);
@@ -312,6 +317,7 @@ namespace upic
             if (! restore_ (entry.model))
                 return StepResult::failed;
 
+            dirty_.store (entry.saved == 0 || entry.saved != saveGeneration_, std::memory_order_relaxed);
             return StepResult::applied;
         }
 
@@ -332,6 +338,7 @@ namespace upic
         // called.
         struct Entry
         {
+            std::uint64_t saved = 0;
             upic::PieceModel model;
             juce::int64 bytes = 0;      // the size of the snapshot (the audio is shared)
             juce::String label;
@@ -342,6 +349,7 @@ namespace upic
         void commitStep (upic::PieceModel&& model, const juce::String& label)
         {
             Entry e;
+            e.saved = savedAtBegin_;
             e.model = std::move (model);
             e.label = label;
             e.bytes = estimateModelBytes (e.model);
@@ -415,6 +423,13 @@ namespace upic
         // U7a: the unsaved flag as the open command found it, for the close's
         // reconciliation. Message-thread only: begin/end are the shell's own
         // calls, never the audio thread's.
+        // Only a snapshot taken at the most recent explicit save can clear
+        // the flag. Revisions still advance on every undo and redo.
+        std::uint64_t saveGeneration_ = 0, savedAtBegin_ = 0;
+        std::uint64_t cleanGeneration() const noexcept
+        {
+            return dirty_.load (std::memory_order_relaxed) ? 0 : saveGeneration_;
+        }
         bool dirtyAtBegin_ = false;
     };
 }

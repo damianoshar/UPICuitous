@@ -351,6 +351,11 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 e.setOverloadGuardEnabled (false);
             };
 
+            {
+                UpicEngine poolTest; rawEngine (poolTest);
+                check (SelfTestAccess::voicePoolLimits (poolTest),
+                       "M82 all four voice pools report capacity plus one and reuse released slots");
+            }
             std::vector<float> past (blk, 0.0f), at (blk, 0.0f);
             int occupancy = 0, allocations = -1;
             {
@@ -362,6 +367,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 upic::allocCounting = false;
                 allocations = upic::allocCount;
                 occupancy = SelfTestAccess::activeVoiceCount (e);
+                check (e.droppedVoiceRequests() == (unsigned) over, "M82 each unvoiced request is reported");
             }
             {
                 UpicEngine e; rawEngine (e);
@@ -510,9 +516,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                    "max diff " + juce::String (diffHeld, 4) + ", peak "
                        + juce::String (peak (held, 0, half), 4));
 
-            // The pool a reset skips: ids are page-local and start again at 1 on every page, so a
-            // piece whose pages use disjoint ranges drives their union through it and a join gives
-            // none of it back.
+            // At capacity, recover stale phases across pages with disjoint ID ranges.
             {
                 UpicEngine e; rawEngine (e);
                 std::vector<float> out (256, 0.0f);
@@ -524,16 +528,14 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 e.reset();
                 e.render (b, 0.0, waves, envs, noSlots, out.data(), nullptr, 256, 1.0f);
                 const int held2 = SelfTestAccess::phaseOccupancy (e);
-                check (held2 == cap && SelfTestAccess::activeVoiceCount (e) == 0,
-                       "U15 a page join leaves every id the piece has used in the phase pool",
+                check (held2 == (int) b.arcs.size() && e.droppedVoiceRequests() == 0 && SelfTestAccess::activeVoiceCount (e) == 0,
+                       "U15 a full phase pool recycles absent IDs without dropping the new page",
                        juce::String (held2) + " phase slots for "
                            + juce::String (cap + 204) + " ids across two pages, "
                            + juce::String (SelfTestAccess::activeVoiceCount (e)) + " voices held");
             }
 
-            // And what the overflow costs: phaseFor hands out one shared scratch zeroed on every
-            // call, so the arc still sounds but its phase starts again at every block, which is the
-            // exact click v1.15 exists to prevent.
+            // Oscillators follow the same admission rule as the other pools.
             {
                 const int n = 1024;
                 upic::Page pg; pg.durationSec = 2.0;
@@ -543,6 +545,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 {
                     UpicEngine e; rawEngine (e);
                     e.render (pg, 0.0, waves, envs, noSlots, once.data(), nullptr, n, 1.0f);
+                    check (e.droppedVoiceRequests() == 1, "M82 one oscillator refused at capacity plus one");
                 }
                 {
                     UpicEngine e; rawEngine (e);
@@ -553,8 +556,8 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 double d = 0.0;
                 for (int i = n / 2; i < n; ++i)
                     d = juce::jmax (d, (double) std::abs (once[(size_t) i] - twice[(size_t) i]));
-                check (peak (once, n / 2, n / 2) > 0.001 && d > 0.001,
-                       "U15 an arc past the phase pool's reach sounds and restarts every block",
+                check (peak (once, 0, n) == 0.0 && d == 0.0,
+                       "U15 overflow is silent across block splits",
                        "peak " + juce::String (peak (once, n / 2, n / 2), 4) + ", max diff "
                            + juce::String (d, 4));
             }
@@ -1643,14 +1646,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         }
     }
 
-    // --- U31: an offline render on a live engine, and the one-argument prepare() that empties it ---
-    // UpicEngine.cpp:788 calls `prepare (rate)` with the block size omitted, :801 saves the phase pool and
-    // releases it, :824 writes the save back, and the comment above the save promises "the offline pass
-    // cannot touch the realtime voices". The order says otherwise: prepare() has already set every id to -1
-    // (:29 -> :974) before the vector is copied, so what comes back is a pool of free slots holding values
-    // nothing can name - and phaseFor zeroes a re-taken slot (:957). The export still sounds because
-    // renderPageBlocks prepares (sr, 8192) itself at UpicEngine.h:236, which is also the only thing that
-    // sizes the two buffers for an engine that never got an explicit block size.
+    // U31/M85: both completed and cancelled offline renders leave the live engine alone.
     {
         const double srD = 44100.0;
         const int blk = 2048;
@@ -1691,18 +1687,22 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         for (int i = 0; i < off.getNumSamples(); ++i)
             offPeak = juce::jmax (offPeak, (double) std::abs (off.getSample (0, i)));
 
-        check (heldBefore == 1 && heldAfter == 0 && sizeAfter == sizeBefore && sizeAfter == 1
+        check (heldBefore == 1 && heldAfter == 1 && sizeAfter == sizeBefore && sizeAfter == 1
                    && offPeak > 0.01,
-               "U31 an offline render leaves the realtime engine holding no phase ids",
+               "U31 an offline render leaves the realtime engine holding its phase id",
                juce::String (heldBefore) + " id held before the pass and " + juce::String (heldAfter)
                    + " after, pool size " + juce::String (sizeBefore) + " -> " + juce::String (sizeAfter)
                    + ", the offline page peaked " + juce::String (offPeak, 4));
 
-        check (kept == walked && walked > 0.0 && keptId < 0,
-               "U31 the offline pass keeps the phase float and loses the way back to it",
+        check (kept == walked && walked > 0.0 && keptId == a.id,
+               "U31 the offline pass preserves the phase and its voice ID",
                "slot 0 holds " + juce::String (walked, 8) + " before the pass and " + juce::String (kept, 8)
                    + " after, its id is " + juce::String (keptId));
 
+        const bool finishedExport = e.renderPageBlocks (opg, waves, envs, noSlots, nullptr, nullptr,
+            48000.0, 1.0f, 1024, [] (const juce::AudioBuffer<float>&, int) { return false; });
+        check (! finishedExport && SelfTestAccess::phaseValueAt (e, 0) == walked,
+               "M85 cancellation at another rate leaves realtime state intact");
         // the audible half: the third block after an offline render, against the same third block on an
         // engine that took nothing in between. Same page, same playhead, same call.
         std::vector<float> after ((size_t) blk, 0.0f), ref ((size_t) blk, 0.0f);
@@ -1724,8 +1724,8 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             pkAfter = juce::jmax (pkAfter, (double) std::abs (after[(size_t) i]));
             pkRef = juce::jmax (pkRef, (double) std::abs (ref[(size_t) i]));
         }
-        check (diff > 0 && first == 0,
-               "U31 the block after an offline render restarts the oscillator at phase 0",
+        check (diff == 0 && first == -1 && pkRef > 0.01,
+               "U31 the next live block matches uninterrupted playback",
                juce::String (diff) + " of " + juce::String (blk) + " samples differ, from sample "
                    + juce::String (first) + ", max diff " + juce::String (maxd, 4) + ", peaks "
                    + juce::String (pkAfter, 4) + " against " + juce::String (pkRef, 4));
@@ -1747,11 +1747,10 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         double pk2 = 0.0;
         for (int i = 0; i < off2.getNumSamples(); ++i)
             pk2 = juce::jmax (pk2, (double) std::abs (off2.getSample (0, i)));
-        check (sc0 == 0 && cb0 == 0 && keptSent == 512 && taken == 0 && pk2 > 0.01
-                   && SelfTestAccess::scratchSamples (g) == 8192
-                   && SelfTestAccess::chanBufSamples (g) == 17 * 8192,
-               "U31 the defaulted prepare sizes nothing, and the offline pass survives only because the "
-               "block loop prepares again",
+        check (sc0 == 0 && cb0 == 0 && keptSent == 0 && taken == 0 && pk2 > 0.01
+                   && SelfTestAccess::scratchSamples (g) == 0
+                   && SelfTestAccess::chanBufSamples (g) == 0,
+               "U31 exporting leaves an unprepared live engine unprepared",
                "prepare (44100.0) left scratch " + juce::String (sc0) + " and chanBuf " + juce::String (cb0)
                    + "; the refused call kept " + juce::String (keptSent) + " of 512 sentinels and took "
                    + juce::String (taken) + " slots; the offline pass peaks " + juce::String (pk2, 4)
@@ -1957,17 +1956,17 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double wildAudio = wild.audioDurationSec();
         const double wildAvg = wild.averageRate (0.0, 1.0e-4);
         check (gated.warp == upic::frequency_inspector::kMaxWarp
-                   && upic::frequency_inspector::kMaxWarp < 0.99 && wildRate < 0.0 && wildAudio > 0.0
+                   && upic::frequency_inspector::kMaxWarp < 0.99 && std::abs (wildRate - 0.01) < 1.0e-12 && wildAudio > 0.0
                    && wildAvg > 0.0 && std::abs (wildAudio - 10.693545) < 1.0e-4
                    && std::abs (wildAvg - 0.01) < 1.0e-4,
-               "U33 rateAt is the only page clock that does not clamp its warp",
+               "U33 rateAt and the other page clocks clamp out-of-range warps consistently",
                "the slider stops at " + juce::String (upic::frequency_inspector::kMaxWarp, 2)
                    + " (FrequencyInspector.h:134) and a file reading of warp 3.0 comes back "
                    + juce::String (gated.warp, 2) + " (PageCodec.h:232), so the map's 0.99 clamp keeps 0.09 of slack "
                    + "nothing in the app can reach; on a hand-built warp of 1.5 rateAt (0) is "
                    + juce::String (wildRate, 4) + " while the same page's audio length is "
                    + juce::String (wildAudio, 4) + " s and averageRate over 1e-4 s is "
-                   + juce::String (wildAvg, 6) + " - one function, two branches, opposite signs");
+                   + juce::String (wildAvg, 6) + " - both rates stay positive");
 
         // The export asks for ceil frames; the playback path asks for a floor of what is left. Both measured here.
         UpicEngine eU;
@@ -1993,14 +1992,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    + juce::String (audio, 9) + " s");
     }
 
-    // U35: the five page clocks do not agree on what "no warp" means. rateAt (Page.h:172) tests the warp against
-    // exactly zero; audioDurationSec (:195), scoreAtAudioTime (:204), audioTimeAtScore (:214) and averageRate (:230)
-    // each test |warp| < 1.0e-6. Between those two tests is a band a file can name: a page whose rate ramps from
-    // 1 - w to 1 + w and whose maps are the identity. The only place the app crosses from averageRate to rateAt is
-    // that zero-window branch, and the transport's window is chunk * rate / sr (MainComponentAudio.cpp:1625) with
-    // chunk floored at 1 (:1618) and |rate| floored at the jog's 0.05 (MainComponentMidi.cpp:358) - so it is never
-    // zero, and it is negative exactly when the page runs backwards, which is the case the branch's own comment
-    // names (:221-222) and no row had ever fed.
+    // U35/M86: the maps and the point rate use the same near-zero rule.
     {
         const double dU5 = 4.0, srU5 = 44100.0;
         const double probeU5[3] = { 0.8, 2.0, 3.2 };
@@ -2016,19 +2008,19 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double edgeDev = std::abs (edge.audioTimeAtScore (2.0) - 2.0);
         const double edgeAudio = edge.audioDurationSec();
         const double edgeRateDev = std::abs (edge.rateAt (0.0) - (1.0 - 1.0e-6));
-        check (std::abs (dzR0 - (1.0 - 5.0e-7)) < 1.0e-12 && std::abs (dzR1 - (1.0 + 5.0e-7)) < 1.0e-12
-                   && dzMapsIdle && edgeDev > 1.0e-8 && edgeDev < 1.0e-4 && edgeRateDev < 1.0e-12,
-               "U35 the four time maps call a warp of 5e-7 no warp and rateAt does not",
-               "a 4 s page at warp 0.0000005 has rateAt " + juce::String (dzR0, 9) + " at score 0 and "
-                   + juce::String (dzR1, 9) + " at score 4, while the same page's audioDurationSec is "
-                   + juce::String (dz.audioDurationSec(), 9) + ", its audioTimeAtScore (1.5) and scoreAtAudioTime "
-                   + "(1.5) return their arguments unchanged, and its averageRate over 1e-4 s of audio is "
-                   + juce::String (dz.averageRate (2.0, 1.0e-4), 9) + ". At the strict test's far side - warp "
-                   + "0.000001, where |warp| < 1.0e-6 is false - audioTimeAtScore (2.0) moves off the identity by "
-                   + juce::String (edgeDev, 12) + " s while rateAt (0) still reads " + juce::String (edge.rateAt (0.0), 9)
-                   + " and audioDurationSec measures " + juce::String (edgeAudio, 12) + ". Four clocks test "
-                   + "|warp| < 1e-6 (Page.h:195, :204, :214, :230) and one tests warp == 0.0 (:172), so every warp in "
-                   + "(0, 1e-6) is a page that states a ramping rate and never uses it");
+        check (dzR0 == 1.0 && dzR1 == 1.0 && dzMapsIdle && edgeDev > 1.0e-8
+                   && edgeDev < 1.0e-4 && edgeRateDev < 1.0e-12 && edgeAudio > 0,
+               "U35 the point rate and maps share the identity threshold");
+        for (double w : { -1.01e-6, -0.99e-6, 0.0, 0.99e-6, 1.01e-6 })
+        {
+            edge.warp = w;
+            const bool flat = std::abs (w) < 1.0e-6;
+            check ((edge.rateAt (0.0) == 1.0) == flat
+                       && (edge.audioTimeAtScore (2.0) == 2.0) == flat
+                       && std::abs (edge.scoreAtAudioTime (edge.audioTimeAtScore (2.0)) - 2.0) < 1.0e-8
+                       && std::abs (edge.scoreAtAudioTime (edge.audioDurationSec()) - dU5) < 1.0e-8,
+                   "M86 time maps agree within one sample across both warp signs");
+        }
 
         // The branch that hands the point rate over, and the window the app can actually bring to the door.
         upic::Page hot; hot.durationSec = dU5; hot.warp = 0.9;
@@ -2091,20 +2083,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const int framesScore = (int) std::ceil (dead.durationSec * srU5);
         check (std::abs (dead.warp - 5.0e-7) < 1.0e-15 && dead.durationSec == dU5 && written.hasProperty ("warp")
                    && dead.audioDurationSec() == dU5 && framesDead == 176400 && framesDead == framesScore
-                   && std::abs (dead.rateAt (0.0) - 0.9999995) < 1.0e-12
-                   && std::abs (dead.rateAt (dU5) - 1.0000005) < 1.0e-12 && dead.averageRate (2.0, blockU5) == 1.0,
-               "U35 a file can name a warp inside the dead zone, and its export is the score's length while its rate "
-                   "is not 1",
-               "PageCodec.h:232 reads warp through a finite clamp to +-0.9 and :101 writes it back whenever it is not "
-                   "exactly zero, so {\"duration\":4.0,\"warp\":0.0000005} decodes to warp "
-                   + juce::String (dead.warp, 9) + " on a page of " + juce::String (dead.durationSec, 1)
-                   + " s and re-serialises with the property present. That page's audioDurationSec is exactly "
-                   + juce::String (dead.audioDurationSec(), 9) + " s, so an export of it is " + juce::String (framesDead)
-                   + " frames - the same count the unwarped score of the same length gets - while averageRate over the "
-                   + "transport's own block window returns " + juce::String (dead.averageRate (2.0, blockU5), 9)
-                   + " and rateAt says " + juce::String (dead.rateAt (0.0), 9) + " and "
-                   + juce::String (dead.rateAt (dU5), 9) + " at its two ends. A file on disk can put both answers in "
-                   + "the same piece, and no row before this one had asked what the export does with it");
+                   && dead.rateAt (0.0) == 1.0 && dead.rateAt (dU5) == 1.0
+                   && dead.averageRate (2.0, blockU5) == 1.0,
+               "U35 a stored sub-threshold warp uses identity timing throughout");
     }
 
     // U36: op 106 of the transform strip runs Arc::retrograde (MainComponent.cpp:2000), which mirrors every point about
@@ -2520,39 +2501,25 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const upic::Arc rU8F = thruFileU8 (mkArcU8 ({ { rU8, 440.0 }, { 1801.0, 880.0 } }));
         const upic::Arc sU8F = thruFileU8 (mkArcU8 ({ { sU8, 440.0 }, { 1801.0, 880.0 } }));
         check (stepsU8 (xU8, yU8) == 1 && writeU8 (xU8) == writeU8 (yU8) && pU8.points.size() == 2
-                   && qU8.points.size() == 2 && bitsU8 (pU8.points[0].t) == bitsU8 (qU8.points[0].t)
+                   && qU8.points.size() == 2 && qU8.points[0].t == yU8
                    && pU8.points[0].t == xU8 && crowdU8 (xU8) > 1000
-                   && bitsU8 (rU8F.points[0].t) != bitsU8 (sU8F.points[0].t) && rU8F.points[0].t == rU8
-                   && sU8F.points[0].t == sU8,
-               "U38 a save merges two neighbouring events near the start of a page and keeps two a second apart, so what the file loses is sub-millisecond timing",
-               "two arcs differing only in their first time, " + juce::String (xU8, 17) + " and its next neighbour "
-                   + juce::String (yU8, 17) + " - " + juce::String (yU8 - xU8, 22) + " s apart - both write \""
-                   + writeU8 (xU8) + "\" at ArcCodec.h:91, so after arcToVar, toString, parse and arcFromVar the two"
-                     " loaded arcs hold the same first time " + juce::String (pU8.points[0].t, 17) + " and the merge"
-                     " lands on the lower of the pair. The same single-neighbour pair at 1800.5 s writes \""
-                   + writeU8 (rU8) + "\" and \"" + writeU8 (sU8) + "\", and each loaded arc keeps its own bits ("
-                   + juce::String (bitsU8 (rU8F.points[0].t)) + " against " + juce::String (bitsU8 (sU8F.points[0].t))
-                   + "). So the save does not lose time uniformly: it loses it where the times are short, which is"
-                     " where a page's transients are.");
+                   && rU8F.points[0].t == rU8 && sU8F.points[0].t == sU8,
+               "U38 exact point times survive even when neighbouring numbers share their legacy decimal");
 
         // Four: U37's hand-off, asked of the whole arc rather than of one double.
         upic::Arc tU8 = mkArcU8 ({ { 1.0 / 3.0, 333.0 }, { 2.0 / 3.0, 555.0 } });
         upic::Arc tR = tU8; tR.retrograde();
         const upic::Arc tF = thruFileU8 (tR);
         const double tsU8 = tU8.points[1].t, tdU8 = tR.points[1].t, tfU8 = tF.points[1].t;
-        check (stepsU8 (tsU8, tdU8) == 1 && bitsU8 (tfU8) != bitsU8 (tsU8) && bitsU8 (tfU8) != bitsU8 (tdU8)
-                   && stepsU8 (tsU8, tfU8) == 3 && stepsU8 (tdU8, tfU8) == 2 && tfU8 == readU8 (writeU8 (tdU8))
-                   && writeU8 (tfU8) == writeU8 (tdU8),
-               "U38 the third value survives the whole arc path too, so the time shown after reopening is neither the stored one nor the drift",
-               "the retrograde leaves slot 1 at " + juce::String (tdU8, 17) + ", one neighbour above the stored "
-                   + juce::String (tsU8, 17) + "; sent through arcToVar, toString, parse and arcFromVar the loaded slot"
-                     " 1 is " + juce::String (tfU8, 17) + " - " + juce::String (stepsU8 (tsU8, tfU8))
-                   + " neighbours above the stored value and " + juce::String (stepsU8 (tdU8, tfU8))
-                   + " above the drift, equal to neither, and re-writing it gives \"" + writeU8 (tfU8)
-                   + "\" again, so the file snaps the pair onto a third value once and keeps it. It is the same double"
-                     " the single value reaches through toString and fromString, which is what ArcCodec.h:91 and :181"
-                     " promise: the arc stores the time as a var holding a double and reads it back through the same"
-                     " serialiseDouble, so the arc adds no formatting step of its own and no rescue either.");
+        check (stepsU8 (tsU8, tdU8) == 1 && bitsU8 (tfU8) == bitsU8 (tdU8)
+                   && thruFileU8 (tF).points[1].t == tdU8,
+               "U38 two saves retain the exact retrograde time");
+        auto edited = upic::arcToVar (tR);
+        if (auto* points = edited.getProperty ("points", {}).getArray())
+            points->getReference (1).getDynamicObject()->setProperty ("t", 0.875);
+        const auto changed = upic::arcFromVar (edited);
+        check (changed.points.size() == 2 && changed.points.back().t == 0.875,
+               "M83 an external numeric time edit takes precedence over stale precision data");
 
         // Five: the two zeros. The trimer collapses an all-zero exponent, and the codec's fallback for a missing time
         // is the same number - so a lost time is not an error in this format, it is the start of the page.
@@ -2680,6 +2647,16 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         {
             renderU9 (mkArcU9 (hitV, hitV + 0.05, 233.0), bHitA);
             renderU9 (mkArcU9 (hitC, hitC + 0.05, 233.0), bHitB);
+        }
+        if (hitsU9 > 0)
+        {
+            auto exact = mkArcU9 (hitV, hitV + 0.05, 233.0);
+            for (int pass = 0; pass < 2; ++pass)
+                exact = upic::arcFromVar (juce::JSON::parse (juce::JSON::toString (upic::arcToVar (exact))));
+            std::vector<float> replay (bHitA.size(), 0.0f);
+            renderU9 (exact, replay);
+            check (exact.points.front().t == hitV && replay == bHitA,
+                   "M83 two saves preserve the onset and every rendered sample");
         }
         const double dCliff = diffU9 (bHitA, bHitB);
         const int nCliff = ndiffU9 (bHitA, bHitB);
@@ -3071,18 +3048,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      " no ULP was manufactured - the value came from the projection's own division.");
     }
 
-    // ------------------------------------------------------------------- U41: the millisecond field writes back
-    // U40 proved a save moves an onset by a sample. The view bar's numeric time field moves it further and it is a
-    // write path, not a read path: ScoreViewBar.h:160 shows the selected point as juce::String (tSec * 1000.0, 1),
-    // :80-81 fire commitTime on Return AND on focus loss, and :378 parses that text with getDoubleValue() / 1000.0.
-    // MainComponentLayout.cpp:518-525 (wired at :684) hands it to ScoreEditor::setSelectionTime at
-    // ScoreEditor.cpp:899-921, which refuses std::abs (dt) < 1e-9 at :905 and otherwise moves EVERY selected point by
-    // dt under jlimit (0.0, page->durationSec, p.t + dt) at :913, then stable_sorts them. So clicking into the box and
-    // clicking out re-quantises the arc to the 0.1 ms grid, which is 4.41 samples at 44,100 Hz - a thousand times
-    // coarser than the file's 15 places. Row one sweeps the U40 grid through the field; row two proves the identity
-    // behind it and finds that the engine's ceiling over-reads a sample for 126 of the grid's times, 33 of them
-    // survivors the field does not touch at all; row three drives the real editor and shows the visit is one-shot;
-    // row four finds the page cap clipping a tail; row five hears it and sets it against the save on the same time.
+    // U41/H20: compare the legacy display-rounding calculation with real widget callbacks.
     {
         const double srU1 = 44100.0;
         const int blkU1 = 512;
@@ -3132,6 +3098,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         auto ndiffU1 = [] (const std::vector<float>& a, const std::vector<float>& b) { int c = 0;
             for (size_t i = 0; i < a.size(); ++i) if (a[i] != b[i]) ++c; return c; };
 
+        ScoreViewBar timeBar;
+        int timeWrites = 0;
+        timeBar.onTimeEdit = [&] (double) { ++timeWrites; };
         int totU1 = 0, keptU1 = 0, movedU1 = 0, movedI0U1 = 0, movedModU1 = 0;
         int keptIntU1 = 0, keptCeilU1 = 0, ceilOverU1 = 0, ceilOverKeptU1 = 0;
         const double exU1 = (9 / 4.0 * 60.0) / 50.0;      // 2.7 s at bpm 50 beat 2.25, n = 119,070
@@ -3146,6 +3115,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                 if ((661500LL * k) % bpm) continue;
                 const double tv = (k / 4.0 * 60.0) / bpm;
                 const double fv = fieldU1 (tv);
+                timeBar.setPointFields (true, tv, 233.0);
+                timeBar.timeEdit.onReturnKey();
+                timeBar.timeEdit.onFocusLost();
                 ++totU1;
                 if (ceilU1 (tv) != sampU1 (tv)) ++ceilOverU1;
                 if (bitsU1 (fv) == bitsU1 (tv))
@@ -3168,6 +3140,11 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             }
         }
 
+        check (timeWrites == 0, "H20 unchanged Return and focus loss preserve all 2340 exact times");
+        timeBar.timeEdit.setText ("123.456", false);
+        timeBar.timeEdit.onReturnKey();
+        timeBar.timeEdit.onFocusLost();
+        check (timeWrites == 1, "H20 a typed time is submitted exactly once");
         check (totU1 == 2340 && keptU1 == 940 && movedU1 == 1400 && movedI0U1 == 1170
                    && maxBpmU1 == 189 && maxKU1 == 10 && (int) std::lround (maxShU1 * 1000.0) == 2170
                    && firstBpmU1 == 42 && firstKU1 == 1 && (int) std::lround (firstShU1 * 1000.0) == -1890,
@@ -3307,15 +3284,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                        "touches by accident.");
         }
 
-        // ---- U42: what the history does with a click the model refused, and what it gives back
-        // MainComponentLayout.cpp:518-525 opens the transaction before ScoreEditor.cpp:905 decides to refuse the commit,
-        // so a no-op click is settled by CommandDispatcher.h:97-121's demotion and DocumentSession.h:157-171's dirty
-        // restore rather than by any guard at the field itself. The precision question is the other half: the undo's
-        // restore door is loadFromVar (pieceToVar (model)) (MainComponentJobs.cpp:346) and pieceToVar carries a point
-        // time as a var double (ArcCodec.h:91), never as text - so the history can give back the ulp-off double the
-        // field destroyed, which the file door cannot (juce_String.cpp:2286-2314 prints it first). Row one counts the
-        // steps, row two reads the precision, row three the unsaved flag, row four the page cap collapsing a pair of
-        // points onto one double, row five proves on the whole grid that a visit books at most one step.
+        // U42/H20: submit explicit numeric moves and check history and save points.
         {
             const double t0U2 = (10 / 4.0 * 60.0) / 189.0;          // n = 35,000, U41's worst case
             const double t1U2 = fieldU1 (t0U2);
@@ -3442,21 +3411,17 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
 
                 check (dirtyClickU2 && backU2.size() == 2 && savedU2.size() == 2
                            && bitsU1 (atU2 (backU2, 0)) == bitsU1 (atU2 (savedU2, 0))
-                           && bitsU1 (atU2 (backU2, 1)) == bitsU1 (atU2 (savedU2, 1)) && dirtyUndoU2
+                           && bitsU1 (atU2 (backU2, 1)) == bitsU1 (atU2 (savedU2, 1)) && ! dirtyUndoU2
                            && rClickU2 == r0U2 + 1 && r1U2 == rClickU2 + 3 && r1U2 == r0U2 + 4
                            && SelfTestAccess::undoDepth (shU2) == d0U2,
-                       "U42 undoing the click leaves the piece unsaved although every time matches the saved file",
-                       "saved, clicked, undone: both point times are bit-identical to what the piece held when it was "
-                           "marked saved (" + juce::String (atU2 (backU2, 0), 17) + ", "
-                           + juce::String (atU2 (backU2, 1), 17) + "), yet the unsaved flag is up"
-                           + " and the revision moved four times - "
-                           + juce::String ((long long) r0U2) + " to " + juce::String ((long long) rClickU2)
-                           + " to " + juce::String ((long long) r1U2)
-                           + ": once for the click and three times for the undo, because loadFromVar's commitPieceModel "
-                           "marks the model changed once for the replaced piece (MainComponentPiece.cpp:169) and once "
-                           "more for the carried pitch modes (:225), and restorePieceModel marks it a third time "
-                           "unconditionally (MainComponentJobs.cpp:353). An undo is a change even when it restores the "
-                           "saved state exactly.");
+                       "U42 undoing an explicit time edit restores the exact saved state");
+                shU2.redo();
+                check (shU2.pieceHasUnsavedChanges(), "H20 redo away from the save point marks the piece changed");
+                shU2.markPieceSaved();
+                shU2.undo();
+                check (shU2.pieceHasUnsavedChanges(), "H20 a later save invalidates the previous save point");
+                shU2.redo();
+                check (! shU2.pieceHasUnsavedChanges(), "H20 redo to the new save point clears the dirty flag");
             }
 
             // row four: the cap collapses two points onto one double and undo separates them again
@@ -3605,6 +3570,19 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         // one 1024-sample block each: the shared id 7 twice, then distinct ids 7 and 8
         const upic::Page pgSharedU = pageU (a233, b587Same);
         const upic::Page pgDistinctU = pageU (a233, b587);
+        for (bool reverse : { false, true })
+        {
+            auto repair = pgSharedU;
+            if (reverse) std::reverse (repair.arcs.begin(), repair.arcs.end());
+            const int renamed = UpicEngine::preparePlaybackIds (repair);
+            UpicEngine test; prepU (test);
+            std::vector<float> output (blkU, 0.0f);
+            for (int offset : { 0, blkU / 2 })
+                test.render (repair, (double) offset / srU, wavesU, envsU, noSlotsU,
+                             output.data() + offset, nullptr, blkU / 2, 1.0f);
+            check (renamed == 1 && repair.arcs.front().id == 7 && SelfTestAccess::phaseOccupancy (test) == 2,
+                   "M84 publication separates oscillator IDs in both orders across split blocks");
+        }
         UpicEngine eSharedU, eDistinctU;
         prepU (eSharedU);
         prepU (eDistinctU);
@@ -4001,6 +3979,19 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                                sharedU44.data(), nullptr, blkU44, 1.0f);
             eDistinctU44.render (pgDistinctU44, 0.0, wavesU44, envsU44, slotsU44,
                                  distinctU44.data(), nullptr, blkU44, 1.0f);
+            for (bool reverse : { false, true })
+            {
+                auto repaired = pgSharedU44;
+                if (reverse) std::reverse (repaired.arcs.begin(), repaired.arcs.end());
+                const int changed = UpicEngine::preparePlaybackIds (repaired);
+                UpicEngine test; prepU44 (test); publishLiveU44 (test, repaired);
+                std::vector<float> out (blkU44, 0.0f);
+                for (int offset : { 0, blkU44 / 2 })
+                    test.render (repaired, (double) offset / srU44, wavesU44, envsU44, slotsU44,
+                                 out.data() + offset, nullptr, blkU44 / 2, 1.0f);
+                check (changed == 7 && SelfTestAccess::activeVoiceCount (test) == 8,
+                       "M84 publication separates sample, PM, additive and live IDs in both orders");
+            }
             const int shSmpU44 = SelfTestAccess::sampleOccupancy (eSharedU44);
             const int shPmU44  = SelfTestAccess::pmOccupancy (eSharedU44);
             const int shAddU44 = SelfTestAccess::additiveOccupancy (eSharedU44);

@@ -165,13 +165,13 @@ namespace upic
         ArcFrame frame() const { return ArcFrame { durationSec, pitchLo, pitchHi }; }
 
         // The rate at which the page's time runs at this point of the page.
-        // The integral over the page is the duration, so the page still
-        // lasts as long - the time is redistributed inside it.
+        static constexpr double warpThreshold = 1.0e-6;
+        bool hasTimeWarp() const noexcept { return std::abs (warp) >= warpThreshold; }
         double rateAt (double playhead) const
         {
-            if (warp == 0.0 || durationSec <= 0.0) return 1.0;
+            if (! hasTimeWarp() || durationSec <= 0.0) return 1.0;
             const double x = std::clamp (playhead / durationSec, 0.0, 1.0);
-            return 1.0 + warp * (2.0 * x - 1.0);
+            return 1.0 + std::clamp (warp, -0.99, 0.99) * (2.0 * x - 1.0);
         }
 
         //---------------- the page's time map (v1.33.4 / H8) ----------------
@@ -192,7 +192,7 @@ namespace upic
         double audioDurationSec() const
         {
             if (durationSec <= 0.0) return 0.0;
-            if (std::abs (warp) < 1.0e-6) return durationSec;
+            if (! hasTimeWarp()) return durationSec;
             const double w = std::clamp (warp, -0.99, 0.99);
             return durationSec / (2.0 * w) * std::log ((1.0 + w) / (1.0 - w));
         }
@@ -201,7 +201,7 @@ namespace upic
         double scoreAtAudioTime (double audioSec) const
         {
             if (durationSec <= 0.0) return 0.0;
-            if (std::abs (warp) < 1.0e-6) return audioSec;
+            if (! hasTimeWarp()) return audioSec;
             const double w = std::clamp (warp, -0.99, 0.99);
             const double e = std::exp (2.0 * w * audioSec / durationSec);
             return durationSec / (2.0 * w) * (1.0 - w) * (e - 1.0);
@@ -211,7 +211,7 @@ namespace upic
         double audioTimeAtScore (double scoreSec) const
         {
             if (durationSec <= 0.0) return 0.0;
-            if (std::abs (warp) < 1.0e-6) return scoreSec;
+            if (! hasTimeWarp()) return scoreSec;
             const double w = std::clamp (warp, -0.99, 0.99);
             const double x = std::clamp (scoreSec / durationSec, 0.0, 1.0);
             return durationSec / (2.0 * w) * std::log ((1.0 - w + 2.0 * w * x) / (1.0 - w));
@@ -227,7 +227,7 @@ namespace upic
         double averageRate (double scorePos, double audioSec) const
         {
             if (durationSec <= 0.0 || audioSec == 0.0) return rateAt (scorePos);
-            if (std::abs (warp) < 1.0e-6) return 1.0;
+            if (! hasTimeWarp()) return 1.0;
             const double a0 = audioTimeAtScore (scorePos);
             const double s1 = scoreAtAudioTime (a0 + audioSec);
             return (s1 - scorePos) / audioSec;

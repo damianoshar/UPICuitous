@@ -391,10 +391,11 @@ void upic::runPieceStateChecks (upic::SelfTest& t)
                 check (countArcs (mc.pieceToVar()) == before,
                        "the undo takes the stroke away",
                        juce::String (countArcs (mc.pieceToVar())));
-                // the piece on the screen is not what is on the disk any
-                // more, so the app must ask before it closes
-                check (mc.pieceHasUnsavedChanges(),
-                       "the undone piece counts as unsaved");
+                check (! mc.pieceHasUnsavedChanges(),
+                       "undoing the only stroke returns to the loaded save point");
+                mc.redo();
+                check (mc.pieceHasUnsavedChanges() && countArcs (mc.pieceToVar()) == before + 1,
+                       "redoing the stroke leaves the loaded save point");
             }
         }
     }
@@ -1069,6 +1070,14 @@ void upic::runExportChecks (upic::SelfTest& t)
                   + "(MainComponent.h:514 takes it from the device); the refusal returns at :1496 before the "
                   + "TemporaryFile at :1499, so " + juce::String (leftovers) + " files are left behind.");
 
+        juce::TemporaryFile existing (".wav");
+        const auto target = existing.getFile();
+        const bool seeded = target.replaceWithText ("existing");
+        const bool refused = ! stereoFits && ! writePageToWavFile (target, pg, waves, envs, noSlots, 192000.0, 0.5f);
+        check (seeded && refused && target.loadFileAsString() == "existing"
+                   && wavLengthFits (stereoBound - 1) && wavLengthFits (stereoBound)
+                   && ! wavLengthFits (stereoBound + 1),
+               "M87 the RIFF limit is inclusive and refusal leaves an existing destination intact");
         const auto hdrTarget = dir.getChildFile ("upic_u34_header.wav");
         hdrTarget.deleteFile();
         juce::AudioBuffer<float> buf (2, 1000);
