@@ -8963,6 +8963,9 @@ public:
                 return false;
             };
             const auto previewShown = selectedForMesh && lab->toggleTupletMeshPreviewForTest()
+                && view.saveEventTimingCsv (meshTiming.getFile(), true)
+                && meshTiming.getFile().loadFileAsString().contains ("2,900001," + juce::String (meshNote.voiceId)
+                    + ",note,9,2,")
                 && timingMatches ({9, 2})
                 && view.scoreMatrix().count (RationalBeatTime (9, 2)) == 1
                 && view.selectedEvents().size() == 2 && document.identity() == beforeMesh
@@ -16232,6 +16235,20 @@ private:
             "1,1,2,note,1,1,1,1,1000000,2000000,1000000\n"
             "1,3,2,note,5,2,1,2,3000000,4000000,1000000\n"
             "1,4,1,note,10,3,1,3,4666667,5333333,666666\n");
+        view.selectEventForTest (false, 3);
+        view.selectEventForTest (false, 1, true);
+        const auto selected = view.selectedEvents();
+        const auto originalId = doc.identity();
+        ok = ok && view.saveEventTimingCsv (output.getFile(), true)
+            && output.getFile().loadFileAsString().replace ("\r\n", "\n")
+                == "layer,event_id,voice,kind,onset_n,onset_d,duration_n,duration_d,onset_us,release_us,duration_us\n"
+                   "1,2,1,note,1,1,2,1,1000000,4000000,3000000\n"
+                   "1,4,1,note,10,3,1,3,4666667,5333333,666666\n"
+            && view.selectedEvents() == selected && doc.identity() == originalId;
+        const auto priorExport = output.getFile().loadFileAsString();
+        view.clearSelection();
+        ok = ok && ! view.saveEventTimingCsv (output.getFile(), true)
+            && output.getFile().loadFileAsString() == priorExport;
         score.events.resize (1);
         score.events.front().chord = {{72}};
         score.secondLayer = score.events;
@@ -16240,8 +16257,16 @@ private:
         view.setComposition (&score);
         ok = ok && view.saveEventTimingCsv (output.getFile())
             && output.getFile().loadFileAsString().contains ("1,1,2,chord,1,1,1,1,500000,1000000,500000\n2,1,2,rest,");
+        view.selectEventForTest (true, 0);
+        ok = ok && view.saveEventTimingCsv (output.getFile(), true)
+            && ! output.getFile().loadFileAsString().contains (",chord,")
+            && output.getFile().loadFileAsString().contains ("2,1,2,rest,1,1,1,1,500000,1000000,500000");
+        view.selectEventForTest (false, 0, true);
+        ok = ok && view.saveEventTimingCsv (output.getFile(), true)
+            && output.getFile().loadFileAsString().replace ("\r\n", "\n").contains (
+                "1,1,2,chord,1,1,1,1,500000,1000000,500000\n2,1,2,rest,");
         if (! ok)
-            std::cout << "FAIL score event timing CSV across tempo changes or layers\n";
+            std::cout << "FAIL score event timing CSV across tempo changes, selections or layers\n";
         return ok;
     }
 

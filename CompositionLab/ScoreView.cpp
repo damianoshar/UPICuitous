@@ -289,18 +289,32 @@ double ScoreView::elapsedSeconds (double beat) const
     return tempo.seconds + (beat - tempo.beat) * 60.0 / tempo.bpm;
 }
 
-bool ScoreView::saveEventTimingCsv (const juce::File& target) const
+bool ScoreView::saveEventTimingCsv (const juce::File& target, bool selectionOnly) const
 {
     if (! composition || target.isDirectory())
         return false;
 
     struct Row { const guerrero::MusicalEvent* event; int layer; };
     std::vector<Row> rows;
-    rows.reserve (composition->events.size() + composition->secondLayer.size());
-    for (const auto& event : composition->events)
-        rows.push_back ({&event, 1});
-    for (const auto& event : composition->secondLayer)
-        rows.push_back ({&event, 2});
+    std::set<std::pair<bool, guerrero::EventId>> pending;
+    if (selectionOnly)
+    {
+        if (selection.empty())
+            return false;
+        for (const auto& ref : selection)
+            pending.emplace (ref.secondLayer, ref.id);
+    }
+    rows.reserve (selectionOnly ? pending.size() : composition->events.size() + composition->secondLayer.size());
+    const auto collect = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+            if (! selectionOnly || pending.erase ({secondLayer, event.id}))
+                rows.push_back ({&event, secondLayer ? 2 : 1});
+    };
+    collect (composition->events, false);
+    collect (composition->secondLayer, true);
+    if (! pending.empty())
+        return false;
     std::stable_sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b)
     {
         return std::tie (a.event->startTime, a.event->voiceId, a.layer, a.event->id)

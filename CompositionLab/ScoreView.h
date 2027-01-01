@@ -128,7 +128,7 @@ public:
 
     // Seconds since playback began. A negative value hides the playhead.
     void setPlayheadSeconds (double seconds);
-    bool saveEventTimingCsv (const juce::File& target) const;
+    bool saveEventTimingCsv (const juce::File& target, bool selectionOnly = false) const;
     float playheadXForTest() const { return xForTime (playheadBeat); }
 
     struct RhythmAddress
