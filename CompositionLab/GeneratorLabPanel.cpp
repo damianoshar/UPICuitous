@@ -9337,6 +9337,14 @@ bool GeneratorLabPanel::loadGeneratorSettings (const juce::File& file)
         // Settings written before a control was added use its descriptor default.
         if (! values.hasProperty (key))
         {
+            // Existing score grafts counted each tone when sizing adjacent strokes.
+            if (id == "l-system" && spec.key == "lsystemGraftOneStep"
+                && std::any_of (std::begin (graftKeys), std::end (graftKeys), [&] (const auto* slot)
+                    { return values.getProperty (juce::Identifier (slot), {}).toString().trim().startsWith ("score:"); }))
+            {
+                params.emplace (spec.key, GeneratorParam::makeBoolean (false));
+                continue;
+            }
             const auto fallback = spec.kind == Kind::Boolean ? GeneratorParam::makeBoolean (spec.defaultBoolean)
                 : spec.kind == Kind::Integer ? GeneratorParam::makeInteger ((std::int64_t) spec.defaultValue)
                 : spec.kind == Kind::Text ? GeneratorParam::makeText (spec.defaultText)

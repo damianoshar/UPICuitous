@@ -5037,6 +5037,31 @@ public:
             if (! voicesOk)
                 std::cout << "FAIL captured graft voices, Station filter or voice limit\n";
             ok = ok && voicesOk;
+            const auto hasStroke = [&] (int beats)
+            {
+                const auto* preview = recipeReader.previewEvents();
+                return preview && preview->size() == 3 && std::count_if (preview->begin(), preview->end(),
+                    [beats] (const auto& note) { return note.materialId != 9 && note.materialId != 17
+                        && note.duration == RationalBeatTime (beats, 1); }) == 1;
+            };
+            auto previousSettings = juce::JSON::parse (graftRecipe.getFile().loadFileAsString());
+            juce::TemporaryFile olderGraft (".json");
+            bool mixedOk = recipeReader.getParameterBooleanForTest ("lsystemGraftOneStep")
+                && recipeReader.setParameterText ("axiom", "BF") && hasStroke (2)
+                && recipeReader.setParameterBoolean ("lsystemGraftOneStep", false) && hasStroke (1);
+            if (auto* values = previousSettings["parameters"].getDynamicObject())
+            {
+                values->removeProperty ("lsystemGraftOneStep");
+                values->setProperty ("axiom", "BF");
+                mixedOk = mixedOk && olderGraft.getFile().replaceWithText (juce::JSON::toString (previousSettings))
+                    && recipeReader.loadGeneratorSettingsForTest (olderGraft.getFile())
+                    && ! recipeReader.getParameterBooleanForTest ("lsystemGraftOneStep") && hasStroke (1);
+            }
+            else
+                mixedOk = false;
+            if (! mixedOk)
+                std::cout << "FAIL mixed graft step length or old settings fallback\n";
+            ok = recipeReader.loadGeneratorSettingsForTest (graftRecipe.getFile()) && mixedOk && ok;
             auto invalidRecipe = juce::JSON::parse (graftRecipe.getFile().loadFileAsString());
             if (auto* values = invalidRecipe["parameters"].getDynamicObject())
                 values->setProperty ("graftB", 3);
