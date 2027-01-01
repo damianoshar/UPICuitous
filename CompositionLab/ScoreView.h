@@ -44,7 +44,7 @@ public:
     void setShowDurationOverview (bool on) { showDurationOverview = on; repaint(); }
     void setPitchLines (bool on) { pitchLines = on; repaint(); }
     bool showsPitchLines() const noexcept { return pitchLines; }
-    void setDurationLines (bool on) { durationLines = on; repaint(); }
+    void setDurationLines (bool on) { durationLines = on; refreshHoveredEvent(); }
     bool showsDurationLines() const noexcept { return durationLines; }
     bool showsDurationOverview() const noexcept { return showDurationOverview; }
     juce::Rectangle<float> durationOverviewBoundsForTest() const { return durationOverviewArea(); }
@@ -276,6 +276,7 @@ private:
     juce::Rectangle<float> bottomMeasureBarArea() const;
     void drawBottomMeasureBar (juce::Graphics&, juce::Rectangle<float>) const;
     juce::Rectangle<float> durationOverviewArea() const;
+    juce::Rectangle<float> durationGraceRing (const guerrero::MusicalEvent&, juce::Rectangle<float>) const;
     juce::Rectangle<float> durationLaneBounds (const guerrero::MusicalEvent&, juce::Rectangle<float> area,
                                                 bool compact) const;
     void drawPitchLines (juce::Graphics&, const guerrero::MusicalEvent&) const;

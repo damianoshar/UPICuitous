@@ -9730,7 +9730,36 @@ public:
             overviewHit = overviewHit && view.eventReadoutForTest().contains ("Grace");
             view.setShowSecondLayer (true);
             overviewHit = overviewHit && view.eventReadoutForTest().contains ("Layer 2");
+            view.setDurationLines (true);
+            const auto ringInk = [] (const juce::Image& image, juce::Point<int> centre)
+            {
+                const auto green = [&] (int dx, int dy)
+                {
+                    const auto pixel = image.getPixelAt (centre.x + dx, centre.y + dy);
+                    return pixel.getGreen() > pixel.getRed() + 40 && pixel.getGreen() > pixel.getBlue() + 30;
+                };
+                return green (-3, 0) && green (2, 0) && ! green (0, 0);
+            };
+            const juce::Point<int> overviewRing {(int) view.eventBounds (1).getX() + 3,
+                                                (int) (lanes.getY() + lanes.getHeight() * 0.75f) - 6};
+            bool ringsOk = ringInk (render(), overviewRing)
+                && hover (overviewRing.toFloat()).contains ("Grace") && view.verticalStaffBeat() == time;
             view.setShowDurationOverview (false);
+            view.setShowPitch (false);
+            const auto ring = view.eventBounds (2);
+            ringsOk = ringsOk && ring.getWidth() == 6.0f && ring.getHeight() == 6.0f
+                && ringInk (render(), ring.getCentre().toInt())
+                && hover (ring.getCentre()).contains ("Grace")
+                && hover ({ring.getCentreX(), view.eventBounds (1).getCentreY()}).contains ("Layer 2");
+            view.setShowGraceNotes (false);
+            ringsOk = ringsOk && view.eventBounds (2).isEmpty() && ! ringInk (render(), ring.getCentre().toInt());
+            view.setShowGraceNotes (true);
+            view.setDurationLines (false);
+            view.setShowPitch (true);
+            ringsOk = ringsOk && view.eventBounds (2).getCentre() == graceHead;
+            if (! ringsOk)
+                std::cout << "FAIL duration grace rings, onset, overlap or visibility\n";
+            ok = ok && ringsOk;
             if (! overviewHit)
                 std::cout << "FAIL duration overview hit after layer or grace visibility change\n";
             ok = ok && overviewHit;

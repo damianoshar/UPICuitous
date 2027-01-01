@@ -930,6 +930,29 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
     if (composition == nullptr)
         return false;
     const auto overview = durationOverviewArea();
+    // A ring sits above the line but inside the sounding note's pick area.
+    // Prefer a direct hit on the ring, even if the sustained note comes later.
+    if (durationLines && showGraceNotes && (overview.contains (pos) || (! showPitch && ! showStaff)))
+    {
+        const auto area = overview.contains (pos) ? overview : plotArea();
+        const auto hitRing = [&] (const auto& events, bool overlay)
+        {
+            for (int i = (int) events.size() - 1; i >= 0; --i)
+            {
+                const auto& event = events[(size_t) i];
+                if (event.isGraceNote() && eventIsVisible (event, overlay)
+                    && durationGraceRing (event, area).contains (pos))
+                {
+                    index = i;
+                    secondLayer = overlay;
+                    return true;
+                }
+            }
+            return false;
+        };
+        if ((showSecondLayer && hitRing (composition->secondLayer, true)) || hitRing (composition->events, false))
+            return true;
+    }
     const auto contains = [this, pos, overview] (const guerrero::MusicalEvent& event)
     {
         if (overview.contains (pos))
@@ -937,6 +960,8 @@ bool ScoreView::findEventAt (juce::Point<float> pos, bool& secondLayer,
         const auto bounds = eventRect (event);
         if (bounds.isEmpty())
             return false;
+        if (durationLines && event.isGraceNote() && ! showPitch && ! showStaff)
+            return bounds.contains (pos);
         if (bounds.expanded (4.0f).contains (pos))
             return true;
         if (! showStaff && ! showPitch)
@@ -2048,6 +2073,9 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     {
         if (! showGraceNotes || event.isRest() || x0 < plot.getX() || x0 > plot.getRight())
             return {};
+        if (! showPitch && ! showStaff)
+            if (const auto ring = durationGraceRing (event, plot); ! ring.isEmpty())
+                return ring;
         const int voice = (int) event.voiceId;
         const float laneHeight = plot.getHeight() / (float) juce::jmax (size_t {1}, voices.size());
         const float y = showStaff ? staffY (event.pitch->value, voice, event.prefersFlats())
@@ -2077,11 +2105,37 @@ juce::Rectangle<float> ScoreView::eventRect (const guerrero::MusicalEvent& event
     return durationLaneBounds (event, plot, false);
 }
 
+juce::Rectangle<float> ScoreView::durationGraceRing (const guerrero::MusicalEvent& event,
+                                                     juce::Rectangle<float> area) const
+{
+    if (! durationLines || ! showGraceNotes || ! event.isGraceNote() || ! event.pitch || area.getWidth() < 6.0f)
+        return {};
+    const auto x = xForTime (event.startTime.toDouble());
+    if (x < area.getX() || x > area.getRight())
+        return {};
+    const auto height = area.getHeight() / (float) std::max (size_t {1}, voices.size());
+    const bool labels = showDynamics && dynamicsBesideNotes;
+    const auto available = labels ? height - kDynamicLabelHeight - 3.0f : height;
+    if (available < 14.0f)
+        return {};
+    const auto top = area.getY() + (float) voiceIndex ((int) event.voiceId) * height;
+    const auto y = std::max (top, std::floor (top + available * 0.5f) - 9.0f);
+    return {std::min (std::floor (x), area.getRight() - 6.0f), y, 6.0f, 6.0f};
+}
+
+static void drawGraceRing (juce::Graphics& g, juce::Rectangle<float> ring)
+{
+    g.setColour (juce::Colour (0xff61d879));
+    g.drawEllipse (ring.reduced (0.6f), 1.2f);
+}
+
 juce::Rectangle<float> ScoreView::durationLaneBounds (const guerrero::MusicalEvent& event,
                                                       juce::Rectangle<float> area, bool compact) const
 {
     if (event.isGraceNote() && ! showGraceNotes)
         return {};
+    if (const auto ring = durationGraceRing (event, area); ! ring.isEmpty())
+        return ring;
     const auto start = event.startTime.toDouble();
     const auto x0 = xForTime (start);
     const auto x1 = xForTime (start + event.duration.toDouble());
@@ -2185,7 +2239,9 @@ void ScoreView::drawDurationOverview (juce::Graphics& g, juce::Rectangle<float> 
             if (! area.intersects (bounds))
                 continue;
             g.setColour (eventColour (event, juce::Colour (0xffd0d4de), secondLayer));
-            if (durationLines && event.pitch && ! event.isGraceNote())
+            if (event.isGraceNote() && ! durationGraceRing (event, area).isEmpty())
+                drawGraceRing (g, bounds);
+            else if (durationLines && event.pitch && ! event.isGraceNote())
                 drawDurationLine (g, event, bounds, area, secondLayer);
             else if (secondLayer && bounds.getHeight() > 2.0f)
                 g.drawRect (bounds, 1.0f);
@@ -2339,7 +2395,10 @@ void ScoreView::drawGraceNote (juce::Graphics& g, const guerrero::MusicalEvent& 
         }
     };
     g.setColour (colour);
-    drawHead (box.getCentreY() + 1.0f, *event.pitch);
+    if (! showStaff && ! showPitch && ! durationGraceRing (event, plotArea()).isEmpty())
+        drawGraceRing (g, box);
+    else
+        drawHead (box.getCentreY() + 1.0f, *event.pitch);
     if (showStaff || showPitch)
         for (const auto& pitch : displayedChordTones (event))
             drawHead (showStaff ? staffY (pitch.value, (int) event.voiceId, event.prefersFlats())
