@@ -1815,12 +1815,28 @@ public:
                                     && label->findColour (juce::Label::textColourId) == familyAccent (*copperTile);
                     pickerOk = showsStrongLine (*hydrogenTile) && ! showsStrongLine (*missingTile)
                         && copperLabelMatches
+                        && hydrogenTile->getTooltip().contains ("1 Hydrogen   1.0080   Gas")
+                        && copperTile->getTooltip().contains ("29 Copper   63.55   Solid")
+                        && missingTile->getTooltip().contains ("118 Oganesson   295.216   Predicted gas")
                         && hydrogenTile->getTitle() == "1 Hydrogen, Other nonmetal"
                         && copperTile->getTitle() == "29 Copper, Transition metal"
                         && missingTile->getTitle() == "118 Oganesson, Noble gas"
                         && familyAccent (*copperTile) == familyAccent (*ironTile)
                         && familyAccent (*copperTile) != familyAccent (*hydrogenTile)
                         && panel->previewHashForTest() == hydrogen;
+                    auto* mercuryTile = findLabButton (picker, "Hg");
+                    const auto factsArea = juce::Rectangle<int> (picker.getWidth() / 6, 36, picker.getWidth() / 3, 70);
+                    const auto originalFacts = picker.createComponentSnapshot (factsArea);
+                    if (mercuryTile != nullptr)
+                        static_cast<juce::Component*> (mercuryTile)->focusGained (juce::Component::focusChangedByTabKey);
+                    const auto changedFacts = picker.createComponentSnapshot (factsArea);
+                    bool updated = false;
+                    for (int y = 0; y < originalFacts.getHeight(); ++y)
+                        for (int x = 0; x < originalFacts.getWidth(); ++x)
+                            updated |= originalFacts.getPixelAt (x, y) != changedFacts.getPixelAt (x, y);
+                    pickerOk = pickerOk && updated && mercuryTile && mercuryTile->getTooltip().contains ("200.59   Liquid")
+                        && panel->previewHashForTest() == hydrogen;
+                    static_cast<juce::Component*> (hydrogenTile)->focusGained (juce::Component::focusChangedByTabKey);
                     auto* compare = findLabButton (picker, "Compare spectra");
                     if (compare != nullptr)
                     {
@@ -1830,7 +1846,7 @@ public:
                             picker.setSize (width, 468);
                             const auto image = hydrogenTile->createComponentSnapshot (hydrogenTile->getLocalBounds());
                             const auto offset = std::log (656.3 / 100.0) / std::log (20.0);
-                            const int y = image.getHeight() - 16 - juce::roundToInt (offset * (image.getHeight() - 17));
+                            const int y = image.getHeight() - 28 - juce::roundToInt (offset * (image.getHeight() - 29));
                             const auto red = juce::Colour (0xfff90000);
                             const auto stack = picker.createComponentSnapshot (picker.getLocalBounds());
                             const int previewY = picker.getHeight() - 61 - juce::roundToInt (offset * (picker.getHeight() - 121));

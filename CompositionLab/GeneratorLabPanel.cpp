@@ -5337,6 +5337,44 @@ ElementFamily elementFamily (int atomicNumber)
     }
 }
 
+// PubChem periodic table, AtomicWeight and StandardState, in atomic number order.
+// https://pubchem.ncbi.nlm.nih.gov/rest/pug/periodictable/JSON
+constexpr std::array elementWeights {
+    "1.0080", "4.00260", "7.0", "9.012183", "10.81", "12.011", "14.007", "15.999",
+    "18.99840316", "20.180", "22.9897693", "24.305", "26.981538", "28.085", "30.97376200", "32.07",
+    "35.45", "39.9", "39.0983", "40.08", "44.95591", "47.867", "50.9415", "51.996",
+    "54.93804", "55.84", "58.93319", "58.693", "63.55", "65.4", "69.723", "72.63",
+    "74.92159", "78.97", "79.90", "83.80", "85.468", "87.62", "88.90584", "91.22",
+    "92.90637", "95.95", "96.906366", "101.1", "102.9055", "106.42", "107.868", "112.41",
+    "114.818", "118.71", "121.760", "127.6", "126.9045", "131.29", "132.9054520", "137.33",
+    "138.9055", "140.116", "140.90766", "144.24", "144.91275", "150.4", "151.964", "157.25",
+    "158.92535", "162.500", "164.93033", "167.26", "168.93422", "173.05", "174.9667", "178.49",
+    "180.9479", "183.84", "186.207", "190.2", "192.22", "195.08", "196.96657", "200.59",
+    "204.383", "207", "208.98040", "208.982429", "209.98715", "222.01757", "223.019734", "226.025407",
+    "227.027750", "232.038", "231.03588", "238.0289", "237.048170", "244.064192", "243.061381", "247.07035",
+    "247.07031", "251.07958", "252.0829", "257.09509", "258.09843", "259.10099", "266.120", "267.122",
+    "268.126", "269.128", "270.133", "271.137", "278.157", "282.166", "282.170", "286.179",
+    "286.183", "291.195", "286.190", "293.205", "294.211", "295.216"
+};
+static_assert (elementWeights.size() == guerrero::generator::elementSpectra.size());
+
+constexpr std::array<ElementFamily, 4> stateLegend {{
+    {"Gas", 0xffec94ff}, {"Liquid", 0xffff7777}, {"Solid", 0xffeeeeee}, {"Predicted", 0xff86e778}
+}};
+
+size_t elementState (int number)
+{
+    switch (number)
+    {
+        case 1: case 2: case 7: case 8: case 9: case 10: case 17: case 18: case 36: case 54: case 86:
+            return 0;
+        case 35: case 80:
+            return 1;
+        default:
+            return number >= 110 ? 3 : 2;
+    }
+}
+
 class ElementPicker final : public juce::Component
 {
     class ElementTile final : public juce::TextButton
@@ -5347,6 +5385,12 @@ class ElementPicker final : public juce::Component
         {
             atomicNumber = juce::String (number);
             elementName = element.name;
+            const auto state = stateLegend[elementState (number)];
+            stateColour = juce::Colour (state.accent);
+            const juce::String weight (elementWeights[(size_t) number - 1]);
+            shortWeight = juce::String (weight.getDoubleValue(), 3).trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+            const auto phase = number >= 110 ? (number == 118 ? "Predicted gas" : "Predicted solid") : state.name;
+            facts = atomicNumber + " " + elementName + "   " + weight + "   " + phase;
             accent = juce::Colour (family.accent);
             using namespace guerrero::generator;
             if (*element.wavelengthsNm == '\0')
@@ -5368,7 +5412,8 @@ class ElementPicker final : public juce::Component
         }
 
         bool stacked = false;
-        juce::String elementName;
+        juce::String elementName, facts;
+        juce::Colour stateColour;
 
         juce::String countText() const
         {
@@ -5403,6 +5448,7 @@ class ElementPicker final : public juce::Component
                 auto bounds = getLocalBounds();
                 g.setColour (juce::Colours::white);
                 g.setFont (11.0f);
+                g.drawFittedText (atomicNumber, bounds.removeFromBottom (12), juce::Justification::centred, 1);
                 g.drawFittedText (getButtonText(), bounds.removeFromBottom (14), juce::Justification::centred, 1);
                 drawStack (g, bounds.reduced (1));
                 return;
@@ -5419,7 +5465,14 @@ class ElementPicker final : public juce::Component
             g.setColour (findColour (juce::TextButton::textColourOffId));
             g.setFont (12.0f);
             g.drawText (getButtonText(), header, juce::Justification::centred);
-            const auto plot = area.reduced (3.0f, 3.0f);
+            if (area.getWidth() >= 32 && area.getHeight() >= 20)
+            {
+                g.setColour (stateColour);
+                g.setFont (10.0f);
+                g.drawFittedText (shortWeight, area.removeFromBottom (11).toNearestInt(),
+                                  juce::Justification::centred, 1);
+            }
+            const auto plot = area.reduced (3.0f, 2.0f);
             g.setColour (juce::Colour (0xff171b24));
             g.fillRect (plot);
             for (const auto& line : lines)
@@ -5438,7 +5491,7 @@ class ElementPicker final : public juce::Component
 
         std::vector<guerrero::generator::SpectralLine> lines;
         int strongest = 0;
-        juce::String atomicNumber;
+        juce::String atomicNumber, shortWeight;
         juce::Colour accent;
     };
 
@@ -5475,7 +5528,7 @@ public:
             const auto description = *element.wavelengthsNm == '\0'
                 ? "Requires custom wavelengths"
                 : (*element.stage == '\0' ? "Original preset" : juce::String ("Preset, spectrum ") + element.stage);
-            button.setTooltip (button.getTitle() + " · " + description);
+            button.setTooltip (button.facts + "   " + family.name + "   " + description);
             if (*element.wavelengthsNm == '\0')
             {
                 button.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa4a8ba));
@@ -5499,10 +5552,27 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        if (! compare.getToggleState())
-            return;
-        auto area = previewArea;
         const auto& tile = buttons[previewIndex];
+        if (! compare.getToggleState())
+        {
+            // Use the gap above the transition metals, even at the narrowest picker size.
+            auto gap = juce::Rectangle<int>::leftTopRightBottom (
+                buttons[3].getRight() + 4, buttons[0].getY(), buttons[4].getX() - 4, buttons[3].getBottom());
+            auto legend = gap.removeFromTop (24);
+            g.setFont (13.0f);
+            for (const auto& state : stateLegend)
+            {
+                g.setColour (juce::Colour (state.accent));
+                g.drawFittedText (state.name, legend.removeFromLeft (gap.getWidth() / 4),
+                                  juce::Justification::centred, 1);
+            }
+            g.setColour (tile.stateColour);
+            g.drawFittedText (tile.facts, gap.removeFromTop (23), juce::Justification::centred, 1);
+            g.setColour (juce::Colours::white);
+            g.drawFittedText (tile.countText(), gap, juce::Justification::centredTop, 1);
+            return;
+        }
+        auto area = previewArea;
         g.setColour (juce::Colours::white);
         g.setFont (14.0f);
         g.drawFittedText (tile.elementName, area.removeFromTop (24), juce::Justification::centred, 1);
