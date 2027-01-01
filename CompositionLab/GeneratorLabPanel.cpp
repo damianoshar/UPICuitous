@@ -5602,9 +5602,9 @@ class ElementPicker final : public juce::Component
     {
     public:
         void setPreset (const guerrero::generator::ElementSpectrum& element, int number,
-                        const ElementFamily& family, bool expanded, bool wide)
+                        const ElementFamily& family, bool expanded, bool wide, bool complete)
         {
-            wideRange = wide;
+            wideRange = wide || complete;
             atomicNumber = juce::String (number);
             elementName = element.name;
             const auto state = stateLegend[elementState (number)];
@@ -5621,7 +5621,8 @@ class ElementPicker final : public juce::Component
             lines = SpectraToPitchGenerator::resolveLines (
                 {{"element", GeneratorParam::makeText (element.symbol)},
                  {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)},
-                 {"wideSpectrum", GeneratorParam::makeBoolean (wide)}}, error);
+                 {"wideSpectrum", GeneratorParam::makeBoolean (wide)},
+                 {"completeSpectrum", GeneratorParam::makeBoolean (complete)}}, error);
             for (const auto& line : lines)
                 strongest = std::max (strongest, line.relativeIntensity);
         }
@@ -5719,7 +5720,7 @@ class ElementPicker final : public juce::Component
     };
 
 public:
-    ElementPicker (std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide)
+    ElementPicker (std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide, bool complete)
     {
         hint.setText (presetsOnly ? "Choose an element with a preset spectrum."
                                   : "Choose an element. Empty plots require custom wavelengths.",
@@ -5740,13 +5741,14 @@ public:
         }
         for (size_t i = 0; i < buttons.size(); ++i)
         {
-            const auto& element = wide ? guerrero::generator::wideElementSpectra[i]
+            const auto& element = complete ? guerrero::generator::completeElementSpectra[i]
+                                 : wide ? guerrero::generator::wideElementSpectra[i]
                                  : expanded ? guerrero::generator::expandedElementSpectra[i]
                                            : guerrero::generator::elementSpectra[i];
             auto& button = buttons[i];
             const auto number = (int) i + 1;
             const auto family = elementFamily (number);
-            button.setPreset (element, number, family, expanded, wide);
+            button.setPreset (element, number, family, expanded, wide, complete);
             button.setButtonText (element.symbol);
             button.setTitle (juce::String (number) + " " + element.name + ", " + family.name);
             const auto description = *element.wavelengthsNm == '\0'
@@ -5882,9 +5884,9 @@ private:
     std::array<ElementTile, guerrero::generator::elementSpectra.size()> buttons;
 };
 
-void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide)
+void openPeriodicTable (juce::Component& target, std::function<void (int)> select, bool presetsOnly, bool expanded, bool wide, bool complete)
 {
-    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly, expanded, wide);
+    auto picker = std::make_unique<ElementPicker> (std::move (select), presetsOnly, expanded, wide, complete);
     const auto display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (target.getScreenBounds());
     const auto width = display != nullptr
         ? juce::jlimit (400, 710, juce::roundToInt (display->userBounds.getWidth()) - 32) : 710;
@@ -8270,7 +8272,8 @@ void GeneratorLabPanel::showElementPicker()
     {
         if (safe != nullptr)
             safe->pickElement (atomicNumber);
-    }, false, params.at ("expandedSpectrum").boolean, params.at ("wideSpectrum").boolean);
+    }, false, params.at ("expandedSpectrum").boolean, params.at ("wideSpectrum").boolean,
+       params.at ("completeSpectrum").boolean);
 }
 
 void GeneratorLabPanel::showSpectrumChart()
@@ -8288,7 +8291,8 @@ void GeneratorLabPanel::showSpectrumChart()
     const auto safe = juce::Component::SafePointer<GeneratorLabPanel> (this);
     const bool eliminateRepeated = params.at ("eliminateRepeated").boolean;
     const bool expanded = params.at ("expandedSpectrum").boolean;
-    const bool wide = params.at ("wideSpectrum").boolean;
+    const bool complete = params.at ("completeSpectrum").boolean;
+    const bool wide = complete || params.at ("wideSpectrum").boolean;
     const auto elementName = params.at ("element").text;
     const SpectrumChart::PitchMapping mapping {static_cast<int> (params.at ("lowPitch").integer),
                                               static_cast<int> (params.at ("highPitch").integer),
@@ -8362,10 +8366,10 @@ void GeneratorLabPanel::showSpectrumChart()
     const bool allowCopy = send != nullptr && onCopyForPaste != nullptr;
     auto chart = std::make_unique<SpectrumChart> (elementName, std::move (lines), mapping, std::move (play), std::move (stop),
         std::move (send), std::move (map), eliminateRepeated, allowCopy, wide,
-        [expanded, wide] (SpectrumChart& spectrum)
+        [expanded, wide, complete] (SpectrumChart& spectrum)
         {
             const auto openChart = juce::Component::SafePointer<SpectrumChart> (&spectrum);
-            openPeriodicTable (spectrum, [openChart, expanded, wide] (int atomicNumber)
+            openPeriodicTable (spectrum, [openChart, expanded, wide, complete] (int atomicNumber)
             {
                 if (openChart == nullptr)
                     return;
@@ -8375,10 +8379,11 @@ void GeneratorLabPanel::showSpectrumChart()
                 auto preset = SpectraToPitchGenerator::resolveLines (
                     {{"element", GeneratorParam::makeText (element.name)},
                      {"expandedSpectrum", GeneratorParam::makeBoolean (expanded)},
-                     {"wideSpectrum", GeneratorParam::makeBoolean (wide)}}, sourceError);
+                     {"wideSpectrum", GeneratorParam::makeBoolean (wide)},
+                     {"completeSpectrum", GeneratorParam::makeBoolean (complete)}}, sourceError);
                 if (! preset.empty())
                     openChart->setSource (element.name, std::move (preset));
-            }, true, expanded, wide);
+            }, true, expanded, wide, complete);
         });
     // Reserve room for the vertical plot without wrapping the wavelength table.
     chart->setSize (758, allowCopy ? 690 : 664);

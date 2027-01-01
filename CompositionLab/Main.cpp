@@ -1355,8 +1355,8 @@ public:
             const guerrero::generator::SpectraToPitchGenerator spectra;
             int presetCount = 0;
             int measuredCount = 0;
-            int expandedCount = 0, expandedLines = 0, wideCount = 0, wideLines = 0;
-            bool catalogOk = checkSpectrumDynamics() && checkSpectrumTranspose();
+            int expandedCount = 0, expandedLines = 0, wideCount = 0, wideLines = 0, completeLines = 0;
+            bool catalogOk = checkSpectrumDynamics() && checkSpectrumTranspose() && checkCompleteSpectrum();
             for (const auto& element : guerrero::generator::elementSpectra)
             {
                 const guerrero::generator::GeneratorParams params {
@@ -1375,6 +1375,16 @@ public:
                 fullParams["wideSpectrum"] = GeneratorParam::makeBoolean (true);
                 const auto broad = spectra.resolveLines (fullParams, fullError);
                 const auto broadReading = spectra.generate (fullParams, 0);
+                fullParams["completeSpectrum"] = GeneratorParam::makeBoolean (true);
+                const auto complete = spectra.resolveLines (fullParams, fullError);
+                const auto allReading = spectra.generate (fullParams, 0);
+                completeLines += (int) complete.size();
+                catalogOk = catalogOk && complete.empty() == broad.empty() && complete.size() <= 256
+                    && allReading.success == ! complete.empty() && allReading.material.events.size() == complete.size()
+                    && complete.size() >= broad.size()
+                    && std::equal (broad.begin(), broad.end(), complete.begin(),
+                                   [] (const auto& a, const auto& b) { return a.wavelengthNm == b.wavelengthNm
+                                       && a.relativeIntensity == b.relativeIntensity && a.sourcePeak == b.sourcePeak; });
                 wideCount += ! broad.empty();
                 wideLines += (int) broad.size();
                 catalogOk = catalogOk && broad.size() <= 64 && broadReading.success == ! broad.empty()
@@ -1397,7 +1407,7 @@ public:
             const auto customSource = spectra.resolveLines ({
                 {"wavelengths", GeneratorParam::makeText ("656.3;400")}}, lineError);
             catalogOk = catalogOk && expandedCount == 99 && expandedLines == 4514
-                        && wideCount == 99 && wideLines == 4565
+                        && wideCount == 99 && wideLines == 4565 && completeLines == 6936
                         && measuredCount == 749 && hydrogenSource.size() == 4
                         && hydrogenSource.front().relativeIntensity == 180
                         && customSource.size() == 2 && customSource.front().relativeIntensity == 0
@@ -1412,6 +1422,9 @@ public:
                 && panel->setParameterBoolean ("eliminateRepeated", false)
                 && panel->previewEvents() && panel->previewEvents()->size() == 19
                 && panel->setParameterBoolean ("wideSpectrum", true)
+                && panel->previewEvents() && panel->previewEvents()->size() == 30
+                && panel->setParameterBoolean ("wideSpectrum", false)
+                && panel->setParameterBoolean ("completeSpectrum", true)
                 && panel->previewEvents() && panel->previewEvents()->size() == 30;
             if (auto* open = findLabButton (*panel, "Spectrum..."))
                 open->onClick();
@@ -1501,6 +1514,17 @@ public:
                 expandedOk = expandedOk && overlapOk;
                 if (auto* change = findLabButton (chart, "Element: Hydrogen"))
                     change->onClick();
+                if (auto* neonPicker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+                    neonPicker && neonPicker != fullChart)
+                {
+                    if (auto* ne = findLabButton (*neonPicker->getContentComponent(), "Ne"))
+                        ne->onClick();
+                    else
+                        neonPicker->exitModalState (0);
+                }
+                expandedOk = expandedOk && lines->getNumItems() == 243;
+                if (auto* change = findLabButton (chart, "Element: Neon"))
+                    change->onClick();
                 auto* picker = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
                 if (picker && picker != fullChart)
                 {
@@ -1517,7 +1541,7 @@ public:
             }
             else
                 expandedOk = false;
-            expandedOk = panel->setParameterBoolean ("wideSpectrum", false)
+            expandedOk = panel->setParameterBoolean ("completeSpectrum", false)
                 && panel->previewEvents() && panel->previewEvents()->size() == 19 && expandedOk;
             panel->setParameterBoolean ("eliminateRepeated", true);
             panel->setParameterBoolean ("expandedSpectrum", false);
@@ -15820,6 +15844,54 @@ private:
             && output.getFile().loadFileAsString().contains ("1,1,2,chord,1,1,1,1,500000,1000000,500000\n2,1,2,rest,");
         if (! ok)
             std::cout << "FAIL score event timing CSV across tempo changes or layers\n";
+        return ok;
+    }
+
+    static bool checkCompleteSpectrum()
+    {
+        guerrero::Composition score, audition;
+        auto panel = std::make_unique<GeneratorLabPanel>();
+        panel->setComposition (&score);
+        panel->selectGenerator ("spectra-to-pitch");
+        panel->onAuditionRequested = [&] (const guerrero::Composition& clip, auto, bool)
+        {
+            audition = clip;
+            return juce::String();
+        };
+        auto* open = findLabButton (*panel, "Spectrum...");
+        if (! open || ! panel->setParameterBoolean ("completeSpectrum", true)
+            || ! panel->setParameterBoolean ("eliminateRepeated", false)
+            || ! panel->setParameterBoolean ("spectrumDynamics", true)
+            || ! panel->pickElementForTest (10) || ! panel->previewEvents()
+            || panel->previewEvents()->size() != 243)
+            return false;
+        open->onClick();
+        auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Component::getCurrentlyModalComponent());
+        if (! dialog)
+            return false;
+        auto& chart = *dialog->getContentComponent();
+        auto* listen = findLabButton (chart, "Listen to");
+        auto* send = findLabButton (chart, "Horizontal reading");
+        if (listen && listen->isEnabled()) listen->onClick();
+        if (send && send->isEnabled()) send->onClick();
+        dialog->exitModalState (0);
+        const auto saved = guerrero::saveComposition (score);
+        auto loaded = guerrero::loadComposition (saved.text);
+        panel->setComposition (&loaded.composition);
+        const auto matches = [&audition] (const auto& events)
+        {
+            return events.size() == 243 && audition.events.size() == 243
+                && std::equal (events.begin(), events.end(), audition.events.begin(), [] (const auto& a, const auto& b)
+                {
+                    return a.pitch && b.pitch && a.pitch->value == b.pitch->value && a.dynamics == b.dynamics
+                        && a.startTime == b.startTime && a.duration == b.duration;
+                });
+        };
+        const bool ok = matches (score.events) && saved.success && loaded.success && matches (loaded.composition.events)
+            && panel->replayPassageForTest (0) && panel->previewEvents() && matches (*panel->previewEvents());
+        if (! ok)
+            std::cout << "FAIL complete neon audition, send or replay " << audition.events.size()
+                      << "/" << score.events.size() << " " << panel->statusTextForTest() << '\n';
         return ok;
     }
 
