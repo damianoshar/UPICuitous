@@ -3069,6 +3069,243 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      " no ULP was manufactured - the value came from the projection's own division.");
     }
 
+    // ------------------------------------------------------------------- U41: the millisecond field writes back
+    // U40 proved a save moves an onset by a sample. The view bar's numeric time field moves it further and it is a
+    // write path, not a read path: ScoreViewBar.h:160 shows the selected point as juce::String (tSec * 1000.0, 1),
+    // :80-81 fire commitTime on Return AND on focus loss, and :378 parses that text with getDoubleValue() / 1000.0.
+    // MainComponentLayout.cpp:518-525 (wired at :684) hands it to ScoreEditor::setSelectionTime at
+    // ScoreEditor.cpp:899-921, which refuses std::abs (dt) < 1e-9 at :905 and otherwise moves EVERY selected point by
+    // dt under jlimit (0.0, page->durationSec, p.t + dt) at :913, then stable_sorts them. So clicking into the box and
+    // clicking out re-quantises the arc to the 0.1 ms grid, which is 4.41 samples at 44,100 Hz - a thousand times
+    // coarser than the file's 15 places. Row one sweeps the U40 grid through the field; row two proves the identity
+    // behind it and finds that the engine's ceiling over-reads a sample for 126 of the grid's times, 33 of them
+    // survivors the field does not touch at all; row three drives the real editor and shows the visit is one-shot;
+    // row four finds the page cap clipping a tail; row five hears it and sets it against the save on the same time.
+    {
+        const double srU1 = 44100.0;
+        const int blkU1 = 512;
+        const int lenU1 = 198450;                   // 4.5 s, so the worst case onset at 35,000 fits
+        const auto wavesU1 = upic::defaultWaveforms();
+        const auto envsU1 = upic::defaultEnvelopes();
+        const std::vector<upic::SampleSlot> noSlotsU1;
+
+        auto bitsU1 = [] (double v) { juce::uint64 b = 0; std::memcpy (&b, &v, sizeof (b)); return b; };
+        auto ceilU1 = [srU1] (double t) { return (juce::int64) std::ceil (t * srU1); };
+        auto sampU1 = [srU1] (double t) { return (juce::int64) std::llround (t * srU1); };
+        auto engI0U1 = [srU1, blkU1] (double t) -> juce::int64
+        {
+            const juce::int64 absU1 = (juce::int64) std::ceil (t * srU1);
+            const juce::int64 doneU1 = (absU1 / blkU1) * blkU1;
+            return doneU1 + (juce::int64) std::ceil ((t - (double) doneU1 / srU1) * srU1);
+        };
+        auto writeU1 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
+        auto readU1 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
+        // the widget's own two expressions, verbatim from ScoreViewBar.h:160 and :378
+        auto msTextU1 = [] (double t) { return juce::String (t * 1000.0, 1); };
+        auto fieldU1 = [&msTextU1] (double t) { return msTextU1 (t).getDoubleValue () / 1000.0; };
+        auto mkArcU1 = [] (double s, double e, double hz, int id)
+        {
+            upic::Arc a;
+            a.id = id; a.mode = 0; a.waveformId = 0; a.envelopeId = 0; a.intensity = 1.0f;
+            a.points = { { s, hz }, { e, hz } };
+            return a;
+        };
+        auto renderU1 = [&] (const upic::Arc& a, std::vector<float>& dest)
+        {
+            upic::Page pg; pg.durationSec = 4.6; pg.arcs.push_back (a);
+            UpicEngine e;
+            e.prepare (srU1, 8192);
+            e.setOverloadGuardEnabled (false);       // the clock must not decide a comparison (UpicEngine.h:433)
+            for (int done = 0; done < lenU1; done += blkU1)
+            {
+                const int n = std::min (blkU1, lenU1 - done);
+                e.render (pg, (double) done / srU1, wavesU1, envsU1, noSlotsU1,
+                          dest.data() + done, nullptr, n, 1.0f);
+            }
+        };
+        auto peakU1 = [] (const std::vector<float>& b) { double m = 0.0;
+            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i])); return m; };
+        auto diffU1 = [] (const std::vector<float>& a, const std::vector<float>& b) { double m = 0.0;
+            for (size_t i = 0; i < a.size(); ++i) m = juce::jmax (m, (double) std::abs (a[i] - b[i])); return m; };
+        auto ndiffU1 = [] (const std::vector<float>& a, const std::vector<float>& b) { int c = 0;
+            for (size_t i = 0; i < a.size(); ++i) if (a[i] != b[i]) ++c; return c; };
+
+        int totU1 = 0, keptU1 = 0, movedU1 = 0, movedI0U1 = 0, movedModU1 = 0;
+        int keptIntU1 = 0, keptCeilU1 = 0, ceilOverU1 = 0, ceilOverKeptU1 = 0;
+        const double exU1 = (9 / 4.0 * 60.0) / 50.0;      // 2.7 s at bpm 50 beat 2.25, n = 119,070
+        double maxShU1 = 0.0, minShU1 = 1e30, firstShU1 = 0.0;
+        int maxBpmU1 = 0, maxKU1 = 0, firstBpmU1 = 0, firstKU1 = 0;
+        double firstTU1 = 0.0, firstFU1 = 0.0;
+        bool keptExactU1 = true, insideHalfU1 = true;
+        for (int bpm = 40; bpm <= 240; ++bpm)
+        {
+            for (int k = 1; k <= 64; ++k)
+            {
+                if ((661500LL * k) % bpm) continue;
+                const double tv = (k / 4.0 * 60.0) / bpm;
+                const double fv = fieldU1 (tv);
+                ++totU1;
+                if (ceilU1 (tv) != sampU1 (tv)) ++ceilOverU1;
+                if (bitsU1 (fv) == bitsU1 (tv))
+                {
+                    ++keptU1;
+                    if (sampU1 (tv) % 441 == 0) ++keptIntU1;      // 441 samples = 10 ms = a hundred grid steps
+                    if (ceilU1 (tv) % 441 == 0) ++keptCeilU1;
+                    if (ceilU1 (tv) != sampU1 (tv)) ++ceilOverKeptU1;
+                    if (fv != tv) keptExactU1 = false;
+                    continue;
+                }
+                ++movedU1;
+                if (sampU1 (tv) % 441 != 0) ++movedModU1;
+                const double sh = (fv - tv) * srU1;
+                if (std::abs (sh) > maxShU1) { maxShU1 = std::abs (sh); maxBpmU1 = bpm; maxKU1 = k; }
+                if (std::abs (sh) < minShU1) minShU1 = std::abs (sh);
+                if (std::abs (sh) > srU1 / 20000.0) insideHalfU1 = false;   // 2.205 samples = half a grid step
+                if (engI0U1 (fv) != engI0U1 (tv)) ++movedI0U1;
+                if (firstBpmU1 == 0) { firstBpmU1 = bpm; firstKU1 = k; firstTU1 = tv; firstFU1 = fv; firstShU1 = sh; }
+            }
+        }
+
+        check (totU1 == 2340 && keptU1 == 940 && movedU1 == 1400 && movedI0U1 == 1170
+                   && maxBpmU1 == 189 && maxKU1 == 10 && (int) std::lround (maxShU1 * 1000.0) == 2170
+                   && firstBpmU1 == 42 && firstKU1 == 1 && (int) std::lround (firstShU1 * 1000.0) == -1890,
+               "U41 the millisecond field is a 0.1 ms grid, so 1400 of the exact times move and 1170 move the window",
+               juce::String (totU1) + " of the grid's times are exact whole sample counts; " + juce::String (movedU1)
+                   + " of them are not a whole number of 0.1 ms steps, so the field moves them and "
+                   + juce::String (keptU1) + " are and the editor refuses the write. " + juce::String (movedI0U1)
+                   + " of the moved ones also move the engine's i0. The largest shift is "
+                   + juce::String (maxShU1, 3) + " samples at " + juce::String (maxBpmU1) + " bpm beat "
+                   + juce::String ((double) maxKU1 / 4.0, 2) + "; the first in sweep order is "
+                   + juce::String (firstBpmU1) + " bpm beat " + juce::String ((double) firstKU1 / 4.0, 2) + " = "
+                   + juce::String (firstTU1, 17) + ", shown as " + msTextU1 (firstTU1) + ", which writes back "
+                   + juce::String (firstFU1, 17) + ".");
+
+        check (keptU1 == keptIntU1 && keptIntU1 == 940 && keptCeilU1 == 907 && ceilOverU1 == 126
+                   && ceilOverKeptU1 == 33 && keptU1 - keptCeilU1 == ceilOverKeptU1
+                   && movedModU1 == movedU1 && movedU1 == 1400 && keptExactU1 && insideHalfU1
+                   && (int) std::lround (minShU1 * 1000.0) == 70 && std::abs (srU1 / 10000.0 - 4.41) < 1e-12
+                   && (int) std::lround (srU1 / 10000.0 * 100.0) == 441
+                   && bitsU1 (fieldU1 (exU1)) == bitsU1 (exU1) && sampU1 (exU1) == 119070
+                   && ceilU1 (exU1) == 119071 && engI0U1 (exU1) == 119071 && msTextU1 (exU1) == "2700.0",
+               "U41 a time survives the field exactly when its sample count is a multiple of 441, and the ceiling "
+               "over-reads 33 of them",
+               juce::String (keptU1) + " survive by bit identity and " + juce::String (keptIntU1)
+                   + " by the rounded sample count, counted the two ways inside this row; " + juce::String (movedModU1)
+                   + " move and none of them is a multiple of 441. The engine's own ceiling finds only "
+                   + juce::String (keptCeilU1) + " survivors because ceil (t * sr) sits one past llround (t * sr) for "
+                   + juce::String (ceilOverU1) + " of the grid's times, " + juce::String (ceilOverKeptU1)
+                   + " of them survivors: bpm 50 beat 2.25 is shown as 2700.0 and written back unchanged, yet its true "
+                   "sample " + juce::String (sampU1 (exU1)) + " is one below the window start "
+                   + juce::String (engI0U1 (exU1)) + ". 0.1 ms is " + juce::String (srU1 / 10000.0, 2)
+                   + " samples, so no shift can exceed half of it: the biggest is " + juce::String (maxShU1, 3)
+                   + " and the smallest nonzero is " + juce::String (minShU1, 3) + ".");
+
+        // row three drives the real editor, so the guard at :905 and the write at :913 are the production ones
+        {
+            upic::Page pgU1; pgU1.durationSec = 4.6;
+            upic::Arc aU1;
+            aU1.id = 4101; aU1.mode = 0; aU1.waveformId = 0; aU1.envelopeId = 0; aU1.intensity = 1.0f;
+            const double t0U1 = (10 / 4.0 * 60.0) / 189.0;      // the worst case row one found, n = 35,000
+            aU1.points = { { t0U1, 233.0 }, { t0U1 + 0.5, 300.0 } };
+            pgU1.arcs.push_back (aU1);
+            std::vector<upic::Waveform> wvU1;
+            double phU1 = 0.0;
+            juce::CriticalSection lkU1;
+            ScoreEditor edU1;
+            edU1.setModelLock (&lkU1);
+            edU1.bind (&pgU1, &wvU1, &phU1, nullptr);
+            edU1.setSize (1000, 400);
+            edU1.setSelectedArcs ({ 4101 });
+
+            double anU1 = 0.0, afU1 = 0.0;
+            const bool anchoredU1 = edU1.selectionAnchor (anU1, afU1) && bitsU1 (anU1) == bitsU1 (t0U1);
+            const double shownU1 = fieldU1 (t0U1);
+            const bool wroteU1 = edU1.setSelectionTime (shownU1);
+            const double afterU1 = pgU1.arcs[0].points[0].t;
+            const bool sameAsFieldU1 = std::abs (afterU1 - shownU1) < 1e-15;
+            const bool fixedU1 = bitsU1 (fieldU1 (afterU1)) == bitsU1 (afterU1);
+            const bool refusedU1 = ! edU1.setSelectionTime (fieldU1 (afterU1));
+            const bool unchangedU1 = bitsU1 (pgU1.arcs[0].points[0].t) == bitsU1 (afterU1)
+                                         && std::abs (pgU1.arcs[0].points[1].t - (afterU1 + 0.5)) < 1e-12;
+            check (anchoredU1 && wroteU1 && sameAsFieldU1 && fixedU1 && refusedU1 && unchangedU1
+                       && msTextU1 (afterU1) == msTextU1 (t0U1),
+                   "U41 the visit writes once: the field then prints what it wrote, and a second commit is refused",
+                   juce::String (t0U1, 17) + " is shown as " + msTextU1 (t0U1) + ", which parses back to "
+                       + juce::String (shownU1, 17) + "; setSelectionTime accepted it ("
+                       + juce::String (wroteU1 ? "yes" : "no") + ") and the point is now " + juce::String (afterU1, 17)
+                       + ". The field reprints that as " + msTextU1 (afterU1) + ", which is a fixed point, so the "
+                       "next commit is refused by the 1e-9 guard at ScoreEditor.cpp:905 and nothing moves.");
+        }
+
+        // row four: the tail is inside the page cap, so the same dt cannot be paid in full
+        {
+            upic::Page pgU2; pgU2.durationSec = 4.6;
+            upic::Arc aU2;
+            aU2.id = 4102; aU2.mode = 0; aU2.waveformId = 0; aU2.envelopeId = 0; aU2.intensity = 1.0f;
+            const double t0U2 = (10 / 4.0 * 60.0) / 189.0;
+            aU2.points = { { t0U2, 233.0 }, { 4.55, 300.0 }, { 4.6, 330.0 } };
+            pgU2.arcs.push_back (aU2);
+            std::vector<upic::Waveform> wvU2;
+            double phU2 = 0.0;
+            juce::CriticalSection lkU2;
+            ScoreEditor edU2;
+            edU2.setModelLock (&lkU2);
+            edU2.bind (&pgU2, &wvU2, &phU2, nullptr);
+            edU2.setSize (1000, 400);
+            edU2.setSelectedArcs ({ 4102 });
+
+            const double dtU2 = fieldU1 (t0U2) - t0U2;
+            const bool wroteU2 = edU2.setSelectionTime (fieldU1 (t0U2));
+            const double p0U2 = pgU2.arcs[0].points[0].t;
+            const double p1U2 = pgU2.arcs[0].points[1].t;
+            const double p2U2 = pgU2.arcs[0].points[2].t;
+            const double gap1U2 = p1U2 - p0U2;
+            const double gap2U2 = p2U2 - p1U2;
+            check (wroteU2 && bitsU1 (p2U2) == bitsU1 (4.6) && std::abs (p1U2 - (4.55 + dtU2)) < 1e-12
+                       && std::abs (p0U2 - (t0U2 + dtU2)) < 1e-12
+                       && (int) std::lround ((0.05 - gap2U2) * srU1 * 100.0) == 217
+                       && std::abs ((gap1U2 - (4.55 - t0U2)) * srU1) < 0.01
+                       && p0U2 < p1U2 && p1U2 < p2U2,
+                   "U41 at the page cap the shift is clipped, so the tail loses what the head gained",
+                   "the arc ends exactly on durationSec = 4.6, so the +" + juce::String (dtU2 * srU1, 3)
+                       + " sample move the head paid is refused for the tail: jlimit pins it back to "
+                       + juce::String (p2U2, 17) + ". The middle point still moved by dt, so the last gap went from "
+                       "0.05 s to " + juce::String (gap2U2 * srU1, 2) + " samples - it lost "
+                       + juce::String ((0.05 - gap2U2) * srU1, 3) + " - while the first gap kept its length to "
+                       "within " + juce::String (std::abs ((gap1U2 - (4.55 - t0U2)) * srU1), 6) + " of a sample.");
+        }
+
+        // row five: the same time through the file and through the field, heard
+        {
+            const double tA = (10 / 4.0 * 60.0) / 189.0;
+            const double tSave = readU1 (writeU1 (tA));
+            const double tField = fieldU1 (tA);
+            const int i0A = (int) engI0U1 (tA), i0S = (int) engI0U1 (tSave), i0F = (int) engI0U1 (tField);
+            std::vector<float> wA1 ((size_t) lenU1, 0.0f), wB1 ((size_t) lenU1, 0.0f), wC1 ((size_t) lenU1, 0.0f);
+            renderU1 (mkArcU1 (tA, tA + 0.05, 233.0, 4103), wA1);
+            renderU1 (mkArcU1 (tSave, tSave + 0.05, 233.0, 4103), wB1);
+            renderU1 (mkArcU1 (tField, tField + 0.05, 233.0, 4103), wC1);
+            const double dSaveU1 = diffU1 (wA1, wB1), dFieldU1 = diffU1 (wA1, wC1);
+            const int nSaveU1 = ndiffU1 (wA1, wB1), nFieldU1 = ndiffU1 (wA1, wC1);
+            check (ceilU1 (tA) == 35000 && ceilU1 (tSave) == 35001 && ceilU1 (tField) == 35003
+                       && i0S != i0A && i0F != i0A && dFieldU1 > dSaveU1 && dFieldU1 > 0.02 && dFieldU1 < 0.12
+                       && nFieldU1 >= nSaveU1 && nSaveU1 >= 1500 && nFieldU1 <= 2210
+                       && peakU1 (wA1) > 0.001 && peakU1 (wC1) > 0.001,
+                   "U41 and the field is louder than the file: the same time moves 1 sample through a save, 2.17 "
+                   "through a click",
+                   juce::String (ceilU1 (tA)) + " samples is exactly 100/126 s at bpm 189 beat 2.50. The file writes "
+                       + writeU1 (tA) + ", which reads back as " + juce::String (tSave, 17) + " and takes "
+                       + juce::String (ceilU1 (tSave)) + "; the field shows " + msTextU1 (tA) + ", which writes "
+                       + juce::String (tField, 17) + " and takes " + juce::String (ceilU1 (tField)) + ". Rendered, "
+                       "the save differs by " + juce::String (dSaveU1, 6) + " over " + juce::String (nSaveU1)
+                       + " samples and the field by " + juce::String (dFieldU1, 6) + " over " + juce::String (nFieldU1)
+                       + " of " + juce::String (lenU1) + ", peaks " + juce::String (peakU1 (wA1), 4) + " / "
+                       + juce::String (peakU1 (wC1), 4) + ". Both move i0 (" + juce::String (i0A) + " to "
+                       + juce::String (i0S) + " and " + juce::String (i0F) + "), and the field is the one the user "
+                       "touches by accident.");
+        }
+    }
+
 }
 
 
