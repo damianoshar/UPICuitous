@@ -41,6 +41,11 @@ juce::Colour dynamicsColour (float depth)
         juce::Colour (0xffff9a6a), t);
 }
 
+int tracerGroup (Station3DView::TracerMode mode, const guerrero::station::StationPoint& point)
+{
+    return mode == Station3DView::TracerMode::Material ? (int) point.materialId : (int) point.voiceId;
+}
+
 } // anonymous namespace
 
 void Station3DView::setModel (
@@ -297,12 +302,7 @@ int Station3DView::tracerPathCountForTest() const
         return 0;
     std::map<int, int> counts;
     for (const auto& point : model->points)
-    {
-        const int key = tracerMode == TracerMode::Voice
-                            ? (int) point.voiceId
-                            : (int) point.materialId;
-        ++counts[key];
-    }
+        ++counts[tracerGroup (tracerMode, point)];
     int paths = 0;
     for (const auto& entry : counts)
         if (entry.second >= 2)
@@ -448,23 +448,21 @@ void Station3DView::paint (juce::Graphics& g)
         }
     }
 
-    // Voice or material tracers: sorted by time inside each group.
+    const double spanZ = std::max (1.0e-9, ranges.maxZ - ranges.minZ);
+    const auto depthOf = [&] (const auto& point)
+    {
+        return (float) ((point.position.z - ranges.minZ) / spanZ);
+    };
     if (tracerMode != TracerMode::None)
     {
         std::map<int, std::vector<int>> groups;
         for (int i = 0; i < (int) model->points.size(); ++i)
-        {
-            const auto& point = model->points[(size_t) i];
-            const int key = tracerMode == TracerMode::Voice
-                                ? (int) point.voiceId
-                                : (int) point.materialId;
-            groups[key].push_back (i);
-        }
+            groups[tracerGroup (tracerMode, model->points[(size_t) i])].push_back (i);
         for (auto& entry : groups)
         {
             if (entry.second.size() < 2)
                 continue;
-            std::sort (entry.second.begin(), entry.second.end(),
+            std::stable_sort (entry.second.begin(), entry.second.end(),
                        [this] (int a, int b)
                        {
                            const auto& pa = model->points[(size_t) a];
@@ -473,6 +471,23 @@ void Station3DView::paint (juce::Graphics& g)
                                return pa.position.x < pb.position.x;
                            return pa.sourceId < pb.sourceId;
                        });
+            if (tracerMode == TracerMode::Dynamics)
+            {
+                // Use the same visible Z range as the point colours, even on a voice or material plot.
+                for (size_t i = 1; i < entry.second.size(); ++i)
+                {
+                    const auto& a = model->points[(size_t) entry.second[i - 1]];
+                    const auto& b = model->points[(size_t) entry.second[i]];
+                    const auto start = projectedPoint (frame, a.position);
+                    const auto end = projectedPoint (frame, b.position);
+                    if (start == end)
+                        continue;
+                    g.setGradientFill (juce::ColourGradient (dynamicsColour (depthOf (a)).withAlpha (0.85f), start,
+                                                             dynamicsColour (depthOf (b)).withAlpha (0.85f), end, false));
+                    g.drawLine ({start, end}, 2.0f);
+                }
+                continue;
+            }
             const auto colour = tracerMode == TracerMode::Voice
                                     ? voiceColour (entry.first)
                                     : compositionlab::materialColour (entry.first);
@@ -489,12 +504,10 @@ void Station3DView::paint (juce::Graphics& g)
         }
     }
 
-    const double spanZ = std::max (1.0e-9, ranges.maxZ - ranges.minZ);
     for (const auto& point : model->points)
     {
         const auto screen = projectedPoint (frame, point.position);
-        const float depth =
-            (float) ((point.position.z - ranges.minZ) / spanZ);
+        const float depth = depthOf (point);
         const float radius = 2.0f + 3.5f * depth;
         juce::Colour colour;
         if (showsZBands())

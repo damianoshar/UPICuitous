@@ -8301,6 +8301,8 @@ public:
             ok = checkStationPitchSequence() && ok;
             ok = checkStationPreservedTiming() && ok;
             ok = checkStationSplitVoices() && ok;
+            ok = checkStationDynamicTracer() && ok;
+            ok = checkStationRounding() && ok;
 
             if (ok)
                 for (const auto& event : projected.events)
@@ -16143,6 +16145,75 @@ private:
         const bool ok = axes && clipped && pasted && workspace;
         std::cout << (ok ? "Station pitch sequence: X/Y/Z, point order, region limits, paste, file and workspace reload"
                          : "FAIL Station pitch sequence") << '\n';
+        return ok;
+    }
+
+    static bool checkStationRounding()
+    {
+        auto panel = std::make_unique<Station3DPanel>();
+        panel->setSize (420, Station3DPanel::minimumContentHeight);
+        panel->loadGeometryPoints ({{-0.125, 50.5, 0.375}, {1.38, 63.25, 0.625}},
+                                   "Round off", {3, 5}, {6, 8});
+        auto* button = findLabButton (*panel, "Round off...");
+        auto* undo = findLabButton (*panel, "Undo model edit");
+        juce::TemporaryFile file (".xyz");
+        const auto matches = [&] (double x0, double y0, double z0, double x1, double y1, double z1)
+        {
+            std::vector<guerrero::geometry::Point3> points;
+            std::string error;
+            return panel->exportObjectForTest (file.getFile())
+                && guerrero::geometry::parseOpenMusicPoints (file.getFile().loadFileAsString().toStdString(), points, error)
+                && points.size() == 2 && points[0].x == x0 && points[0].y == y0 && points[0].z == z0
+                && points[1].x == x1 && points[1].y == y1 && points[1].z == z1;
+        };
+        bool ok = button && button->getWidth() >= 80 && undo
+            && panel->roundOffForTest ("0.25 1 0") && matches (-0.25, 51, 0.375, 1.5, 63, 0.625)
+            && ! panel->roundOffForTest ("0.25 1 0") && ! panel->roundOffForTest ("0 0 0")
+            && ! panel->roundOffForTest ("0 -1 0") && ! panel->roundOffForTest ("1 1 1 extra")
+            && undo->isEnabled();
+        if (ok)
+            undo->onClick();
+        ok = ok && matches (-0.125, 50.5, 0.375, 1.38, 63.25, 0.625)
+            && panel->roundOffForTest ("0 0 0.25") && matches (-0.125, 50.5, 0.5, 1.38, 63.25, 0.75)
+            && panel->setFilterListsForTest ({"5"}, {"8"}) && panel->displayedPointCountForTest() == 1;
+        std::cout << (ok ? "OK" : "FAIL") << " Station round off: axes, ties, refusal, undo, export and tags\n";
+        return ok;
+    }
+
+    static bool checkStationDynamicTracer()
+    {
+        auto panel = std::make_unique<Station3DPanel>();
+        panel->loadGeometryPoints ({{4, 50, 1}, {0, 60, 1}, {0, 50, 0}, {4, 60, 0},
+                                    {2, 40, 0.5}, {2, 70, 0.5}, {0, 50, 0}},
+                                   "Opposing dynamics", {1, 2, 1, 2, 3, 4, 1});
+        auto& view = panel->viewForTest();
+        view.setSize (640, 380);
+        view.setAxisView (Station3DView::AxisView::XY);
+        view.setShowAxes (false);
+        view.setShowGrid (false);
+        const auto original = view.getColourMode();
+        const auto before = view.createComponentSnapshot (view.getLocalBounds());
+        const bool selected = panel->setViewChoiceForTest ("tracer", "Dynamics")
+            && view.getTracerMode() == Station3DView::TracerMode::Dynamics
+            && view.getColourMode() == original && view.tracerPathCountForTest() == 2;
+        const auto after = view.createComponentSnapshot (view.getLocalBounds());
+        const auto sample = [&] (double x, double y)
+        {
+            const auto p = view.projectPointForTest ({x, y, 0}).roundToInt();
+            const auto colour = after.getPixelAt (p.x, p.y);
+            return (int) colour.getRed() - (int) colour.getBlue();
+        };
+        const auto gap = view.projectPointForTest ({2, 55, 0}).roundToInt();
+        const bool paths = sample (0.5, 50) < -15 && sample (3.5, 50) > 15
+            && sample (0.5, 60) > 15 && sample (3.5, 60) < -15
+            && after.getPixelAt (gap.x, gap.y) == before.getPixelAt (gap.x, gap.y);
+        const bool filtered = panel->setFilterListsForTest ({"2"}, {})
+            && panel->displayedPointCountForTest() == 2 && view.tracerPathCountForTest() == 1
+            && panel->setViewChoiceForTest ("tracer", "None") && view.tracerPathCountForTest() == 0
+            && panel->basePointCountForTest() == 7;
+        const bool ok = selected && paths && filtered;
+        std::cout << (ok ? "OK" : "FAIL") << " Station dynamic tracer: selection=" << selected
+                  << " gradients=" << paths << " filtering=" << filtered << '\n';
         return ok;
     }
 

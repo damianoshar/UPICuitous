@@ -2,7 +2,7 @@
 
 // The 3D station viewport: an orthographic or perspective view of the points in the
 // chosen axis view (XY time/pitch, XZ time/dynamics, YZ pitch/dynamics or an
-// arbitrary yaw/pitch), with zoom/pan, colour modes and voice/material tracers.
+// arbitrary yaw/pitch), with zoom/pan, colour modes and voice, material and dynamic tracers.
 // Dragging rotates the model; Shift-drag or middle/right-drag pans; two touch
 // pointers pinch-zoom and pan. The panel applies rotations and refreshes the
 // model.
@@ -21,7 +21,7 @@ class Station3DView : public juce::Component
 public:
     enum class AxisView { XY = 0, XZ, YZ, Arbitrary };
     enum class ColourMode { Voice = 0, Material, Dynamics, SignedZ, UnitZ };
-    enum class TracerMode { None = 0, Voice, Material };
+    enum class TracerMode { None = 0, Voice, Material, Dynamics };
 
     Station3DView() = default;
 

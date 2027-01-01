@@ -260,8 +260,8 @@ Station3DPanel::Station3DPanel()
     addAndMakeVisible (colourModeChoice);
 
     tracerChoice.setCaptionWidth (70);
-    tracerChoice.setOptions ({ "None", "Voice", "Material" }, 1);
-    tracerChoice.setTooltip ("Draw tracer paths connecting each voice or material.");
+    tracerChoice.setOptions ({ "None", "Voice", "Material", "Dynamics" }, 1);
+    tracerChoice.setTooltip ("Connect points by voice or material. Dynamics follows each voice from soft blue to loud orange using visible Z values.");
     tracerChoice.onChange = [this] { applyTracerChoice(); };
     addAndMakeVisible (tracerChoice);
 
@@ -341,6 +341,8 @@ Station3DPanel::Station3DPanel()
     };
     addAndMakeVisible (perspectiveViewToggle);
 
+    roundButton.setTooltip ("Round transformed X, Y and Z to independent step sizes. Use zero to keep an axis unchanged.");
+    roundButton.onClick = [this] { chooseRounding(); };
     goldenButton.setTooltip ("Scale by the golden ratio and rotate XY by the golden angle");
     plasticButton.setTooltip ("Scale by the plastic number and apply a cyclic shear");
     toroidalButton.setTooltip ("Fold the model into the projection region (torus wrap)");
@@ -355,7 +357,7 @@ Station3DPanel::Station3DPanel()
     invertDynamicsButton.onClick = [this] { invertDynamics(); };
     scaleAxesButton.setTooltip ("Expand or contract each coordinate around the origin");
     scaleAxesButton.onClick = [this] { chooseAxisScale(); };
-    for (auto* button : { &goldenButton, &plasticButton, &toroidalButton,
+    for (auto* button : { &roundButton, &goldenButton, &plasticButton, &toroidalButton,
                           &perspectiveButton, &rotationAxisButton, &invertDynamicsButton, &scaleAxesButton })
         addAndMakeVisible (*button);
 
@@ -1050,6 +1052,7 @@ void Station3DPanel::applyTracerChoice()
     {
         case 2: mode = Station3DView::TracerMode::Voice; break;
         case 3: mode = Station3DView::TracerMode::Material; break;
+        case 4: mode = Station3DView::TracerMode::Dynamics; break;
         default: break;
     }
     view.setTracerMode (mode);
@@ -1226,6 +1229,62 @@ void Station3DPanel::invertDynamics()
     for (auto& point : candidate.points)
         point.position.z = middle + (middle - point.position.z);
     commitGeometry (std::move (candidate), "Invert dynamics");
+}
+
+void Station3DPanel::chooseRounding()
+{
+    if (! hasModel)
+    {
+        status.setText ("Import or load a station model first.", juce::dontSendNotification);
+        return;
+    }
+    auto* window = new juce::AlertWindow ("Round off",
+        "Round the entire transformed model to the nearest multiple of each step. "
+        "Zero leaves an axis unchanged. For score points, 0.25 1 0 snaps beats and quarter tones and keeps dynamics.",
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("steps", "0.25 1 0", "Steps X Y Z");
+    window->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    window->enterModalState (true, juce::ModalCallbackFunction::create (
+        [safe = juce::Component::SafePointer<Station3DPanel> (this),
+         dialog = juce::Component::SafePointer<juce::AlertWindow> (window)] (int choice)
+        {
+            if (choice == 1 && safe != nullptr && dialog != nullptr)
+                safe->roundOff (dialog->getTextEditorContents ("steps"));
+        }), true);
+}
+
+bool Station3DPanel::roundOff (const juce::String& steps)
+{
+    if (! hasModel)
+        return false;
+    double grid[3];
+    if (! readCoordinates (steps, grid, 3) || grid[0] < 0 || grid[1] < 0 || grid[2] < 0
+        || (grid[0] == 0 && grid[1] == 0 && grid[2] == 0))
+    {
+        status.setText ("Enter three non-negative steps with at least one positive value.", juce::dontSendNotification);
+        return false;
+    }
+
+    auto candidate = transformedModel();
+    const auto snap = [] (double value, double step)
+    {
+        return step == 0 ? value : std::round (value / step) * step;
+    };
+    bool changed = false;
+    for (auto& point : candidate.points)
+    {
+        auto& p = point.position;
+        const auto old = p;
+        p = {snap (p.x, grid[0]), snap (p.y, grid[1]), snap (p.z, grid[2])};
+        changed = changed || old.x != p.x || old.y != p.y || old.z != p.z;
+    }
+    if (! changed)
+    {
+        status.setText ("The model is already on this grid.", juce::dontSendNotification);
+        return false;
+    }
+    return commitGeometry (std::move (candidate), "Round off");
 }
 
 void Station3DPanel::chooseAxisScale()
@@ -2490,7 +2549,9 @@ void Station3DPanel::resized()
     extras.removeFromLeft (4);
     toroidalButton.setBounds (extras.removeFromLeft (72).reduced (0, 1));
     extras.removeFromLeft (4);
-    perspectiveButton.setBounds (extras.removeFromLeft (120).reduced (0, 1));
+    perspectiveButton.setBounds (extras.removeFromLeft (113).reduced (0, 1));
+    extras.removeFromLeft (4);
+    roundButton.setBounds (extras.removeFromLeft (83).reduced (0, 1));
     area.removeFromTop (2);
     auto axisRow = area.removeFromTop (24);
     rotationAxisButton.setBounds (axisRow.removeFromRight (142).reduced (2, 1));

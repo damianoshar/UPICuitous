@@ -117,6 +117,7 @@ public:
     {
         return rotateAboutAxis (pivot, unit, degrees, step, shift);
     }
+    bool roundOffForTest (const juce::String& steps) { return roundOff (steps); }
     bool scaleAxesForTest (guerrero::geometry::Point3 factors) { return scaleAxes (factors); }
     bool changePointColourForTest (guerrero::MaterialId material) { return changePointColour (material); }
     void previewBackForTest() { previewBack(); }
@@ -166,6 +167,8 @@ private:
     void invertDynamics();
     void chooseAxisScale();
     bool scaleAxes (guerrero::geometry::Point3 factors);
+    void chooseRounding();
+    bool roundOff (const juce::String& steps);
     bool commitGeometry (guerrero::station::StationModel candidate, const juce::String& label, bool clearFilters = false);
     void rememberModelEdit (const guerrero::station::StationFilter& filter);
     void undoModelEdit();
@@ -275,6 +278,7 @@ private:
                                                    1.0, 2};
 
     juce::Label extrasTitle;
+    juce::TextButton roundButton {"Round off..."};
     juce::TextButton goldenButton {"Golden"};
     juce::TextButton plasticButton {"Plastic"};
     juce::TextButton toroidalButton {"Toroidal"};
