@@ -825,7 +825,7 @@ public:
                         && panel.setParameterNumber ("voice", 10)
                         && panel.setParameterList ("brownianVoiceMaterials", {"10,31", "11,32", "12,33"});
                     const auto* voices = panel.previewEvents();
-                    const auto threadHash = panel.previewHashForTest();
+                    const auto fullThreadHash = panel.previewHashForTest();
                     threadsOk = threadsOk && voices && voices->size() == 27 && brownianDocument.identity() == priorScore;
                     if (threadsOk)
                     {
@@ -836,12 +836,34 @@ public:
                                 && note.voiceId == 10 + i % 3 && note.materialId == 31 + i % 3
                                 && note.pitch->value >= 50 && note.pitch->value <= 74;
                         }
+                        const auto original = *voices;
+                        threadsOk = threadsOk && panel.setParameterNumber ("brownianThreadFirst", 2)
+                            && panel.setParameterNumber ("brownianThreadLast", 7)
+                            && panel.setParameterList ("brownianThreadRoutes", {"1,10,14", "3,12,15"})
+                            && panel.setParameterNumber ("brownianRhythmMax", 5);
+                        const auto threadHash = panel.previewHashForTest();
+                        const auto* routed = panel.previewEvents();
+                        threadsOk = threadsOk && threadHash != fullThreadHash && routed && routed->size() == 18;
+                        if (threadsOk)
+                        {
+                            size_t index[3] {};
+                            for (const auto& note : *routed)
+                            {
+                                const auto v = note.voiceId;
+                                const size_t line = v == 10 || v == 14 ? 0 : v == 11 ? 1 : 2;
+                                const auto position = index[line]++;
+                                const auto target = position % 2 == 0 ? 10 + line : line == 0 ? 14 : line == 1 ? 11 : 15;
+                                threadsOk = threadsOk && position < 6 && v == target
+                                    && note.pitch == original[3 * (position + 1) + line].pitch
+                                    && (position != 5 || note.startTime + note.duration == RationalBeatTime (6));
+                            }
+                        }
                         panel.sendToDocumentForTest();
                         const auto saved = guerrero::saveComposition (brownianDocument.composition());
                         auto loaded = guerrero::loadComposition (saved.text);
                         auto recalled = std::make_unique<GeneratorLabPanel>();
                         recalled->setComposition (&loaded.composition);
-                        threadsOk = threadsOk && saved.success && loaded.success && loaded.composition.events.size() == 28
+                        threadsOk = threadsOk && saved.success && loaded.success && loaded.composition.events.size() == 19
                             && recalled->replayPassageForTest (0) && recalled->previewHashForTest() == threadHash;
                         lab->undoDocument();
                         threadsOk = threadsOk && brownianDocument.identity() == priorScore;
