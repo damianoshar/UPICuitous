@@ -2355,6 +2355,7 @@ public:
             upic::GuerreroDocument document;
             guerrero::Composition source;
             source.name = "Elements transfer check";
+            source.tempoMap = {{{0}, 80}, {{4}, 120}, {{7}, 60}, {{9}, 90}};
             document.setComposition (source);
             auto lab = std::make_unique<CompositionLabComponent>();
             lab->setStandalonePlayback (false);
@@ -2520,7 +2521,32 @@ public:
             selected.pitch = guerrero::QuarterTonePitch {61};
             selected.chord = {{64}, {70}};
             selected.flavour = 12;
-            panel.getSelectedScoreEvents = [selected] { return std::vector<guerrero::MusicalEvent> {selected}; };
+            selected.sustain = {{96, guerrero::SustainDynamics::silent, 64}, true};
+            auto other = selected;
+            other.voiceId = 8;
+            other.startTime = {15, 2};
+            other.duration = {1, 2};
+            other.sustain = {};
+            std::vector<guerrero::MusicalEvent> selection {selected, other};
+            panel.getSelectedScoreEvents = [&selection] { return selection; };
+            guerrero::Composition heard;
+            int starts = 0, stops = 0;
+            bool rendered = false;
+            panel.onAuditionRequested = [&] (const guerrero::Composition& clip, auto sound, bool repeating)
+            {
+                ++starts;
+                heard = clip;
+                guerrero::OfflineRenderOptions options;
+                options.sampleRate = 8000;
+                options.tailSeconds = 0;
+                options.timbre = sound;
+                const auto audio = guerrero::renderComposition (clip, options);
+                rendered = sound == guerrero::OfflineRenderTimbre::Piano && repeating && audio.success
+                    && audio.frames == 12000 && std::any_of (audio.samples.begin(), audio.samples.end(),
+                                                            [] (float x) { return std::abs (x) > 0.0001f; });
+                return juce::String();
+            };
+            panel.onAuditionStopped = [&] { ++stops; };
             if (auto* open = findLabButton (panel, "Spectrum..."))
                 open->onClick();
             auto* mappingDialog = dynamic_cast<juce::DialogWindow*> (
@@ -2539,13 +2565,47 @@ public:
                 }
                 if (auto* map = findLabButton (chart, "Map score selection"); map != nullptr && map->isVisible())
                 {
+                    auto* listenMapped = findLabButton (chart, "Listen to mapped score");
+                    auto* stop = findLabButton (chart, "Stop");
+                    auto* repeat = findLabButton (chart, "Repeat");
+                    for (auto* child : chart.getChildren())
+                        if (auto* sound = dynamic_cast<juce::ComboBox*> (child);
+                            sound && sound->getTitle() == "Audition sound")
+                            sound->setSelectedId (2, juce::sendNotificationSync);
+                    bool heardOk = listenMapped && listenMapped->isVisible() && listenMapped->isEnabled()
+                        && ! listenMapped->getBounds().intersects (map->getBounds()) && stop && repeat;
+                    if (heardOk)
+                    {
+                        repeat->setToggleState (true, juce::sendNotificationSync);
+                        listenMapped->onClick();
+                        heardOk = rendered && starts == 1 && stops == 0 && stop->isEnabled()
+                            && heard.events.size() == 2 && heard.events[0].id != heard.events[1].id
+                            && heard.events[0].startTime == RationalBeatTime (0)
+                            && heard.events[1].startTime == RationalBeatTime (3, 2)
+                            && heard.events[0].sustain.code() == selected.sustain.code()
+                            && heard.events[0].pitch == guerrero::QuarterTonePitch {72} && heard.events[0].chord.empty()
+                            && heard.tempoMap.size() == 2 && heard.tempoMap[0].bpm == 120
+                            && heard.tempoMap[1].beatPosition == RationalBeatTime (1) && heard.tempoMap[1].bpm == 60
+                            && document.identity() == priorCopy && document.undoCount() == priorCopyUndo;
+                        stop->onClick();
+                        selection.clear();
+                        listenMapped->onClick();
+                        heardOk = heardOk && starts == 1 && stops == 1 && ! stop->isEnabled();
+                        selection = {selected};
+                        listenMapped->onClick();
+                    }
+                    if (! heardOk)
+                        std::cout << "FAIL mapped audition, tempo changes, repeated IDs, stop or empty selection\n";
                     map->onClick();
-                    mappedOk = document.identity() == priorCopy && document.undoCount() == priorCopyUndo
+                    mappedOk = heardOk && starts == 2 && stops == 2
+                        && document.identity() == priorCopy && document.undoCount() == priorCopyUndo
                         && lab->pasteScoreAtSlotForTest (8, 41);
                     if (mappedOk)
                     {
                         const auto& pasted = document.composition().events.back();
-                        mappedOk = pasted.pitch == guerrero::QuarterTonePitch {72} && pasted.chord.empty()
+                        mappedOk = heard.events.size() == 1 && pasted.pitch == heard.events[0].pitch
+                            && pasted.sustain.code() == heard.events[0].sustain.code()
+                            && pasted.pitch == guerrero::QuarterTonePitch {72} && pasted.chord.empty()
                             && pasted.duration == selected.duration && pasted.flavour == 12
                             && pasted.materialId == selected.materialId && pasted.voiceId == 8;
                         lab->undoDocument();

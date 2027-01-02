@@ -4959,7 +4959,8 @@ public:
     using Timbre = guerrero::OfflineRenderTimbre;
     using PlayReading = std::function<juce::String (const std::string&, const std::vector<Line>&, const PitchMapping&, Timbre, bool, bool)>;
     using SendReading = std::function<juce::String (const std::string&, const std::vector<Line>&, const PitchMapping&, const char*, bool, bool)>;
-    using MapSelection = std::function<juce::String (const std::vector<Line>&, const PitchMapping&)>;
+    using MapSelection = std::function<juce::String (const std::vector<Line>&, const PitchMapping&,
+                                                     std::optional<Timbre>, bool)>;
 
     SpectrumChart (std::string element, std::vector<Line> source, PitchMapping mapping, PlayReading play,
                    std::function<void()> stop, SendReading send, MapSelection map, bool eliminateRepeated, bool allowCopy,
@@ -5040,12 +5041,22 @@ public:
         addChildComponent (mapSelection);
         mapSelection.setVisible (map != nullptr);
         mapSelection.setTooltip ("Use the visible spectral pitches to map the score selection and stage it for paste");
+        addChildComponent (listenMapped);
+        listenMapped.setVisible (map != nullptr);
+        listenMapped.setTooltip ("Hear the passage Map score selection would copy, using score timing and the visible chart lines.");
+        listenMapped.onClick = [this, map]
+        {
+            stopListening();
+            if (! map || ! commitPitchMapping())
+                return;
+            auditionResult (map (visibleLines(), pitchMapping(), selectedTimbre(), repeatAudition.getToggleState()));
+        };
         mapSelection.onClick = [this, map = std::move (map)]
         {
             stopListening();
             if (! map || ! commitPitchMapping())
                 return;
-            const auto error = map (visibleLines(), pitchMapping());
+            const auto error = map (visibleLines(), pitchMapping(), std::nullopt, false);
             if (error.isNotEmpty())
                 sendStatus.setText (error, juce::dontSendNotification);
             else if (auto* dialog = findParentComponentOfClass<juce::DialogWindow>())
@@ -5230,6 +5241,7 @@ public:
             auto copyRow = area.removeFromBottom (26);
             copyForPaste.setBounds (copyRow.removeFromLeft (160));
             mapSelection.setBounds (copyRow.removeFromLeft (190).reduced (2, 0));
+            listenMapped.setBounds (copyRow.removeFromLeft (190).reduced (2, 0));
         }
         if (verticalSpectrum())
             plot = area.removeFromLeft (168).withTrimmedLeft (54).reduced (6, 10).toFloat();
@@ -5559,10 +5571,18 @@ private:
             : selectedId > 0 ? std::vector<Line> {lines[(size_t) selectedId - 1]} : std::vector<Line> {};
         if (selected.empty())
             return;
+        auditionResult (playVisible (elementName, selected, pitchMapping(), selectedTimbre(),
+                                     uniqueAudition.getToggleState(), repeatAudition.getToggleState()));
+    }
+
+    Timbre selectedTimbre() const
+    {
         const auto id = timbre.getSelectedId();
-        const auto sound = id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
-        const auto error = playVisible (elementName, selected, pitchMapping(), sound, uniqueAudition.getToggleState(),
-                                        repeatAudition.getToggleState());
+        return id == 2 ? Timbre::Piano : id == 3 ? Timbre::Bands : Timbre::Sine;
+    }
+
+    void auditionResult (const juce::String& error)
+    {
         auditionStarted = error.isEmpty();
         stopButton.setEnabled (auditionStarted);
         sendStatus.setText (auditionStarted ? "Audition started." : error, juce::dontSendNotification);
@@ -5699,6 +5719,7 @@ private:
         for (auto* button : {&sendHorizontal, &sendChord, &sendVoices})
             button->setEnabled (hasVisibleLines && mapping.isValid() && sendVisible != nullptr);
         mapSelection.setEnabled (hasVisibleLines && mapping.isValid());
+        listenMapped.setEnabled (mapSelection.isEnabled() && playVisible != nullptr);
         updateAudition();
         if (! mapping.isValid())
             sendStatus.setText (mapping.low > mapping.high ? "Low pitch must be at or below high pitch."
@@ -5741,6 +5762,7 @@ private:
     juce::Label sendLabel;
     juce::ToggleButton copyForPaste {"Copy for paste"};
     juce::TextButton mapSelection {"Map score selection"};
+    juce::TextButton listenMapped {"Listen to mapped score"};
     juce::TextButton sendHorizontal {"Horizontal reading"};
     juce::TextButton sendChord {"Chord – Voice"};
     juce::TextButton sendVoices {"Chord – Voices"};
@@ -8756,16 +8778,54 @@ void GeneratorLabPanel::showSpectrumChart()
     {
         const auto* targetScore = composition;
         if (getSelectedScoreEvents && onCopyForPaste)
-            map = [safe, targetScore] (const auto& visible, const auto& pitchMapping)
+            map = [safe, targetScore] (const auto& visible, const auto& pitchMapping,
+                                       std::optional<guerrero::OfflineRenderTimbre> sound, bool repeat)
             {
                 if (safe == nullptr || safe->composition != targetScore
                     || ! safe->getSelectedScoreEvents || ! safe->onCopyForPaste)
                     return juce::String ("Open the spectrum from the destination score.");
                 auto events = safe->getSelectedScoreEvents();
                 const auto error = pitchMapping.conformPitches (visible, events);
-                if (error.empty())
+                if (! error.empty())
+                    return juce::String (error);
+                if (! sound)
+                {
                     safe->onCopyForPaste (std::move (events), "Elements mapped selection");
-                return juce::String (error);
+                    return juce::String();
+                }
+                if (! safe->onAuditionRequested)
+                    return juce::String ("Playback is unavailable.");
+                if (std::none_of (events.begin(), events.end(), [] (const auto& e)
+                    { return e.pitch && ! e.isGraceNote() && e.hasSoundingLevel(); }))
+                    return juce::String ("Select a sounding note to hear the mapping.");
+
+                // A selection may begin mid-tempo and contain duplicate IDs
+                // from the two layers. Make an independent, playable clip.
+                const auto origin = std::min_element (events.begin(), events.end(), [] (const auto& a, const auto& b)
+                    { return a.startTime < b.startTime; })->startTime;
+                guerrero::Composition clip;
+                clip.name = "Elements mapped selection";
+                guerrero::EventId id = 1;
+                guerrero::RationalBeatTime end {0};
+                for (auto& event : events)
+                {
+                    event.startTime = event.startTime - origin;
+                    event.id = id++;
+                    event.sourceCurveId = guerrero::kInvalidId;
+                    event.rhythmicProvenance.reset();
+                    end = std::max (end, event.startTime + event.duration);
+                }
+                clip.events = std::move (events);
+                for (const auto& tempo : targetScore->tempoMap)
+                {
+                    if (tempo.beatPosition <= origin)
+                        clip.tempoMap = {{{0}, tempo.bpm}};
+                    else if (tempo.beatPosition - origin < end)
+                        clip.tempoMap.push_back ({tempo.beatPosition - origin, tempo.bpm});
+                }
+                if (! clip.validate())
+                    return juce::String ("The selected passage cannot be played as a separate score.");
+                return safe->onAuditionRequested (clip, *sound, repeat);
             };
         send = [safe, targetScore, params = std::move (params)] (const auto& element, const auto& selected, const auto& pitchMapping,
                                                                  const char* reading, bool unique, bool copy)
