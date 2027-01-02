@@ -1338,6 +1338,25 @@ void MainComponent::showFileMenu (juce::Component* target)
                               : "Follow the host transport: off");
         m.addItem (19, "Trace pitch from sample...");
         if (! pluginMode_ && ! labActive)
+        {
+            using Role = upic::NetworkSync::Role;
+            juce::PopupMenu sync;
+            sync.addSectionHeader ("Same page on every device. Audio stays local.");
+            const juce::Component::SafePointer<MainComponent> ownerForSync (this);
+            const auto addRole = [&] (const char* label, Role role)
+            {
+                sync.addItem (label, true, networkSync.role() == role,
+                              [ownerForSync, role]
+                {
+                    if (ownerForSync) ownerForSync->setNetworkRole (role);
+                });
+            };
+            addRole ("Off", Role::off);
+            addRole ("Lead multicast group", Role::leader);
+            addRole ("Follow multicast group", Role::follower);
+            m.addSubMenu ("Network transport sync", sync);
+        }
+        if (! pluginMode_ && ! labActive)
             m.addItem ("Send score OSC to localhost:9001", true, scoreOscSender.active(),
                        [safe = juce::Component::SafePointer<MainComponent> (this)]
             {
@@ -2155,6 +2174,9 @@ void MainComponent::timerCallback()
         if (latSamples > 0)
             s += " | LAT " + juce::String((int) std::round(latSamples / audioSampleRate() * 1000.0)) + "ms";
         if (monitoring.load()) s += " | MON";
+        if (networkSync.role() == upic::NetworkSync::Role::leader) s += " | Sync leader";
+        if (networkSync.role() == upic::NetworkSync::Role::follower)
+            s += networkSync.locked() ? " | Sync follower" : " | Finding leader";
         if (osc.isListening()) s += " | OSC " + juce::String (osc.getPort());
         if (osc.isMulticastListening()) s += " | MCAST";
         if (capturing.load())

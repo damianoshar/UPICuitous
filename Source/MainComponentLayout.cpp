@@ -1194,6 +1194,7 @@ void MainComponent::updateWaveButtonColours()
 
 MainComponent::~MainComponent()
 {
+    networkTimer.stopTimer();
     // Close the deferred lifecycle-callback gate before any member can be
     // destroyed. A callback queued by an off-thread release then observes
     // the closed gate and never dereferences this partially torn-down object.

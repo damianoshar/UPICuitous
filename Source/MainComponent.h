@@ -46,6 +46,7 @@
 #include "UserLibrary.h"          // WP7
 #include "OscScrubReceiver.h"
 #include "ScoreOscSender.h"
+#include "NetworkSync.h"
 #include "JobRunner.h"
 #include "UpicButtonIcons.h"
 #include "UpicLookAndFeel.h"       // R5.22: the app's look and feel, at an edge of its own
@@ -2062,6 +2063,23 @@ private:
     // constructor's initialiser list).
     OscScrubReceiver osc;
     upic::scoreOsc::Sender scoreOscSender;
+    upic::NetworkSync networkSync;
+    juce::OSCSender networkSender;
+    std::atomic<double> networkRate { 1.0 };
+    bool applyingNetworkAction = false;
+    struct NetworkTimer final : juce::Timer
+    {
+        std::function<void()> tick;
+        void timerCallback() override { if (tick) tick(); }
+    } networkTimer;
+    const upic::NetworkSync::Send networkSend = [this] (const juce::OSCMessage& packet)
+    {
+        if (! networkSender.send (packet)) networkSendFailed = true;
+    };
+    bool networkSendFailed = false;
+    void setNetworkRole (upic::NetworkSync::Role);
+    void networkTick();
+    void networkTransportReceived (const juce::OSCMessage&) override;
     bool externalScrubActive = false;
     bool externalScrubFrozen = false;
     double externalScrubLastT = 0.0;

@@ -1,0 +1,129 @@
+#pragma once
+#include "../NetworkSync.h"
+#include "SelfTest.h"
+#include <optional>
+
+namespace upic
+{
+    inline void checkNetworkSync (SelfTest& suite)
+    {
+        using Sync = NetworkSync;
+        using Event = Sync::Event;
+        using Role = Sync::Role;
+        using Tick = Sync::Tick;
+        using Packet = Sync::Packet;
+        Sync leader, follower;
+        leader.arm (Role::leader, 47);
+        follower.arm (Role::follower, 79);
+        std::vector<Packet> sent, replies;
+        const auto transmit = [&] (const Packet& p) { sent.push_back (p); };
+        const auto reply = [&] (const Packet& p) { replies.push_back (p); };
+        const auto discard = [] (const Packet&) {};
+        constexpr Tick skew = 440;
+        const auto align = [&] (Sync& receiver, Tick base)
+        {
+            for (Tick i = 0; i < 3; ++i)
+            {
+                const Tick now = base + 100 * i;
+                receiver.tick (now, false, 0, reply);
+                leader.receive (replies.back(), now + skew + (i == 1 ? 30u : 4u), false, 0, reply);
+                receiver.receive (replies.back(), now + (i == 1 ? 32u : 8u), false, 0, discard);
+            }
+        };
+        align (follower, 100);
+        suite.check (follower.locked() && follower.clockOffset() == (int) skew,
+                     "F10 median clock rejects asymmetric jitter");
+
+        leader.play (1000 + skew, 2, transmit);
+        leader.tick (1050 + skew, false, 2, transmit);
+        // Drop the first announcement. The repeated deadline must not move.
+        follower.receive (sent.back(), 1054, false, 0, discard);
+        suite.check (follower.tick (1149, false, 0, discard).event == Event::idle
+                     && leader.tick (1149 + skew, false, 2, transmit).event == Event::idle,
+                     "F10 both clocks wait for the deadline");
+        auto a = follower.tick (1150, false, 0, discard);
+        auto b = leader.tick (1150 + skew, false, 2, transmit);
+        suite.check (a.event == Event::start && b.event == Event::start
+                     && std::abs (a.position - b.position) < 0.001 && std::abs (a.position - 2) < 0.001,
+                     "F10 both clocks start together after a lost packet");
+
+        Sync late;
+        late.arm (Role::follower, 101);
+        align (late, 1200);
+        leader.tick (1500 + skew, true, 2.35, transmit);
+        late.receive (sent.back(), 1510, false, 0, discard);
+        auto joined = late.tick (1512, false, 0, discard);
+        suite.check (joined.event == Event::start && std::abs (joined.position - 2.362) < 0.001,
+                     "F10 a late join includes elapsed network time");
+        follower.receive (sent.back(), 1510, true, 2.30, discard);
+        suite.check (follower.tick (1512, true, 2.30, discard).event == Event::idle
+                     && follower.rateFactor() > 1 && follower.rateFactor() <= 1.000025,
+                     "F10 drift changes rate without a second Play");
+        leader.seek (1600 + skew, 8, true, transmit);
+        follower.receive (sent.back(), 1610, true, 2.46, discard);
+        auto moved = follower.tick (1610, true, 2.46, discard);
+        suite.check (moved.event == Event::seek && std::abs (moved.position - 8.01) < 0.001,
+                     "F10 a seek changes position during playback");
+        leader.stop (1700 + skew, 8.1, transmit);
+        follower.receive (sent.back(), 1702, true, 8.1, discard);
+        follower.receive (sent.front(), 1703, true, 8.1, discard);
+        suite.check (follower.tick (1704, true, 8.1, discard).event == Event::stop,
+                     "F10 an old Play cannot undo a Stop");
+        suite.check (late.tick (3200, true, 4, discard).event == Event::lost && late.role() == Role::off,
+                     "F10 a missing leader disarms the follower");
+
+        // Real UDP round trip. Keep timing assertions in the deterministic
+        // checks above so OS scheduling does not set the tolerance.
+        struct Inbox final : juce::OSCReceiver::Listener<juce::OSCReceiver::RealtimeCallback>
+        {
+            juce::DatagramSocket socket;
+            juce::WaitableEvent arrived;
+            juce::CriticalSection lock;
+            std::optional<Packet> packet;
+            juce::OSCReceiver receiver;
+            bool open()
+            {
+                receiver.addListener (this);
+                return socket.bindToPort (0, "127.0.0.1") && receiver.connectToSocket (socket);
+            }
+            void oscMessageReceived (const Packet& p) override
+            {
+                const juce::ScopedLock guard (lock);
+                packet = p;
+                arrived.signal();
+            }
+            bool deliver (Sync& target, Tick now, bool playing, const Sync::Send& send)
+            {
+                if (! arrived.wait (1500)) return false;
+                const juce::ScopedLock guard (lock);
+                target.receive (*packet, now, playing, 0, send);
+                return true;
+            }
+        } fromLeader, fromFollower;
+        juce::OSCSender leaderOut, followerOut;
+        const auto forward = [&] (const Packet& p) { leaderOut.send (p); };
+        const auto backward = [&] (const Packet& p) { followerOut.send (p); };
+        bool connected = fromLeader.open() && fromFollower.open()
+            && leaderOut.connect ("127.0.0.1", fromLeader.socket.getBoundPort())
+            && followerOut.connect ("127.0.0.1", fromFollower.socket.getBoundPort());
+        follower.arm (Role::follower, 79);
+        leader.arm (Role::leader, 47);
+        for (Tick now = 100; connected && now <= 300; now += 100)
+        {
+            follower.tick (now, false, 0, backward);
+            connected = fromFollower.deliver (leader, now + 5, false, forward)
+                        && fromLeader.deliver (follower, now + 10, false, discard);
+        }
+        if (connected)
+        {
+            leader.play (500, 7, forward);
+            connected = fromLeader.deliver (follower, 505, false, discard)
+                && follower.tick (650, false, 0, discard).event == Event::start
+                && leader.tick (650, false, 0, discard).event == Event::start;
+            leader.stop (900, 7.25, forward);
+            connected = connected && fromLeader.deliver (follower, 905, true, discard)
+                        && follower.tick (905, true, 7.25, discard).event == Event::stop;
+        }
+        suite.check (connected, "F10 two UDP endpoints exchange ping, echo, Play and Stop");
+    }
+}

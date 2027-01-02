@@ -3,6 +3,7 @@
 #include "../MainComponent.h"
 #include "SelfTest.h"
 #include "SelfTestScoreOsc.h"
+#include "SelfTestNetworkSync.h"
 #include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 
@@ -12,6 +13,7 @@
 void upic::runHostTransportChecks (upic::SelfTest& t)
 {
     upic::scoreOsc::checkWire (t);
+    upic::checkNetworkSync (t);
     auto check = [&t] (bool ok, const juce::String& name, const juce::String& detail = {})
     {
         t.check (ok, name, detail);

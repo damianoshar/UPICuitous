@@ -426,6 +426,8 @@ void MainComponent::startStandaloneOscInput()
 
 void MainComponent::rebindOscReceiver()
 {
+    if (networkSync.role() != upic::NetworkSync::Role::off)
+        setNetworkRole (upic::NetworkSync::Role::off);
     if (oscInputAvailable)
         osc.start();
     oscAnnounced = false;
@@ -484,4 +486,84 @@ void MainComponent::updateOscStatus()
                           + juce::String (osc.getPort())
                           + " (or multicast " + osc.getMulticastGroup() + ":"
                           + juce::String (osc.getMulticastPort()) + ")");
+}
+
+void MainComponent::setNetworkRole (upic::NetworkSync::Role role)
+{
+    using Role = upic::NetworkSync::Role;
+    networkTimer.stopTimer();
+    if (networkSync.role() == Role::leader)
+        networkSync.stop (juce::Time::getMillisecondCounter(), displayPlayhead(), networkSend);
+    networkSender.disconnect();
+    networkRate.store (1.0, std::memory_order_relaxed);
+    networkSync.arm (Role::off, 0);
+    networkSendFailed = false;
+    if (role == Role::off || pluginMode_) return;
+    if (! osc.isMulticastListening()
+        || ! networkSender.connect (osc.getMulticastGroup(), osc.getMulticastPort()))
+    {
+        flash ("Network sync unavailable. Enable OSC multicast in settings.");
+        return;
+    }
+    if (transportActive()) stopPlayback();
+    networkSync.arm (role, juce::Random::getSystemRandom().nextInt (1000000000) + 1);
+    networkTimer.tick = [this] { networkTick(); };
+    networkTimer.startTimer (5);
+    networkTick();
+}
+
+void MainComponent::networkTransportReceived (const juce::OSCMessage& packet)
+{
+    networkSync.receive (packet, juce::Time::getMillisecondCounter(),
+                         transportActive() && ! transportStopping(), displayPlayhead(), networkSend);
+}
+
+void MainComponent::networkTick()
+{
+    using Role = upic::NetworkSync::Role;
+    using Event = upic::NetworkSync::Event;
+    if (networkSync.role() == Role::off) return;
+    if (networkSendFailed || ! osc.isMulticastListening())
+    {
+        const bool follower = networkSync.role() == Role::follower;
+        setNetworkRole (Role::off);
+        if (follower) stopPlayback();
+        flash ("Multicast unavailable. Network sync stopped.");
+        return;
+    }
+    if (playRate.load (std::memory_order_relaxed) < 0 || seqPlayActive.load (std::memory_order_relaxed))
+    {
+        setNetworkRole (Role::off);
+        flash ("Network sync needs forward, single-page playback.");
+        return;
+    }
+    const auto action = networkSync.tick (juce::Time::getMillisecondCounter(),
+                                          transportActive() && ! transportStopping(),
+                                          displayPlayhead(), networkSend);
+    networkRate.store (networkSync.rateFactor(), std::memory_order_relaxed);
+    if (action.event == Event::idle) return;
+
+    const juce::ScopedValueSetter<bool> applying (applyingNetworkAction, true);
+    if (action.event == Event::lost)
+    {
+        setNetworkRole (Role::off);
+        stopPlayback();
+        flash ("Network leader lost. Playback stopped.");
+        return;
+    }
+    if (action.event == Event::stop)
+    {
+        stopPlayback();
+        return;
+    }
+    const auto duration = curPage().durationSec;
+    if (action.position >= duration && action.event == Event::start)
+    {
+        setNetworkRole (Role::off);
+        flash ("The leader is beyond this page. Check the local score.");
+        return;
+    }
+    seekPlayhead (juce::jlimit (0.0, duration, action.position));
+    if (action.event == Event::start) startPlayback();
+    score.repaint();
 }

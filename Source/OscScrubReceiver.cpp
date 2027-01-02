@@ -92,6 +92,11 @@ void OscScrubReceiver::oscBundleReceived (const juce::OSCBundle& bundle)
 void OscScrubReceiver::handleMessage (const juce::OSCMessage& message)
 {
     const auto address = message.getAddressPattern().toString();
+    if (address.startsWith ("/upic/transport/"))
+    {
+        owner.networkTransportReceived (message);
+        return;
+    }
     if (address != "/upic/scrub" && address != "/upic/scrub/pos")
         return;
     if (message.size() < 1)

@@ -28,6 +28,7 @@ public:
     {
         virtual ~Listener() = default;
         virtual void oscScrubReceived (double normalised) = 0;
+        virtual void networkTransportReceived (const juce::OSCMessage&) {}
     };
 
     static constexpr int kDefaultPort = 9000;

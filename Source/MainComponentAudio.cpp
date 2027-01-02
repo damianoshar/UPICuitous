@@ -247,6 +247,9 @@ void MainComponent::publishModelSnapshot (bool continuous)
 
 void MainComponent::seekPlayhead(double t)
 {
+    if (! applyingNetworkAction && networkSync.role() == upic::NetworkSync::Role::leader)
+        networkSync.seek (juce::Time::getMillisecondCounter(), t,
+                          transportActive() && ! transportStopping(), networkSend);
     playheadSec = t;
     playheadAtEnd.store(false, std::memory_order_relaxed);
     seekTo.store(t, std::memory_order_relaxed);
@@ -272,6 +275,21 @@ double MainComponent::displayPlayhead() const
 
 void MainComponent::startPlayback()
 {
+    if (! applyingNetworkAction && networkSync.role() != upic::NetworkSync::Role::off)
+    {
+        if (networkSync.role() == upic::NetworkSync::Role::follower)
+        {
+            flash ("Waiting for the network leader. Choose Sync Off for local playback.");
+            return;
+        }
+        if (! transportActive())
+        {
+            const double at = displayPlayhead();
+            networkSync.play (juce::Time::getMillisecondCounter(),
+                              at >= curPage().durationSec - 0.05 ? 0.0 : at, networkSend);
+        }
+        return;
+    }
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
     // One playing surface: starting the host transport ends lab audition.
     if (labPlaybackIsPlaying())
@@ -353,6 +371,13 @@ void MainComponent::startPlayback()
 
 void MainComponent::stopPlayback(bool fromAudio)
 {
+    if (! applyingNetworkAction)
+    {
+        if (networkSync.role() == upic::NetworkSync::Role::leader)
+            networkSync.stop (juce::Time::getMillisecondCounter(), displayPlayhead(), networkSend);
+        else if (! fromAudio && networkSync.role() == upic::NetworkSync::Role::follower)
+            setNetworkRole (upic::NetworkSync::Role::off);
+    }
     // WP4 fix: the ordinary Stop returns the transport to the internal
     // source; the sequence is re-armed only by its own Play.
     seqPlayActive.store (false, std::memory_order_relaxed);
@@ -1522,7 +1547,7 @@ void MainComponent::renderScoreBlock (const ModelSnapshot& snap, float* const* s
             engine.reset(); publishPlayhead(); return;
         }
 
-        const double rate = playRate.load(std::memory_order_relaxed);
+        const double rate = playRate.load(std::memory_order_relaxed) * networkRate.load (std::memory_order_relaxed);
         const bool reverse = rate < 0.0;
 
         if (reverse ? (audioPlayhead <= 0.0) : (audioPlayhead >= pg.durationSec))
