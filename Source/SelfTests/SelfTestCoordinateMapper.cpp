@@ -1,6 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
+#include "ScoreTestAccess.h"
 #include "../ScoreEditor.h"
 
 #include <cmath>
@@ -149,7 +149,7 @@ void upic::runCoordinateMapperChecks (SelfTest& t)
     {
         Rig rig;
         const int id = rig.ed.addZone (5.0, 3.0, 800.0, 200.0);
-        const auto rect = SelfTestAccess::zoneRect (rig.ed, id);
+        const auto rect = ScoreTestAccess::zoneRect (rig.ed, id);
 
         const float x0 = rig.ed.timeToX (3.0);
         const float x1 = rig.ed.timeToX (5.0);

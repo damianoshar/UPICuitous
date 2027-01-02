@@ -1,6 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
+#include "ScoreTestAccess.h"
 #include "../ScoreEditor.h"
 
 #include <cmath>
@@ -114,12 +114,12 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         const auto p1 = rig.at (2.0, 1000.0);
         const auto p2 = rig.at (2.0, 950.0);
 
-        const auto near1 = SelfTestAccess::arcsNear (rig.ed, p1);
+        const auto near1 = ScoreTestAccess::arcsNear (rig.ed, p1);
         check (near1.size() == 2 && near1.front() == 1,
                "R5.3 the arcs near a point are nearest first",
                juce::String (near1.size()) + " / " + juce::String (near1.front()));
 
-        const auto near2 = SelfTestAccess::arcsNear (rig.ed, p2);
+        const auto near2 = ScoreTestAccess::arcsNear (rig.ed, p2);
         check (near2.size() == 2 && near2.front() == 2,
                "R5.3 the nearest arc is the one under the cursor",
                juce::String (near2.size()) + " / " + juce::String (near2.front()));
@@ -127,23 +127,23 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         check (contains (near1, 2),
                "R5.3 the other arc nearby is in the list too");
 
-        check (SelfTestAccess::pickArc (rig.ed, p1) == 1,
+        check (ScoreTestAccess::pickArc (rig.ed, p1) == 1,
                "R5.3 the picked arc is the nearest one",
-               juce::String (SelfTestAccess::pickArc (rig.ed, p1)));
+               juce::String (ScoreTestAccess::pickArc (rig.ed, p1)));
 
-        check (SelfTestAccess::pickArc (rig.ed, p2) == 2,
+        check (ScoreTestAccess::pickArc (rig.ed, p2) == 2,
                "R5.3 the picked arc follows the cursor",
-               juce::String (SelfTestAccess::pickArc (rig.ed, p2)));
+               juce::String (ScoreTestAccess::pickArc (rig.ed, p2)));
 
         // far away: nothing
         const auto far = rig.at (6.0, 200.0);
-        check (SelfTestAccess::arcsNear (rig.ed, far).empty(),
+        check (ScoreTestAccess::arcsNear (rig.ed, far).empty(),
                "R5.3 a point far from every arc finds nothing",
-               juce::String (SelfTestAccess::arcsNear (rig.ed, far).size()));
+               juce::String (ScoreTestAccess::arcsNear (rig.ed, far).size()));
 
-        check (SelfTestAccess::pickArc (rig.ed, far) == -1,
+        check (ScoreTestAccess::pickArc (rig.ed, far) == -1,
                "R5.3 a point far from every arc picks nothing",
-               juce::String (SelfTestAccess::pickArc (rig.ed, far)));
+               juce::String (ScoreTestAccess::pickArc (rig.ed, far)));
     }
 
     // --- the grab band -------------------------------------------------------
@@ -153,19 +153,19 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         const auto p = rig.at (2.0, 1000.0);
 
         // 8 px below the point: inside the 12 px band
-        const auto near = SelfTestAccess::arcsNear (rig.ed, { p.x, p.y + 8.0f });
+        const auto near = ScoreTestAccess::arcsNear (rig.ed, { p.x, p.y + 8.0f });
         check (near.size() == 1 && near.front() == 1,
                "R5.3 the grab band is 12 pixels wide",
                juce::String (near.size()));
 
         // 30 px below the point: outside the band
-        const auto outside = SelfTestAccess::arcsNear (rig.ed, { p.x, p.y + 30.0f });
+        const auto outside = ScoreTestAccess::arcsNear (rig.ed, { p.x, p.y + 30.0f });
         check (outside.empty(),
                "R5.3 a point outside the band finds nothing",
                juce::String (outside.size()));
 
         // the band can be given
-        const auto wider = SelfTestAccess::arcsNear (rig.ed, { p.x, p.y + 30.0f }, 40.0f);
+        const auto wider = ScoreTestAccess::arcsNear (rig.ed, { p.x, p.y + 30.0f }, 40.0f);
         check (wider.size() == 1 && wider.front() == 1,
                "R5.3 the grab band can be given",
                juce::String (wider.size()));
@@ -183,16 +183,16 @@ void upic::runScoreHitTestChecks (SelfTest& t)
 
         // the middle of the line: far from both points, right on the line
         const auto mid = rig.at (2.0, 1000.0);
-        const auto near = SelfTestAccess::arcsNear (rig.ed, mid);
+        const auto near = ScoreTestAccess::arcsNear (rig.ed, mid);
         check (near.size() == 1 && near.front() == 1,
                "R5.3 an arc is hit along its line, not only at its points",
                juce::String (near.size()));
 
         // past the end of the line, outside the band
         const auto past = rig.at (3.0 + 1.0, 1000.0);
-        check (SelfTestAccess::arcsNear (rig.ed, past).empty(),
+        check (ScoreTestAccess::arcsNear (rig.ed, past).empty(),
                "R5.3 a point past the end of the line misses the arc",
-               juce::String (SelfTestAccess::arcsNear (rig.ed, past).size()));
+               juce::String (ScoreTestAccess::arcsNear (rig.ed, past).size()));
     }
 
     // --- the layer rule ------------------------------------------------------
@@ -203,19 +203,19 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         const auto p = rig.at (2.0, 1000.0);
 
         rig.ed.setLayer (0);
-        check (SelfTestAccess::pickArc (rig.ed, p) == 1,
+        check (ScoreTestAccess::pickArc (rig.ed, p) == 1,
                "R5.3 the osc arc is picked in the osc layer",
-               juce::String (SelfTestAccess::pickArc (rig.ed, p)));
+               juce::String (ScoreTestAccess::pickArc (rig.ed, p)));
 
         rig.ed.setLayer (1);
-        check (SelfTestAccess::pickArc (rig.ed, p) == 2,
+        check (ScoreTestAccess::pickArc (rig.ed, p) == 2,
                "R5.3 the sample arc is picked in the sample layer",
-               juce::String (SelfTestAccess::pickArc (rig.ed, p)));
+               juce::String (ScoreTestAccess::pickArc (rig.ed, p)));
 
         rig.ed.setLayer (2);
-        check (SelfTestAccess::pickArc (rig.ed, p) == -1,
+        check (ScoreTestAccess::pickArc (rig.ed, p) == -1,
                "R5.3 an arc of another layer is not under the cursor",
-               juce::String (SelfTestAccess::pickArc (rig.ed, p)));
+               juce::String (ScoreTestAccess::pickArc (rig.ed, p)));
     }
 
     // --- the zone under a point ----------------------------------------------
@@ -224,27 +224,27 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         const int zid = rig.ed.addZone (3.0, 5.0, 400.0, 1200.0);
         const auto inside = rig.at (4.0, 800.0);
 
-        check (SelfTestAccess::pickZone (rig.ed, inside) == zid,
+        check (ScoreTestAccess::pickZone (rig.ed, inside) == zid,
                "R5.3 the zone under the cursor is picked",
-               juce::String (SelfTestAccess::pickZone (rig.ed, inside)));
+               juce::String (ScoreTestAccess::pickZone (rig.ed, inside)));
 
         const auto outside = rig.at (1.0, 800.0);
-        check (SelfTestAccess::pickZone (rig.ed, outside) == -1,
+        check (ScoreTestAccess::pickZone (rig.ed, outside) == -1,
                "R5.3 a point outside every zone picks none",
-               juce::String (SelfTestAccess::pickZone (rig.ed, outside)));
+               juce::String (ScoreTestAccess::pickZone (rig.ed, outside)));
 
         // the border's slack: 2 px outside the rectangle, still picked
-        const auto rect = SelfTestAccess::zoneRect (rig.ed, zid);
+        const auto rect = ScoreTestAccess::zoneRect (rig.ed, zid);
         const auto onBorder = juce::Point<float> (rect.getRight() + 2.0f, rect.getCentreY());
-        check (SelfTestAccess::pickZone (rig.ed, onBorder) == zid,
+        check (ScoreTestAccess::pickZone (rig.ed, onBorder) == zid,
                "R5.3 the zone's border is grabbable",
-               juce::String (SelfTestAccess::pickZone (rig.ed, onBorder)));
+               juce::String (ScoreTestAccess::pickZone (rig.ed, onBorder)));
 
         // 8 px outside the rectangle: not picked
         const auto off = juce::Point<float> (rect.getRight() + 8.0f, rect.getCentreY());
-        check (SelfTestAccess::pickZone (rig.ed, off) == -1,
+        check (ScoreTestAccess::pickZone (rig.ed, off) == -1,
                "R5.3 a point outside the zone's border picks none",
-               juce::String (SelfTestAccess::pickZone (rig.ed, off)));
+               juce::String (ScoreTestAccess::pickZone (rig.ed, off)));
     }
 
     // --- the topmost zone ----------------------------------------------------
@@ -254,61 +254,61 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         const int second = rig.ed.addZone (3.0, 5.0, 400.0, 1200.0);
         const auto inside = rig.at (4.0, 800.0);
 
-        check (SelfTestAccess::pickZone (rig.ed, inside) == second,
+        check (ScoreTestAccess::pickZone (rig.ed, inside) == second,
                "R5.3 the topmost zone under the cursor wins",
-               juce::String (SelfTestAccess::pickZone (rig.ed, inside)));
+               juce::String (ScoreTestAccess::pickZone (rig.ed, inside)));
 
         rig.ed.deleteZone (second);
-        check (SelfTestAccess::pickZone (rig.ed, inside) == first,
+        check (ScoreTestAccess::pickZone (rig.ed, inside) == first,
                "R5.3 the zone below it is picked once the top one is gone",
-               juce::String (SelfTestAccess::pickZone (rig.ed, inside)));
+               juce::String (ScoreTestAccess::pickZone (rig.ed, inside)));
     }
 
     // --- the zone's handles --------------------------------------------------
     {
         Rig rig;
         const int zid = rig.ed.addZone (3.0, 5.0, 400.0, 1200.0);
-        const auto rect = SelfTestAccess::zoneRect (rig.ed, zid);
+        const auto rect = ScoreTestAccess::zoneRect (rig.ed, zid);
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getCentreY() }) == 1,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getCentreY() }) == 1,
                "R5.3 the left edge is handle 1",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getCentreY() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getCentreY() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getCentreY() }) == 2,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getCentreY() }) == 2,
                "R5.3 the right edge is handle 2",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getCentreY() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getCentreY() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getY() }) == 3,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getY() }) == 3,
                "R5.3 the top edge is handle 3",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getY() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getY() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getBottom() }) == 4,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getBottom() }) == 4,
                "R5.3 the bottom edge is handle 4",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getBottom() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getCentreX(), rect.getBottom() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getY() }) == 5,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getY() }) == 5,
                "R5.3 the top-left corner is handle 5",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getY() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getY() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getY() }) == 6,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getY() }) == 6,
                "R5.3 the top-right corner is handle 6",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getY() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getY() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getBottom() }) == 7,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getBottom() }) == 7,
                "R5.3 the bottom-left corner is handle 7",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getBottom() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX(), rect.getBottom() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getBottom() }) == 8,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getBottom() }) == 8,
                "R5.3 the bottom-right corner is handle 8",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getBottom() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getRight(), rect.getBottom() })));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, rect.getCentre()) == 0,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, rect.getCentre()) == 0,
                "R5.3 the middle of a zone has no handle",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, rect.getCentre())));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, rect.getCentre())));
 
-        check (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX() - 40.0f, rect.getCentreY() }) == 0,
+        check (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX() - 40.0f, rect.getCentreY() }) == 0,
                "R5.3 a point far outside the zone has no handle",
-               juce::String (SelfTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX() - 40.0f, rect.getCentreY() })));
+               juce::String (ScoreTestAccess::zoneHandleAt (rig.ed, zid, { rect.getX() - 40.0f, rect.getCentreY() })));
     }
 
     // --- the editor's own mouse handling -------------------------------------
@@ -370,10 +370,10 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         check (gap > 12, "U9b a grain of one moves the painted line past the grab band",
                juce::String (gap) + " px against 12 px");
 
-        check (contains (SelfTestAccess::arcsNear (rig.ed, onPainted), 1),
+        check (contains (ScoreTestAccess::arcsNear (rig.ed, onPainted), 1),
                "U9b a grained page's arc is picked where its grain paints it",
                juce::String (gap) + " px / "
-                   + juce::String (SelfTestAccess::arcsNear (rig.ed, onPainted).size()) + " hits");
+                   + juce::String (ScoreTestAccess::arcsNear (rig.ed, onPainted).size()) + " hits");
 
         // The same measurement cuts the other way. The step moves the line
         // further than the band reaches, so once a grain has moved it a pointer
@@ -382,9 +382,9 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         // rather than the grab, and it is the row the first draft of this block
         // had the other way round - it asked for both positions to answer, which
         // the pixel gap above says cannot be.
-        check (! contains (SelfTestAccess::arcsNear (rig.ed, onStored), 1),
+        check (! contains (ScoreTestAccess::arcsNear (rig.ed, onStored), 1),
                "U9b under a coarse grain the drawn line is not what the pointer grabs",
-               juce::String (SelfTestAccess::arcsNear (rig.ed, onStored).size()) + " hits at "
+               juce::String (ScoreTestAccess::arcsNear (rig.ed, onStored).size()) + " hits at "
                    + juce::String (gap) + " px");
 
         // The point dots wear the grain too - ScoreRenderer's stepFreq is the
@@ -394,26 +394,26 @@ void upic::runScoreHitTestChecks (SelfTest& t)
         const auto dotPainted = rig.at (1.0, painted);
         const auto dotStored = rig.at (1.0, 370.0);
 
-        check (SelfTestAccess::pickPointRef (rig.ed, dotPainted) == "1:0",
+        check (ScoreTestAccess::pickPointRef (rig.ed, dotPainted) == "1:0",
                "U9b a grained page's dot is grabbed where its grain paints it",
-               "'" + SelfTestAccess::pickPointRef (rig.ed, dotPainted) + "' at "
+               "'" + ScoreTestAccess::pickPointRef (rig.ed, dotPainted) + "' at "
                    + juce::String (gap) + " px");
 
-        check (SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted) == 1,
+        check (ScoreTestAccess::pickArcEndpoint (rig.ed, dotPainted) == 1,
                "U9b a grained page's endpoint is grabbed where its grain paints it",
-               juce::String (SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted)));
+               juce::String (ScoreTestAccess::pickArcEndpoint (rig.ed, dotPainted)));
 
         // The band is the same in both cases, so a page with no grain must not
         // answer for the stepped position it never painted: without this row the
         // ones above could be satisfied by a hit tester that grabs everything.
         rig.page.pitchGrain = 0;
-        check (! contains (SelfTestAccess::arcsNear (rig.ed, onPainted), 1)
-                  && contains (SelfTestAccess::arcsNear (rig.ed, onStored), 1)
-                  && SelfTestAccess::pickPointRef (rig.ed, dotPainted).isEmpty()
-                  && SelfTestAccess::pickPointRef (rig.ed, dotStored) == "1:0"
-                  && SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted) == -1,
+        check (! contains (ScoreTestAccess::arcsNear (rig.ed, onPainted), 1)
+                  && contains (ScoreTestAccess::arcsNear (rig.ed, onStored), 1)
+                  && ScoreTestAccess::pickPointRef (rig.ed, dotPainted).isEmpty()
+                  && ScoreTestAccess::pickPointRef (rig.ed, dotStored) == "1:0"
+                  && ScoreTestAccess::pickArcEndpoint (rig.ed, dotPainted) == -1,
                "U9b with no grain the arc is only where it was drawn",
-               juce::String (SelfTestAccess::arcsNear (rig.ed, onPainted).size()) + " at the stepped y, "
-                   + juce::String (SelfTestAccess::pickArcEndpoint (rig.ed, dotPainted)) + " for the endpoint");
+               juce::String (ScoreTestAccess::arcsNear (rig.ed, onPainted).size()) + " at the stepped y, "
+                   + juce::String (ScoreTestAccess::pickArcEndpoint (rig.ed, dotPainted)) + " for the endpoint");
     }
 }

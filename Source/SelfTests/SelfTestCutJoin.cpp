@@ -1,6 +1,6 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
+#include "ScoreTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../CommandDispatcher.h"
 
@@ -234,7 +234,7 @@ void upic::runCutJoinChecks (SelfTest& t)
         down (rig, p);
         check (rig.steps == 0 && rig.page.arcs.size() == 1
                && ! rig.dispatcher.isCommandOpen()
-               && SelfTestAccess::cutPreviewArc (rig.ed) == 1,
+               && ScoreTestAccess::cutPreviewArc (rig.ed) == 1,
                "D3 a Cut press previews the hit arc and opens no transaction");
         up (rig, p, p);
 
@@ -298,28 +298,28 @@ void upic::runCutJoinChecks (SelfTest& t)
         rig.addArc (3, { { 1.0, 220.0, 1.0f }, { 3.0, 440.0, 1.0f } }, 1);
         rig.ed.setLayer (0);
 
-        check (! SelfTestAccess::splitArcAt (rig.ed, 1, 1.0001)
+        check (! ScoreTestAccess::splitArcAt (rig.ed, 1, 1.0001)
                && rig.lastNotice.contains ("too close"),
                "D3 splitting within the minimum spacing of an end refuses with a notice",
                rig.lastNotice);
         rig.lastNotice.clear();
-        check (! SelfTestAccess::splitArcAt (rig.ed, 1, 2.9999)
+        check (! ScoreTestAccess::splitArcAt (rig.ed, 1, 2.9999)
                && rig.lastNotice.isNotEmpty(),
                "D3 splitting at the far end refuses with a notice", rig.lastNotice);
         rig.lastNotice.clear();
-        check (! SelfTestAccess::splitArcAt (rig.ed, 2, 2.0)
+        check (! ScoreTestAccess::splitArcAt (rig.ed, 2, 2.0)
                && rig.lastNotice.contains ("one-point"),
                "D3 splitting a one-point arc refuses with a notice", rig.lastNotice);
         rig.lastNotice.clear();
-        check (! SelfTestAccess::splitArcAt (rig.ed, 3, 2.0)
+        check (! ScoreTestAccess::splitArcAt (rig.ed, 3, 2.0)
                && rig.lastNotice.contains ("current layer"),
                "D3 splitting an arc on another layer refuses with a notice", rig.lastNotice);
         rig.lastNotice.clear();
-        check (! SelfTestAccess::trimArc (rig.ed, 3, 1.5, 2.5)
+        check (! ScoreTestAccess::trimArc (rig.ed, 3, 1.5, 2.5)
                && rig.lastNotice.isNotEmpty(),
                "D3 trimming an arc on another layer refuses with a notice", rig.lastNotice);
         rig.lastNotice.clear();
-        check (! SelfTestAccess::trimArc (rig.ed, 1, 5.0, 6.0)
+        check (! ScoreTestAccess::trimArc (rig.ed, 1, 5.0, 6.0)
                && rig.lastNotice.isNotEmpty(),
                "D3 a trim outside the arc's span refuses with a notice", rig.lastNotice);
         check (rig.page.arcs.size() == 3 && rig.steps == 0
@@ -365,13 +365,13 @@ void upic::runCutJoinChecks (SelfTest& t)
             rig.page.arcs.push_back (filler);
         const auto sizeBefore = rig.page.arcs.size();
 
-        check (! SelfTestAccess::splitArcAt (rig.ed, 1, 2.0)
+        check (! ScoreTestAccess::splitArcAt (rig.ed, 1, 2.0)
                && rig.lastNotice.contains ("limit")
                && rig.page.arcs.size() == sizeBefore && rig.steps == 0,
                "D3 splitting at the arc limit refuses with a notice and changes nothing",
                rig.lastNotice);
         rig.lastNotice.clear();
-        check (! SelfTestAccess::trimArc (rig.ed, 1, 2.0, 4.0)
+        check (! ScoreTestAccess::trimArc (rig.ed, 1, 2.0, 4.0)
                && rig.lastNotice.contains ("limit")
                && rig.page.arcs.size() == sizeBefore && rig.steps == 0,
                "D3 a split-producing trim at the arc limit refuses and changes nothing",
@@ -392,10 +392,10 @@ void upic::runCutJoinChecks (SelfTest& t)
         const auto p1 = screenAt (rig, toT, boundaryF);
         down (rig, p0);
         drag (rig, p1, p0);
-        check (SelfTestAccess::cutPreviewDragging (rig.ed) && rig.steps == 0
+        check (ScoreTestAccess::cutPreviewDragging (rig.ed) && rig.steps == 0
                && rig.page.arcs.size() == 1 && rig.arc (1)->points.size() == pts.size(),
                "D3 dragging the Cut tool previews the span without changing the model",
-               juce::String (SelfTestAccess::cutPreviewDragging (rig.ed) ? "dragging" : "not dragging")
+               juce::String (ScoreTestAccess::cutPreviewDragging (rig.ed) ? "dragging" : "not dragging")
                    + ", " + juce::String (rig.steps) + " steps");
         up (rig, p1, p0);
         check (rig.page.arcs.size() == 1 && rig.page.arcs.front().id == 1
@@ -473,10 +473,10 @@ void upic::runCutJoinChecks (SelfTest& t)
         const auto pStart = screenAt (rig, 1.0, 220.0);
         const auto pEnd = screenAt (rig, 6.0, 220.0);
         down (rig, pStart);
-        check (SelfTestAccess::cutPreviewJoinFrom (rig.ed),
+        check (ScoreTestAccess::cutPreviewJoinFrom (rig.ed),
                "D3 pressing an endpoint arms the join preview");
         drag (rig, pEnd, pStart);
-        check (SelfTestAccess::cutPreviewDragging (rig.ed) && rig.steps == 0
+        check (ScoreTestAccess::cutPreviewDragging (rig.ed) && rig.steps == 0
                && rig.page.arcs.size() == 1,
                "D3 dragging away from an endpoint previews the trim without mutating");
         up (rig, pEnd, pStart);
@@ -526,7 +526,7 @@ void upic::runCutJoinChecks (SelfTest& t)
         }
 
         // A later split gets the next fresh id, never the removed one.
-        const bool cut = SelfTestAccess::splitArcAt (rig.ed, 1, 1.5);
+        const bool cut = ScoreTestAccess::splitArcAt (rig.ed, 1, 1.5);
         check (cut && rig.arc (3) != nullptr && rig.arc (2) == nullptr,
                "D3 a later new arc takes the next id, not the joined-away id",
                cut ? juce::String ("new id 3") : juce::String ("split refused"));
@@ -613,7 +613,7 @@ void upic::runCutJoinChecks (SelfTest& t)
         Rig rig;
         rig.addArc (1, { { 1.0, 220.0, 1.0f }, { 2.0, 330.0, 1.0f } }, 0);
         rig.addArc (2, { { 3.0, 440.0, 1.0f }, { 4.0, 550.0, 1.0f } }, 1);
-        const bool joined = SelfTestAccess::joinArcs (rig.ed, 1, 2);
+        const bool joined = ScoreTestAccess::joinArcs (rig.ed, 1, 2);
         check (! joined && rig.page.arcs.size() == 2 && rig.steps == 0
                && ! rig.dispatcher.isCommandOpen() && rig.lastNotice.contains ("same layer"),
                "D3 joining arcs on different layers refuses with a notice",
@@ -639,11 +639,11 @@ void upic::runCutJoinChecks (SelfTest& t)
         const auto from = screenAt (rig, 2.0, 330.0);
         const auto to = screenAt (rig, 3.0, 440.0);
         down (rig, from);
-        check (SelfTestAccess::cutPreviewJoinFrom (rig.ed) && rig.steps == 0,
+        check (ScoreTestAccess::cutPreviewJoinFrom (rig.ed) && rig.steps == 0,
                "D3 an endpoint press shows the join source and changes nothing");
         drag (rig, to, from);
-        check (SelfTestAccess::cutPreviewJoinTo (rig.ed)
-               && ! SelfTestAccess::cutPreviewDragging (rig.ed),
+        check (ScoreTestAccess::cutPreviewJoinTo (rig.ed)
+               && ! ScoreTestAccess::cutPreviewDragging (rig.ed),
                "D3 dragging onto another endpoint previews the join target");
         up (rig, to, from);
         check (rig.page.arcs.size() == 1 && rig.page.arcs.front().id == 5

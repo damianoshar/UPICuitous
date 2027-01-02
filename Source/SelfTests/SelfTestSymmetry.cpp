@@ -1,7 +1,7 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
+#include "ScoreTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../SymmetryBrush.h"
 #include "../CommandDispatcher.h"
@@ -568,15 +568,15 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
                "D4 the editor clamps the symmetry settings it is given");
 
         rig.ed.setSymmetrySettings (sy::SymmetrySettings{});
-        check (SelfTestAccess::gestureLabel (rig.ed, "Draw") == "Draw",
+        check (ScoreTestAccess::gestureLabel (rig.ed, "Draw") == "Draw",
                "D4 with the brush off the gesture keeps its own name");
         sy::SymmetrySettings tm; tm.mode = sy::Mode::TimeMirror;
         rig.ed.setSymmetrySettings (tm);
-        check (SelfTestAccess::gestureLabel (rig.ed, "Draw") == "Draw with symmetry",
+        check (ScoreTestAccess::gestureLabel (rig.ed, "Draw") == "Draw with symmetry",
                "D4 a mirror names the step 'Draw with symmetry'");
         sy::SymmetrySettings h; h.intervals = { 12 };
         rig.ed.setSymmetrySettings (h);
-        check (SelfTestAccess::gestureLabel (rig.ed, "Draw") == "Draw with harmonics",
+        check (ScoreTestAccess::gestureLabel (rig.ed, "Draw") == "Draw with harmonics",
                "D4 the interval brush alone names the step 'Draw with harmonics'");
     }
 
@@ -886,9 +886,9 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         down (rig, p0);
         drag (rig, p1, p0);
 
-        const auto ghosts = SelfTestAccess::symmetryGhosts (rig.ed);
+        const auto ghosts = ScoreTestAccess::symmetryGhosts (rig.ed);
         bool timeAxis = false, pitchAxis = false;
-        SelfTestAccess::symmetryAxesShown (rig.ed, timeAxis, pitchAxis);
+        ScoreTestAccess::symmetryAxesShown (rig.ed, timeAxis, pitchAxis);
         check (ghosts.size() == 1 && ghosts[0].size() == 2,
                "D4 a mirrored line in progress shows one ghost copy",
                juce::String ((int) ghosts.size()) + " ghosts");
@@ -913,7 +913,7 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         up (rig, p1, p0);
         check (rig.page.arcs.size() == 2 && rig.steps == 1
                && rig.lastStepLabel == "Draw with symmetry"
-               && SelfTestAccess::symmetryGhostCount (rig.ed) == 0,
+               && ScoreTestAccess::symmetryGhostCount (rig.ed) == 0,
                "D4 the release commits the set and clears the ghost preview",
                juce::String ((int) rig.page.arcs.size()) + " arcs");
 
@@ -930,11 +930,11 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         down (both, q0);
         drag (both, q1, q0);
         bool bothTime = false, bothPitch = false;
-        SelfTestAccess::symmetryAxesShown (both.ed, bothTime, bothPitch);
-        check (SelfTestAccess::symmetryGhostCount (both.ed) == 3
+        ScoreTestAccess::symmetryAxesShown (both.ed, bothTime, bothPitch);
+        check (ScoreTestAccess::symmetryGhostCount (both.ed) == 3
                && bothTime && bothPitch && both.page.arcs.empty() && both.steps == 0,
                "D4 both mirrors preview three ghosts and both axes without mutating the page",
-               juce::String (SelfTestAccess::symmetryGhostCount (both.ed)) + " ghosts");
+               juce::String (ScoreTestAccess::symmetryGhostCount (both.ed)) + " ghosts");
         up (both, q1, q0);
         check (both.page.arcs.size() == 4 && both.steps == 1
                && both.lastStepLabel == "Draw with symmetry",
@@ -952,11 +952,11 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         down (harm, h0);
         drag (harm, h1, h0);
         bool hTime = false, hPitch = false;
-        SelfTestAccess::symmetryAxesShown (harm.ed, hTime, hPitch);
-        check (SelfTestAccess::symmetryGhostCount (harm.ed) == 1
+        ScoreTestAccess::symmetryAxesShown (harm.ed, hTime, hPitch);
+        check (ScoreTestAccess::symmetryGhostCount (harm.ed) == 1
                && ! hTime && ! hPitch && harm.page.arcs.empty() && harm.steps == 0,
                "D4 a harmonic copy alone previews one ghost and no axis",
-               juce::String (SelfTestAccess::symmetryGhostCount (harm.ed)) + " ghosts");
+               juce::String (ScoreTestAccess::symmetryGhostCount (harm.ed)) + " ghosts");
         up (harm, h1, h0);
         check (harm.page.arcs.size() == 2 && harm.steps == 1
                && harm.lastStepLabel == "Draw with harmonics",
@@ -980,15 +980,15 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         const juce::Point<float> p1 (500.0f, 300.0f);
         down (rig, p0);
         drag (rig, p1, p0);
-        check (SelfTestAccess::symmetryGhostCount (rig.ed) == 3
+        check (ScoreTestAccess::symmetryGhostCount (rig.ed) == 3
                && rig.page.arcs.empty() && rig.steps == 0
                && rig.dispatcher.isCommandOpen(),
                "D4 the shape in progress previews its symmetry ghosts and touches nothing",
-               juce::String (SelfTestAccess::symmetryGhostCount (rig.ed)) + " ghosts");
+               juce::String (ScoreTestAccess::symmetryGhostCount (rig.ed)) + " ghosts");
         up (rig, p1, p0);
         check (rig.page.arcs.size() == 4 && rig.steps == 1
                && rig.lastStepLabel == "Draw with symmetry"
-               && SelfTestAccess::symmetryGhostCount (rig.ed) == 0,
+               && ScoreTestAccess::symmetryGhostCount (rig.ed) == 0,
                "D4 the shape release commits the original and its mirrors as one step",
                juce::String ((int) rig.page.arcs.size()) + " arcs");
     }

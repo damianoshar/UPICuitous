@@ -584,8 +584,8 @@ private:
     friend class upic::score_tools::PointsTool;
 
     // The suites drive the canvas through this friend; its definition lives
-    // with the tests (Source/SelfTests/SelfTestAccess.h).
-    friend struct SelfTestAccess;
+    // with the tests (Source/SelfTests/ScoreTestAccess.h).
+    friend struct ScoreTestAccess;
 
     upic::Page* page = nullptr;
     std::vector<upic::Waveform>* waves = nullptr;

@@ -1,5 +1,4 @@
 #include <JuceHeader.h>
-#include "../MainComponent.h"
 #include "../PieceCodec.h"
 #include "../RecoveryRepository.h"
 #include "../SampleCodec.h"
@@ -424,6 +423,7 @@ void upic::runRecoveryRepositoryChecks (SelfTest& t)
         int left = 0;
         for (const auto& entry : juce::RangedDirectoryIterator (dir, false))
         {
+            juce::ignoreUnused (entry);
             ++left;
         }
         check (dir.exists() && left == 0,

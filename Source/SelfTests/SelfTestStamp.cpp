@@ -1,7 +1,7 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
+#include "ScoreTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../StampBrush.h"
 #include "../CommandDispatcher.h"
@@ -363,7 +363,7 @@ void upic::runStampChecks (upic::SelfTest& t)
         rig.ed.setStampSettings (st::StampSettings{});
         rig.ed.setSelectedArc (1);
         rig.ed.setTool (ScoreEditor::Stamp);
-        check (rig.ed.getTool() == ScoreEditor::Stamp && SelfTestAccess::toolName (rig.ed) == "Stamp",
+        check (rig.ed.getTool() == ScoreEditor::Stamp && ScoreTestAccess::toolName (rig.ed) == "Stamp",
                "D5 the Stamp tool is selectable and named Stamp");
 
         const auto p = screenAt (rig, 4.0, 440.0);
@@ -371,8 +371,8 @@ void upic::runStampChecks (upic::SelfTest& t)
         const double pf = rig.ed.yToFreq (p.y);
         down (rig, p);
 
-        check (SelfTestAccess::stampPreviewShown (rig.ed)
-               && SelfTestAccess::stampPreviewPoints (rig.ed).size() == 3,
+        check (ScoreTestAccess::stampPreviewShown (rig.ed)
+               && ScoreTestAccess::stampPreviewPoints (rig.ed).size() == 3,
                "D5 the stamp preview outlines the next copy while the gesture is open");
 
         up (rig, p, p);
@@ -383,8 +383,8 @@ void upic::runStampChecks (upic::SelfTest& t)
                && ! rig.dispatcher.isCommandOpen(),
                "D5 a click stamps one copy in one undo step labelled 'Stamp the arc'",
                rig.lastStepLabel + ", " + juce::String (rig.steps) + " steps");
-        check (! SelfTestAccess::stampPreviewShown (rig.ed)
-               && SelfTestAccess::stampPreviewPoints (rig.ed).empty(),
+        check (! ScoreTestAccess::stampPreviewShown (rig.ed)
+               && ScoreTestAccess::stampPreviewPoints (rig.ed).empty(),
                "D5 the stamp preview clears when the gesture ends");
 
         auto* copy = rig.arc (2);
@@ -763,7 +763,7 @@ void upic::runStampChecks (upic::SelfTest& t)
         rig.addArc (1, { { 1.0, 100.0, 1.0f }, { 2.0, 200.0, 1.0f } });
         rig.addArc (2, { { 1.0, 300.0, 1.0f }, { 2.0, 450.0, 1.0f } });
         rig.ed.setSelectedArcs ({ 2, 1 });
-        check (SelfTestAccess::stampArcId (rig.ed) == 2,
+        check (ScoreTestAccess::stampArcId (rig.ed) == 2,
                "D5 with several selected arcs the first selected is the stamp");
         rig.ed.setTool (ScoreEditor::Stamp);
         const auto p = screenAt (rig, 4.0, 600.0);
@@ -789,8 +789,8 @@ void upic::runStampChecks (upic::SelfTest& t)
         {
             const std::vector<upic::ArcPoint> drawnPts = drawn->points;
             last.ed.setSelectedArcs ({});
-            check (SelfTestAccess::lastTouchedArcId (last.ed) == 1
-                   && SelfTestAccess::stampArcId (last.ed) == 1,
+            check (ScoreTestAccess::lastTouchedArcId (last.ed) == 1
+                   && ScoreTestAccess::stampArcId (last.ed) == 1,
                    "D5 with nothing selected the last arc touched is the stamp");
             st::StampSettings s;
             s.spacingSeconds = 0.5;
@@ -828,7 +828,7 @@ void upic::runStampChecks (upic::SelfTest& t)
         rig.ed.setSelectedArc (1);
         rig.ed.setTool (ScoreEditor::Stamp);
 
-        check (SelfTestAccess::stampPreviewPoints (rig.ed).empty(),
+        check (ScoreTestAccess::stampPreviewPoints (rig.ed).empty(),
                "D5 with no open gesture the stamp preview is empty");
 
         const auto pPress = screenAt (rig, 0.5, 220.0);
@@ -837,7 +837,7 @@ void upic::runStampChecks (upic::SelfTest& t)
 
         const int arcsAfterPress = (int) rig.page.arcs.size();
         const std::vector<upic::ArcPoint> sourcePts = rig.arc (1)->points;
-        const auto preview0 = SelfTestAccess::stampPreviewPoints (rig.ed);
+        const auto preview0 = ScoreTestAccess::stampPreviewPoints (rig.ed);
         check (arcsAfterPress == 2 && preview0.size() == 2
                && (int) rig.page.arcs.size() == arcsAfterPress
                && samePoints (rig.arc (1)->points, sourcePts),
@@ -846,7 +846,7 @@ void upic::runStampChecks (upic::SelfTest& t)
 
         const auto pInside = screenAt (rig, 0.7, 600.0);   // 0.2 s < 0.4 s spacing
         drag (rig, pInside, pPress);
-        const auto preview1 = SelfTestAccess::stampPreviewPoints (rig.ed);
+        const auto preview1 = ScoreTestAccess::stampPreviewPoints (rig.ed);
         const double insideT = rig.ed.xToTime (pInside.x);
         check ((int) rig.page.arcs.size() == arcsAfterPress && preview1.size() == 2
                && std::abs (preview1[0].x - rig.ed.timeToX (insideT)) < 1.0f
@@ -875,7 +875,7 @@ void upic::runStampChecks (upic::SelfTest& t)
         check (cancel.page.arcs.size() == 1 && cancel.page.nextArcId == 2
                && cancel.steps == 0 && cancel.editsCancelled == 1
                && ! cancel.dispatcher.isCommandOpen()
-               && ! SelfTestAccess::stampPreviewShown (cancel.ed),
+               && ! ScoreTestAccess::stampPreviewShown (cancel.ed),
                "D5 cancelling a stamp gesture rolls back every copy and closes no step",
                juce::String ((int) cancel.page.arcs.size()) + " arcs");
     }

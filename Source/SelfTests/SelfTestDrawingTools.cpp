@@ -1,7 +1,7 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
+#include "ScoreTestAccess.h"
 #include "../ScoreEditor.h"
 #include "../DrawShapes.h"
 #include "../ScoreGestureTheme.h"
@@ -380,7 +380,7 @@ void upic::runDrawingToolChecks (upic::SelfTest& t)
                rig.lastLabel + " (" + juce::String (rig.editsStarted) + "/"
                    + juce::String (rig.editsEnded) + ")");
         check (! rig.page.arcs.empty()
-               && SelfTestAccess::lastArcPointsSorted (rig.ed),
+               && ScoreTestAccess::lastArcPointsSorted (rig.ed),
                "D2 the committed shape's points are time-ordered");
         if (! rig.page.arcs.empty())
             check (rig.page.arcs.front().points.size() >= 2,
@@ -411,7 +411,7 @@ void upic::runDrawingToolChecks (upic::SelfTest& t)
                "D2 the generator is one undo transaction, labelled",
                rig.lastLabel + " (" + juce::String (rig.editsStarted) + "/"
                    + juce::String (rig.editsEnded) + ")");
-        check (SelfTestAccess::lastArcPointsSorted (rig.ed),
+        check (ScoreTestAccess::lastArcPointsSorted (rig.ed),
                "D2 the committed generator's points are time-ordered");
     }
 
@@ -460,7 +460,7 @@ void upic::runDrawingToolChecks (upic::SelfTest& t)
         up (rig, p1, p0);
 
         check (! rig.page.arcs.empty()
-               && SelfTestAccess::lastArcHasStaircase (rig.ed),
+               && ScoreTestAccess::lastArcHasStaircase (rig.ed),
                "D2 snapping and quantisation apply to the committed curve");
     }
 

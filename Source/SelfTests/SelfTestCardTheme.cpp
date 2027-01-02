@@ -1,8 +1,14 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "../MainComponent.h"
 #include "../OverlayCard.h"
+#include "../GroupPanel.h"
+#include "../ChannelPanel.h"
+#include "../SequencePanel.h"
+#include "../AmpTableEditor.h"
+#include "../FreqTableEditor.h"
+#include "../PerformanceView.h"
+#include "../OverlayPanels.h"
 #include "../CardTheme.h"
 
 //==============================================================================
