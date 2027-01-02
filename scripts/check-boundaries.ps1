@@ -798,6 +798,46 @@ function Find-LabIncludeViolations([string[]] $files, [hashtable] $contents, $ru
     return $violations
 }
 
+# Follow local includes, including fixtures, without relying on compiler output.
+# Cache parsed edges across roots. A separate visited set breaks cycles per root.
+function Find-IndirectShellInclude([string] $start, [hashtable] $edges, [hashtable] $forbidden) {
+    $queue = New-Object System.Collections.Queue
+    $queue.Enqueue(@{ File = $start; Chain = $start })
+    $visited = @{ $start = $true }
+    while ($queue.Count) {
+        $node = $queue.Dequeue()
+        $file = $node.File
+        if (!$edges.ContainsKey($file)) {
+            $edges[$file] = @()
+            $path = Join-Path $root $file
+            $code = [regex]::Replace([IO.File]::ReadAllText($path), '(?s)/\*.*?\*/', ' ')
+            foreach ($inc in (Get-Includes $code)) {
+                $dirs = @((Join-Path $root 'Source'))
+                if ($inc.Quote -eq '"') { $dirs = @((Split-Path $path)) + $dirs }
+                foreach ($dir in $dirs) {
+                    $target = [IO.Path]::GetFullPath((Join-Path $dir ($inc.Path.Replace('\','/'))))
+                    if (!$target.StartsWith($root + [IO.Path]::DirectorySeparatorChar)) { continue }
+                    $rel = $target.Substring($root.Length + 1).Replace('\','/')
+                    if ($rel -match '^(Source|Plugin)/' -and [IO.File]::Exists($target)) {
+                        $edges[$file] += $rel
+                        break
+                    }
+                }
+            }
+        }
+        foreach ($next in $edges[$file]) {
+            if ($visited.ContainsKey($next)) { continue }
+            $visited[$next] = $true
+            $chain = "$($node.Chain) -> $next"
+            if ($forbidden.ContainsKey($next)) {
+                if ($file -ne $start) { "$($forbidden[$next]) indirect include $chain" }
+                continue # direct violations have their own diagnostic
+            }
+            $queue.Enqueue(@{ File = $next; Chain = $chain })
+        }
+    }
+}
+
 function Find-DesktopDependency([string] $file, [string] $source) {
     $includes = @(Get-Includes $source | Where-Object { $_.Path -match '(^|[\\/])MainComponent\.h$' })
     if ($includes.Count -or (Remove-CodeComments $source) -match '\bMainComponent\b') {
@@ -1072,6 +1112,13 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     $v = @(Get-VisualStudioSourceFilesFromText $vcxSub)
     $results += @{ Name = "the Visual Studio reader finds a file in a subdirectory"
                    Ok = ($v.Count -eq 1 -and $v -contains "SelfTest.cpp") }
+
+    $edges = @{ 'entry' = @('adapter'); 'adapter' = @('entry', 'fixture'); 'fixture' = @('shell') }
+    $results += @{ Name = "an indirect shell dependency reports the include chain"
+                   Ok = ((Find-IndirectShellInclude 'entry' $edges @{shell='B13'}) -eq 'B13 indirect include entry -> adapter -> fixture -> shell') }
+    $edges['fixture'] = @('adapter')
+    $results += @{ Name = "an independent include cycle is allowed"
+                   Ok = (@(Find-IndirectShellInclude 'entry' $edges @{shell='B13'}).Count -eq 0) }
 
     $results += @{ Name = "the plugin session cannot include the desktop shell"
                    Ok = (@(Find-DesktopDependency 'session' '#include "../Source/MainComponent.h"').Count -eq 1) }
@@ -1446,14 +1493,21 @@ if ($labChecks.Count -eq 0 -or !(Test-Path $labCheckDoc) -or
     $violations += 'B12 docs/compositionlab-checks.md is out of date. Run scripts/check-boundaries.ps1 -UpdateLabChecks.'
 }
 
+$edges = @{}
+$independent = @('Source/SelfTests/SelfTestEngineCore.cpp')
 foreach ($file in @('Plugin/PluginProcessor', 'Plugin/PluginEditor', 'Plugin/PluginSession', 'Source/ApplicationAudio')) {
-    foreach ($extension in @('.h', '.cpp')) {
-        $path = $file + $extension
-        $code = [IO.File]::ReadAllText((Join-Path $root $path))
-        $violations += @(Find-DesktopDependency $path $code)
-    }
+    $independent += @("$file.h", "$file.cpp")
 }
-
+foreach ($path in $independent) {
+    $code = [IO.File]::ReadAllText((Join-Path $root $path))
+    $violations += @(Find-DesktopDependency $path $code)
+    $violations += @(Find-IndirectShellInclude $path $edges @{'Source/MainComponent.h'='B13'})
+}
+$violations += @(Find-IndirectShellInclude 'Source/MainComponent.h' $edges @{
+    'Source/ApplicationAudio.h'='B14'
+    'Source/SelfTests/SelfTestAccess.h'='B14'
+    'Source/SelfTests/HostTestAccess.h'='B14'
+})
 $violations += @(Find-ShellHeaderViolations ([IO.File]::ReadAllText((Join-Path $root 'Source/MainComponent.h'))))
 
 if ($violations.Count -gt 0) {
