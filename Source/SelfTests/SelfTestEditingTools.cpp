@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -1435,7 +1436,7 @@ void upic::runEditingToolChecks (SelfTest& t)
         shell->setSize (1280, 800);
         auto& ed = SelfTestAccess::scoreEditor (*shell);
         ed.setTool (ScoreEditor::Points);
-        const auto& page = shell->pageForTest();
+        const auto& page = HostTestAccess::page (*shell);
         std::optional<juce::Point<float>> pos;
         for (const auto& arc : page.arcs)
         {
@@ -1561,8 +1562,8 @@ void upic::runEditingToolChecks (SelfTest& t)
             R"({"t":4,"f":660,"i":0.4},{"t":5,"f":880,"i":0.7}]},)"
             R"({"id":5,"mode":0,"points":[{"t":6,"f":500}]}]}]})");
         const bool loaded = app->loadFromVar (fixture);
-        check (loaded && app->pageForTest().arcs.size() == 2, "D12 the shell fixture loads");
-        if (loaded && app->pageForTest().arcs.size() == 2)
+        check (loaded && HostTestAccess::page (*app).arcs.size() == 2, "D12 the shell fixture loads");
+        if (loaded && HostTestAccess::page (*app).arcs.size() == 2)
         {
             auto& ed = SelfTestAccess::scoreEditor (*app);
             ed.setTool (ScoreEditor::Select);
@@ -1575,26 +1576,26 @@ void upic::runEditingToolChecks (SelfTest& t)
                        && SelfTestAccess::document (*app).revision() == revision,
                    "D12 a one-point selection creates no transaction or publication");
 
-            const auto before = app->pageForTest().arcs.front();
+            const auto before = HostTestAccess::page (*app).arcs.front();
             const auto beforeVar = juce::JSON::toString (upic::arcToVar (before));
-            const auto otherArc = juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.back()));
+            const auto otherArc = juce::JSON::toString (upic::arcToVar (HostTestAccess::page (*app).arcs.back()));
             const std::map<int, std::pair<int, int>> range { { 4, { 1, 3 } } };
             ed.setTool (ScoreEditor::Points);
             SelfTestAccess::beautify (ed, 71, &range);
-            const auto& after = app->pageForTest().arcs.front();
+            const auto& after = HostTestAccess::page (*app).arcs.front();
             auto metadataOnly = after;
             metadataOnly.points = before.points;
             check (! upic::exactlyEqual (after.points[2].freq, before.points[2].freq) && upic::exactlyEqual (after.points[1].t, 2.0)
                        && upic::exactlyEqual (after.points[3].t, 4.0) && upic::exactlyEqual (after.points[0].freq, before.points[0].freq)
                        && upic::exactlyEqual (after.points[4].freq, before.points[4].freq) && upic::exactlyEqual (after.points[2].i, before.points[2].i)
                        && juce::JSON::toString (upic::arcToVar (metadataOnly)) == beforeVar
-                       && juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.back())) == otherArc,
+                       && juce::JSON::toString (upic::arcToVar (HostTestAccess::page (*app).arcs.back())) == otherArc,
                    "D12 fitting a point range changes only its contour and keeps the arc's fields");
             check (app->undoDepth() == undo + 1 && app->modelSnapshotPublishCount() == snapshots + 1
                       && SelfTestAccess::document (*app).revision() == revision + 1,
                    "D12 a fit creates one undo step, one revision and one publication");
             app->undo();
-            check (app->undoDepth() == undo && juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.front())) == beforeVar,
+            check (app->undoDepth() == undo && juce::JSON::toString (upic::arcToVar (HostTestAccess::page (*app).arcs.front())) == beforeVar,
                    "D12 undo restores the exact original arc and points");
         }
     }
@@ -1626,8 +1627,8 @@ void upic::runEditingToolChecks (SelfTest& t)
             R"({"id":2,"points":[{"t":0,"f":220},{"t":2,"f":660}]},)"
             R"({"id":3,"mode":1,"points":[{"t":0,"f":110}]}]}]})");
         const bool loaded = app->loadFromVar (fixture);
-        check (loaded && app->pageForTest().arcs.size() == 3, "D13 the interpolation shell fixture loads");
-        if (loaded && app->pageForTest().arcs.size() == 3)
+        check (loaded && HostTestAccess::page (*app).arcs.size() == 3, "D13 the interpolation shell fixture loads");
+        if (loaded && HostTestAccess::page (*app).arcs.size() == 3)
         {
             auto& canvas = SelfTestAccess::scoreEditor (*app);
             canvas.setTool (ScoreEditor::Select);
@@ -1635,9 +1636,9 @@ void upic::runEditingToolChecks (SelfTest& t)
             const auto pub = app->modelSnapshotPublishCount();
             const auto depth = app->undoDepth();
             const auto revision = SelfTestAccess::document (*app).revision();
-            const auto original = upic::Arc::geometryFingerprint (app->pageForTest().arcs[0].points);
+            const auto original = upic::Arc::geometryFingerprint (HostTestAccess::page (*app).arcs[0].points);
             SelfTestAccess::setSelectedInterpolation (canvas, upic::Arc::monotone);
-            const auto& arcs = app->pageForTest().arcs;
+            const auto& arcs = HostTestAccess::page (*app).arcs;
             check (arcs[0].interp == upic::Arc::monotone && arcs[1].interp == upic::Arc::monotone
                       && arcs[2].interp == upic::Arc::linear
                       && upic::Arc::geometryFingerprint (arcs[0].points) == original
@@ -1653,8 +1654,8 @@ void upic::runEditingToolChecks (SelfTest& t)
             check (app->undoDepth() == depth + 1 && app->modelSnapshotPublishCount() == pub + 1,
                    "D13 selecting the current mode opens no edit");
             app->undo();
-            check (app->pageForTest().arcs[0].interp == upic::Arc::linear
-                       && app->pageForTest().arcs[1].interp == upic::Arc::linear && app->undoDepth() == depth,
+            check (HostTestAccess::page (*app).arcs[0].interp == upic::Arc::linear
+                       && HostTestAccess::page (*app).arcs[1].interp == upic::Arc::linear && app->undoDepth() == depth,
                    "D13 undo restores both selected arc modes");
         }
     }
@@ -1668,18 +1669,18 @@ void upic::runEditingToolChecks (SelfTest& t)
             R"("points":[{"t":1,"f":100,"i":0.5},{"t":2,"f":600,"i":0.8}]}],)"
             R"("groups":[{"id":12,"name":"Original","arcs":[5]}]}]})");
         const bool loaded = app->loadFromVar (fixture);
-        check (loaded && app->pageForTest().arcs.size() == 1, "D14 the harmonic series fixture loads");
-        if (loaded && app->pageForTest().arcs.size() == 1)
+        check (loaded && HostTestAccess::page (*app).arcs.size() == 1, "D14 the harmonic series fixture loads");
+        if (loaded && HostTestAccess::page (*app).arcs.size() == 1)
         {
             auto& canvas = SelfTestAccess::scoreEditor (*app);
             canvas.setTool (ScoreEditor::Select);
             canvas.setSelectedArc (5);
-            const auto prior = app->pageForTest();
+            const auto prior = HostTestAccess::page (*app);
             const auto undo = app->undoDepth();
             const auto pubs = app->modelSnapshotPublishCount();
             const auto rev = SelfTestAccess::document (*app).revision();
             const bool added = SelfTestAccess::generateHarmonics (canvas, 3, true, "  Harmonic series  ");
-            const auto& page = app->pageForTest();
+            const auto& page = HostTestAccess::page (*app);
             check (added && page.arcs.size() == 4 && page.groups.size() == 2
                        && page.groups[0].arcIds == std::vector<int> { 5 }
                        && page.groups[1].id == 13 && page.groups[1].name == "Harmonic series"
@@ -1700,7 +1701,7 @@ void upic::runEditingToolChecks (SelfTest& t)
                        && upic::exactlyEqual (round.arcs[3].points[1].freq, 1500.0) && round.arcs[3].interp == upic::Arc::monotone,
                    "D14 harmonic copies and their group round-trip using the existing page format");
             app->undo();
-            const auto& restored = app->pageForTest();
+            const auto& restored = HostTestAccess::page (*app);
             check (restored.arcs.size() == 1 && restored.groups.size() == 1
                        && restored.nextArcId == prior.nextArcId && restored.nextGroupId == prior.nextGroupId
                        && app->undoDepth() == undo,

@@ -490,7 +490,7 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                "R6.4 a block larger than the prepared size still renders",
                juce::String (energy, 3));
 
-        juce::AudioBuffer<float> big (2, MainComponent::kMaxAudioBlock + 1);
+        juce::AudioBuffer<float> big (2, ApplicationAudio::kMaxAudioBlock + 1);
         fillSentinel (big);
         juce::AudioSourceChannelInfo bigInfo (&big, 0, big.getNumSamples());
         mc.getNextAudioBlock (bigInfo);

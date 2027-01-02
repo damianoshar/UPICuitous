@@ -5,13 +5,11 @@
 //
 // The Scala tuning: the parser, the scale's degrees and the sieve on its axis.
 //
-// The checks are unchanged; the split only groups them by subsystem.
-// SelfTestModel.cpp stays the one translation unit the Android source list
-// names, so the split is header-only.
+// These checks compile independently of the desktop shell.
 
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "../MainComponent.h"
+#include "../UpicModel.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
 #include "../ArcCodec.h"

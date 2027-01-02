@@ -1,11 +1,25 @@
 #pragma once
 #include "../MainComponent.h"
 
-#if UPIC_ALLOW_TEST_HOOKS
-// This fixture holds no state. The workbench, document and sidebar belong
-// to the same host for the lifetime of each integration check.
+// The offscreen screenshot command also needs these four operations in
+// release builds. The rest of the fixture is development-only.
 struct HostTestAccess
 {
+    static const upic::Page& page (const MainComponent& host, int index = -1)
+    {
+        return index < 0 ? host.curPage() : host.pages.at ((size_t) index);
+    }
+    static bool loadFromURL (MainComponent& host, const juce::URL& url)
+    {
+        return host.loadFromURL (url, false);
+    }
+    static void seekPlayhead (MainComponent& host, double time) { host.seekPlayhead (time); }
+    static void sampleExtractScrub (MainComponent& host, double time)
+    {
+        if (host.score.onScrubPreview) host.score.onScrubPreview (time);
+    }
+
+#if UPIC_ALLOW_TEST_HOOKS
     static void transformPage (MainComponent& host, int op) { host.transformPage (op); }
     static int addPageCopy (MainComponent& host)
     {
@@ -158,5 +172,5 @@ struct HostTestAccess
     static void labSeek (MainComponent& host, double fraction) { host.seekLabPlayback (fraction); }
 #endif
 #endif
-};
 #endif
+};

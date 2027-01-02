@@ -511,7 +511,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             ed.setSelectedArc (1);
             const auto from = juce::Point<float> (ed.timeToX (2.0), ed.freqToY (220.0));
             const auto to = from.translated (0.0f, -60.0f);
-            const double freqBefore = mc->pageForTest().arcs.front().points.front().freq;
+            const double freqBefore = HostTestAccess::page (*mc).arcs.front().points.front().freq;
             const auto epochBefore = SelfTestAccess::document (*mc).epoch();
             const auto pubsBefore = mc->modelSnapshotPublishCount();
             auto& pub = SelfTestAccess::snapshotPublisher (*mc);
@@ -564,7 +564,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             ed.setSelectedArc (1);
             const auto from = juce::Point<float> (ed.timeToX (2.0), ed.freqToY (220.0));
             const auto to = from.translated (0.0f, -60.0f);
-            const double freqBefore = mc->pageForTest().arcs.front().points.front().freq;
+            const double freqBefore = HostTestAccess::page (*mc).arcs.front().points.front().freq;
             const auto epochBefore = SelfTestAccess::document (*mc).epoch();
             const auto pubsBefore = mc->modelSnapshotPublishCount();
             auto& pub = SelfTestAccess::snapshotPublisher (*mc);
@@ -648,7 +648,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             auto mc = makeRig();
             auto& pub = SelfTestAccess::snapshotPublisher (*mc);
             const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
-            const auto& stored = mc->pageForTest();
+            const auto& stored = HostTestAccess::page (*mc);
 
             // The card's own default may already be some preset; take one that
             // moves the bounds, so the edit is an edit.
@@ -666,13 +666,13 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             const auto epochBefore = SelfTestAccess::document (*mc).epoch();
             const auto loBefore = stored.pitchLo;
             SelfTestAccess::editAmbitus (*mc, idx);
-            check (upic::exactlyEqual (mc->pageForTest().pitchLo, presets[(size_t) idx].lo)
-                       && upic::exactlyEqual (mc->pageForTest().pitchHi, presets[(size_t) idx].hi)
-                       && ! upic::exactlyEqual (mc->pageForTest().pitchLo, loBefore),
+            check (upic::exactlyEqual (HostTestAccess::page (*mc).pitchLo, presets[(size_t) idx].lo)
+                       && upic::exactlyEqual (HostTestAccess::page (*mc).pitchHi, presets[(size_t) idx].hi)
+                       && ! upic::exactlyEqual (HostTestAccess::page (*mc).pitchLo, loBefore),
                    "U7b the ambitus card moves the page's own bounds",
                    juce::String (presets[(size_t) idx].name) + " -> "
-                       + juce::String (mc->pageForTest().pitchLo, 2) + ".."
-                       + juce::String (mc->pageForTest().pitchHi, 2));
+                       + juce::String (HostTestAccess::page (*mc).pitchLo, 2) + ".."
+                       + juce::String (HostTestAccess::page (*mc).pitchHi, 2));
 
             const auto after = renderShape (*mc);
             check (after.crossings > 0,
@@ -698,16 +698,16 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             auto mc = makeRig();
             auto& pub = SelfTestAccess::snapshotPublisher (*mc);
             const auto pageIdx = (size_t) SelfTestAccess::currentPage (*mc);
-            const double oldLength = mc->pageForTest().durationSec;
+            const double oldLength = HostTestAccess::page (*mc).durationSec;
             const auto pubsBefore = mc->modelSnapshotPublishCount();
             const auto epochBefore = SelfTestAccess::document (*mc).epoch();
             const auto before = renderShape (*mc);
 
             SelfTestAccess::editPageDuration (*mc, 3.0);
-            check (upic::exactlyEqual (mc->pageForTest().durationSec, 3.0) && ! upic::exactlyEqual (oldLength, 3.0),
+            check (upic::exactlyEqual (HostTestAccess::page (*mc).durationSec, 3.0) && ! upic::exactlyEqual (oldLength, 3.0),
                    "U7b the duration card moves the page's own length",
                    juce::String (oldLength, 3) + " -> "
-                       + juce::String (mc->pageForTest().durationSec, 3));
+                       + juce::String (HostTestAccess::page (*mc).durationSec, 3));
 
             const ModelSnapshot* snap = pub.take();
             check (snap != nullptr && snap->continuous
@@ -747,16 +747,16 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             auto mc = makeRig ();
             SelfTestAccess::document (*mc).markSaved ();
             const int depth = SelfTestAccess::undoDepth (*mc);
-            const double held = mc->pageForTest ().durationSec;
+            const double held = HostTestAccess::page (*mc).durationSec;
             const double want = held + 3.0;
 
             SelfTestAccess::editPageDuration (*mc, want);
             check (SelfTestAccess::undoDepth (*mc) == depth + 1
-                       && upic::exactlyEqual (mc->pageForTest ().durationSec, want),
+                       && upic::exactlyEqual (HostTestAccess::page (*mc).durationSec, want),
                    "U7n a duration turn is one step on the history",
                    juce::String (depth) + " -> "
                        + juce::String (SelfTestAccess::undoDepth (*mc)) + ", page at "
-                       + juce::String (mc->pageForTest ().durationSec, 3) + " (wanted "
+                       + juce::String (HostTestAccess::page (*mc).durationSec, 3) + " (wanted "
                        + juce::String (want, 3) + ")");
             check (SelfTestAccess::pieceDirty (*mc),
                    "U7n a duration turn asks for a save",
@@ -767,11 +767,11 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             auto mc = makeRig ();
             SelfTestAccess::document (*mc).markSaved ();
             const int depth = SelfTestAccess::undoDepth (*mc);
-            const double held = mc->pageForTest ().durationSec;
+            const double held = HostTestAccess::page (*mc).durationSec;
             SelfTestAccess::setDurKnobSilently (*mc, held + 2.0);
             SelfTestAccess::editPageDuration (*mc, held);
             check (SelfTestAccess::undoDepth (*mc) == depth
-                       && upic::exactlyEqual (mc->pageForTest ().durationSec, held),
+                       && upic::exactlyEqual (HostTestAccess::page (*mc).durationSec, held),
                    "U7n a duration tick on the length the page holds is not an edit",
                    juce::String (depth) + " -> "
                        + juce::String (SelfTestAccess::undoDepth (*mc)));
@@ -783,27 +783,27 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         {
             auto mc = makeRig ();
             const int depth = SelfTestAccess::undoDepth (*mc);
-            const double held = mc->pageForTest ().durationSec;
+            const double held = HostTestAccess::page (*mc).durationSec;
             SelfTestAccess::beginDurDrag (*mc);
             for (int i = 1; i <= 4; ++i)
                 SelfTestAccess::editPageDuration (*mc, held + 0.5 * (double) i);
             SelfTestAccess::endDurDrag (*mc);
             const double dragged = held + 2.0;
             check (SelfTestAccess::undoDepth (*mc) == depth + 1
-                       && upic::exactlyEqual (mc->pageForTest ().durationSec, dragged),
+                       && upic::exactlyEqual (HostTestAccess::page (*mc).durationSec, dragged),
                    "U7n a duration drag is one step, not one per tick",
                    juce::String (SelfTestAccess::undoDepth (*mc) - depth)
                        + " step(s) for four ticks, page at "
-                       + juce::String (mc->pageForTest ().durationSec, 3) + " (wanted "
+                       + juce::String (HostTestAccess::page (*mc).durationSec, 3) + " (wanted "
                        + juce::String (dragged, 3) + ")");
 
             // The step the drag made is the step that takes the page back -
             // the pair claim, read in one scope like U7g's.
             SelfTestAccess::undoPiece (*mc);
             check (SelfTestAccess::undoDepth (*mc) == depth
-                       && std::abs (mc->pageForTest ().durationSec - held) < 1e-6,
+                       && std::abs (HostTestAccess::page (*mc).durationSec - held) < 1e-6,
                    "U7n undoing the duration drag moves the page back",
-                   juce::String (mc->pageForTest ().durationSec, 3) + " (wanted "
+                   juce::String (HostTestAccess::page (*mc).durationSec, 3) + " (wanted "
                        + juce::String (held, 3) + ")");
         }
 
@@ -1204,7 +1204,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                    juce::String (depth) + " -> "
                        + juce::String (SelfTestAccess::undoDepth (*mc)));
             SelfTestAccess::undoPiece (*mc);
-            const auto& stored = mc->pageForTest ((int) pageIdx);
+            const auto& stored = HostTestAccess::page (*mc, (int) pageIdx);
             const double back = stored.arcs.empty() ? -1.0 : stored.arcs.front().pmRatio;
             check (std::abs (back - 5.0) < 1e-9,
                    "U7e taking the step back puts the ratio where it was",
@@ -1317,15 +1317,15 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             SelfTestAccess::document (*mc).markSaved ();
             const auto pubs = mc->modelSnapshotPublishCount ();
             const int depth = SelfTestAccess::undoDepth (*mc);
-            const double was = mc->pageForTest ().tempoBpm;
+            const double was = HostTestAccess::page (*mc).tempoBpm;
             // 40..240 at a 1 BPM interval: step away from whichever end the page sits near.
             const double want = was > 200.0 ? was - 12.0 : was + 12.0;
 
             SelfTestAccess::editTempo (*mc, want);
-            check (std::abs (mc->pageForTest ().tempoBpm - want) < 1e-6
+            check (std::abs (HostTestAccess::page (*mc).tempoBpm - want) < 1e-6
                        && std::abs (SelfTestAccess::tempoKnobValue (*mc) - want) < 1e-6,
                    "U7g turning the tempo moves the page and the knob",
-                   juce::String (mc->pageForTest ().tempoBpm, 2) + " / knob "
+                   juce::String (HostTestAccess::page (*mc).tempoBpm, 2) + " / knob "
                        + juce::String (SelfTestAccess::tempoKnobValue (*mc), 2)
                        + " (wanted " + juce::String (want, 2) + ")");
             check (SelfTestAccess::pieceDirty (*mc),
@@ -1351,7 +1351,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             // tempo never reached the handler and the row proved nothing in either tree.
             SelfTestAccess::document (*mc).markSaved ();
             const int depth = SelfTestAccess::undoDepth (*mc);
-            const double held = mc->pageForTest ().tempoBpm;
+            const double held = HostTestAccess::page (*mc).tempoBpm;
             SelfTestAccess::setTempoKnobSilently (*mc, held > 200.0 ? held - 12.0 : held + 12.0);
             SelfTestAccess::editTempo (*mc, held);
             check (SelfTestAccess::undoDepth (*mc) == depth
@@ -1369,7 +1369,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             // is read in the same scope because the claim is about the pair: the step that
             // the drag made is the step that takes the page back.
             const int depth = SelfTestAccess::undoDepth (*mc);
-            const double held = mc->pageForTest ().tempoBpm;
+            const double held = HostTestAccess::page (*mc).tempoBpm;
             const double step = held > 200.0 ? -3.0 : 3.0;
             SelfTestAccess::beginTempoDrag (*mc);
             for (int i = 1; i <= 6; ++i)
@@ -1377,11 +1377,11 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             SelfTestAccess::endTempoDrag (*mc);
             const double dragged = held + step * 6.0;
             check (SelfTestAccess::undoDepth (*mc) == depth + 1
-                       && std::abs (mc->pageForTest ().tempoBpm - dragged) < 1e-6,
+                       && std::abs (HostTestAccess::page (*mc).tempoBpm - dragged) < 1e-6,
                    "U7g a tempo drag is one step, not one per tick",
                    juce::String (SelfTestAccess::undoDepth (*mc) - depth)
                        + " step(s) for six ticks, page at "
-                       + juce::String (mc->pageForTest ().tempoBpm, 2) + " (wanted "
+                       + juce::String (HostTestAccess::page (*mc).tempoBpm, 2) + " (wanted "
                        + juce::String (dragged, 2) + ")");
 
             // The knob has to follow the undo. The read-back in refreshBoxes
@@ -1391,16 +1391,16 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             const int withDrag = SelfTestAccess::undoDepth (*mc);
             SelfTestAccess::undoPiece (*mc);
             check (SelfTestAccess::undoDepth (*mc) == withDrag - 1
-                       && std::abs (mc->pageForTest ().tempoBpm - held) < 1e-6,
+                       && std::abs (HostTestAccess::page (*mc).tempoBpm - held) < 1e-6,
                    "U7g undoing the tempo drag moves the page back",
                    juce::String (dragged, 2) + " -> "
-                       + juce::String (mc->pageForTest ().tempoBpm, 2) + " (wanted "
+                       + juce::String (HostTestAccess::page (*mc).tempoBpm, 2) + " (wanted "
                        + juce::String (held, 2) + ")");
             check (std::abs (SelfTestAccess::tempoKnobValue (*mc)
-                                 - mc->pageForTest ().tempoBpm) < 1e-6,
+                                 - HostTestAccess::page (*mc).tempoBpm) < 1e-6,
                    "U7g the knob reads back the tempo the page holds",
                    juce::String (SelfTestAccess::tempoKnobValue (*mc), 2) + " vs "
-                       + juce::String (mc->pageForTest ().tempoBpm, 2));
+                       + juce::String (HostTestAccess::page (*mc).tempoBpm, 2));
         }
         {
             // The overlay's knob drives the same handler through the main slider
@@ -1409,18 +1409,18 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             // wired separately for exactly that reason.
             SelfTestAccess::openPerfView (*mc);
             const int depth = SelfTestAccess::undoDepth (*mc);
-            const double held = mc->pageForTest ().tempoBpm;
+            const double held = HostTestAccess::page (*mc).tempoBpm;
             const double step = held > 200.0 ? -4.0 : 4.0;
             SelfTestAccess::perfBeginTempoDrag (*mc);
             for (int i = 1; i <= 4; ++i)
                 SelfTestAccess::perfSetTempo (*mc, held + step * (double) i);
             SelfTestAccess::perfEndTempoDrag (*mc);
             check (SelfTestAccess::undoDepth (*mc) == depth + 1
-                       && std::abs (mc->pageForTest ().tempoBpm - (held + step * 4.0)) < 1e-6,
+                       && std::abs (HostTestAccess::page (*mc).tempoBpm - (held + step * 4.0)) < 1e-6,
                    "U7g the performance view's tempo drag is one step too",
                    juce::String (SelfTestAccess::undoDepth (*mc) - depth)
                        + " step(s) for four ticks, page at "
-                       + juce::String (mc->pageForTest ().tempoBpm, 2) + " (wanted "
+                       + juce::String (HostTestAccess::page (*mc).tempoBpm, 2) + " (wanted "
                        + juce::String (held + step * 4.0, 2) + ")");
             SelfTestAccess::closePerfView (*mc);
         }
@@ -1920,7 +1920,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             auto signature = [] (MainComponent& m)
             {
                 juce::String s;
-                for (const auto& a : m.pageForTest (0).arcs)
+                for (const auto& a : HostTestAccess::page (m, 0).arcs)
                 {
                     s << a.mode << ":";
                     for (const auto& pt : a.points) s << pt.t << "/" << pt.freq << ";";
@@ -1961,7 +1961,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
 
             const int beforeN = SelfTestAccess::pageArcCount (*mc, 0);
             SelfTestAccess::runGenerator (*mc, 0);
-            const auto& pageArcs = mc->pageForTest (0).arcs;
+            const auto& pageArcs = HostTestAccess::page (*mc, 0).arcs;
             auto near = [] (double x, double y)
             { const double d = x - y; return d > -1e-6 && d < 1e-6; };
 

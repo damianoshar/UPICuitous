@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -720,7 +721,7 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         auto& mc = *mcHolder;
         mc.setSize (1280, 800);
 
-        const auto& pg0 = mc.pageForTest();
+        const auto& pg0 = HostTestAccess::page (mc);
         const double dur = pg0.durationSec;
         const double pitchLo = pg0.pitchLo;
         const double pitchHi = pg0.pitchHi;
@@ -731,9 +732,9 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         const int pub0 = mc.modelSnapshotPublishCount();
         const auto rev0 = SelfTestAccess::document (mc).revision();
 
-        mc.seekPlayheadForTest (3.25);
+        HostTestAccess::seekPlayhead (mc, 3.25);
         SelfTestAccess::addGuideAtPlayhead (mc, true);
-        const auto& g1 = mc.pageForTest().guides;
+        const auto& g1 = HostTestAccess::page (mc).guides;
         check (g1.size() == 1 && g1[0].vertical && closeD (g1[0].value, 3.25),
                "D7 Add vertical guide at playhead stores the playhead's time",
                juce::String ((int) g1.size()) + " guide(s)");
@@ -759,13 +760,13 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         }
 
         mc.undo();
-        check (mc.pageForTest().guides.empty() && mc.undoDepth() == undo0,
+        check (HostTestAccess::page (mc).guides.empty() && mc.undoDepth() == undo0,
                "D7 undoing the guide command removes the guide");
 
-        mc.seekPlayheadForTest (3.25);
+        HostTestAccess::seekPlayhead (mc, 3.25);
         int selId = -1;
         double selFreq = 0.0;
-        for (const auto& a : mc.pageForTest().arcs)
+        for (const auto& a : HostTestAccess::page (mc).arcs)
             if (! a.points.empty())
             {
                 selId = a.id;
@@ -777,7 +778,7 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         const int undoH = mc.undoDepth();
         const int pubH = mc.modelSnapshotPublishCount();
         SelfTestAccess::addGuideAtPlayhead (mc, false);
-        const auto& gh = mc.pageForTest().guides;
+        const auto& gh = HostTestAccess::page (mc).guides;
         check (gh.size() == 1 && ! gh[0].vertical
                && closeD (gh[0].value, std::clamp (selFreq, pitchLo, pitchHi), 1e-6),
                "D7 Add horizontal guide at playhead takes the selected arc's pitch at the playhead",
@@ -789,35 +790,35 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
                "D7 adding a horizontal guide is one undo step and one publication");
 
         SelfTestAccess::selectArcs (mc, {});
-        mc.seekPlayheadForTest (2.0);
+        HostTestAccess::seekPlayhead (mc, 2.0);
         SelfTestAccess::addGuideAtPlayhead (mc, false);
-        const auto& gf = mc.pageForTest().guides;
+        const auto& gf = HostTestAccess::page (mc).guides;
         const double centre = std::clamp (
             std::sqrt (std::max (1.0, pitchLo) * std::max (1.0, pitchHi)), pitchLo, pitchHi);
         check (gf.size() == 2 && closeD (gf[1].value, centre, 1e-6),
                "D7 with no selection a horizontal guide sits at the page's pitch centre",
                juce::String (gf.back().value, 3) + " Hz");
 
-        mc.seekPlayheadForTest (-5.0);
+        HostTestAccess::seekPlayhead (mc, -5.0);
         SelfTestAccess::addGuideAtPlayhead (mc, true);
-        check (closeD (mc.pageForTest().guides.back().value, 0.0),
+        check (closeD (HostTestAccess::page (mc).guides.back().value, 0.0),
                "D7 a vertical guide clamps a playhead before the page to 0");
 
-        mc.seekPlayheadForTest (dur + 10.0);
+        HostTestAccess::seekPlayhead (mc, dur + 10.0);
         SelfTestAccess::addGuideAtPlayhead (mc, true);
-        check (closeD (mc.pageForTest().guides.back().value, dur),
+        check (closeD (HostTestAccess::page (mc).guides.back().value, dur),
                "D7 a vertical guide clamps a playhead past the page to the page end");
 
-        mc.seekPlayheadForTest (std::numeric_limits<double>::quiet_NaN());
+        HostTestAccess::seekPlayhead (mc, std::numeric_limits<double>::quiet_NaN());
         SelfTestAccess::addGuideAtPlayhead (mc, true);
-        check (closeD (mc.pageForTest().guides.back().value, 0.0),
+        check (closeD (HostTestAccess::page (mc).guides.back().value, 0.0),
                "D7 a non-finite playhead places a vertical guide at 0");
-        mc.seekPlayheadForTest (0.0);
+        HostTestAccess::seekPlayhead (mc, 0.0);
 
         const int undoR = mc.undoDepth();
         const int pubR = mc.modelSnapshotPublishCount();
         SelfTestAccess::removeAllGuides (mc);
-        check (mc.pageForTest().guides.empty()
+        check (HostTestAccess::page (mc).guides.empty()
                && mc.undoDepth() == undoR + 1
                && mc.modelSnapshotPublishCount() == pubR + 1,
                "D7 Remove all guides is one undo step and one publication");
@@ -825,9 +826,9 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         check (mc.undoDepth() == undoR + 1 && mc.modelSnapshotPublishCount() == pubR + 1,
                "D7 Remove all guides on a page with no guides is a no-op");
         mc.undo();
-        check (mc.pageForTest().guides.size() == 5,
+        check (HostTestAccess::page (mc).guides.size() == 5,
                "D7 undoing Remove all guides brings every guide back",
-               juce::String ((int) mc.pageForTest().guides.size()) + " guide(s)");
+               juce::String ((int) HostTestAccess::page (mc).guides.size()) + " guide(s)");
     }
 
     // --- the shell: the page's guide limit ---------------------------------
@@ -861,14 +862,14 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         }
         check (shaped && mc.loadFromVar (piece),
                "D7 a piece carrying the guide limit loads");
-        check ((int) mc.pageForTest().guides.size() == upic::limits::kMaxGuidesPerPage,
+        check ((int) HostTestAccess::page (mc).guides.size() == upic::limits::kMaxGuidesPerPage,
                "D7 the page holds the full guide limit",
-               juce::String ((int) mc.pageForTest().guides.size()));
+               juce::String ((int) HostTestAccess::page (mc).guides.size()));
 
         const int undo0 = mc.undoDepth();
         const int pub0 = mc.modelSnapshotPublishCount();
         SelfTestAccess::addGuideAtPlayhead (mc, true);
-        check ((int) mc.pageForTest().guides.size() == upic::limits::kMaxGuidesPerPage
+        check ((int) HostTestAccess::page (mc).guides.size() == upic::limits::kMaxGuidesPerPage
                && mc.undoDepth() == undo0 && mc.modelSnapshotPublishCount() == pub0,
                "D7 a page at the guide limit refuses another guide without an undo step");
         check (SelfTestAccess::flashMessage (mc) == "This page already holds 256 guides (the limit)",

@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -261,36 +262,36 @@ void upic::runGroupChecks (upic::SelfTest& t)
         check (SelfTestAccess::groupPanelOpen (mc), "groups: the panel opens");
 
         SelfTestAccess::groupNew (mc);
-        check ((int) mc.pageForTest().groups.size() == 1, "groups: New adds a group");
-        check (SelfTestAccess::document (mc).selection().group == mc.pageForTest().groups[(size_t) (0)].id,
+        check ((int) HostTestAccess::page (mc).groups.size() == 1, "groups: New adds a group");
+        check (SelfTestAccess::document (mc).selection().group == HostTestAccess::page (mc).groups[(size_t) (0)].id,
                "groups: the new group is selected");
 
         SelfTestAccess::selectArcs (mc, { 1, 2 });
         SelfTestAccess::groupAddSel (mc);
-        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 2,
+        check ((int) HostTestAccess::page (mc).groups[(size_t) (0)].arcIds.size() == 2,
                "groups: the selection joins the group");
-        check (upic::selftest::arcGroupId (mc, 1) == mc.pageForTest().groups[(size_t) (0)].id,
+        check (upic::selftest::arcGroupId (mc, 1) == HostTestAccess::page (mc).groups[(size_t) (0)].id,
                "groups: membership is visible from the arc");
 
         SelfTestAccess::groupRename (mc, "Wood");
         SelfTestAccess::groupGain (mc, 0.5f);
-        check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 0.5f) < 1e-6f,
+        check (std::abs (HostTestAccess::page (mc).groups[(size_t) (0)].gain - 0.5f) < 1e-6f,
                "groups: the gain control reaches the model");
         mc.undo();
-        check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 1.0f) < 1e-6f,
+        check (std::abs (HostTestAccess::page (mc).groups[(size_t) (0)].gain - 1.0f) < 1e-6f,
                "groups: a level edit is one undo step");
 
         SelfTestAccess::groupTranspose (mc, 7.0);
         SelfTestAccess::groupMute (mc, true);
         SelfTestAccess::groupOverride (mc, 0, 2);
-        check (std::abs (mc.pageForTest().groups[(size_t) (0)].transposeSemitones - 7.0) < 1e-9
-               && mc.pageForTest().groups[(size_t) (0)].muted
-               && mc.pageForTest().groups[(size_t) (0)].waveformId == 2,
+        check (std::abs (HostTestAccess::page (mc).groups[(size_t) (0)].transposeSemitones - 7.0) < 1e-9
+               && HostTestAccess::page (mc).groups[(size_t) (0)].muted
+               && HostTestAccess::page (mc).groups[(size_t) (0)].waveformId == 2,
                "groups: the panel's controls reach the model");
 
         SelfTestAccess::selectArcs (mc, { 1 });
         SelfTestAccess::groupRemoveSel (mc);
-        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
+        check ((int) HostTestAccess::page (mc).groups[(size_t) (0)].arcIds.size() == 1,
                "groups: Remove takes the selection out");
         SelfTestAccess::groupSelectMembers (mc);
         check (SelfTestAccess::selectedArcCount (mc) == 1,
@@ -301,27 +302,27 @@ void upic::runGroupChecks (upic::SelfTest& t)
         SelfTestAccess::groupNew (mc);
         SelfTestAccess::selectArcs (mc, { 1 });
         SelfTestAccess::groupAddSel (mc);
-        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1 && (int) mc.pageForTest().groups[(size_t) (1)].arcIds.size() == 1
-               && upic::selftest::arcGroupId (mc, 1) == mc.pageForTest().groups[(size_t) (1)].id
-               && upic::selftest::arcGroupId (mc, 2) == mc.pageForTest().groups[(size_t) (0)].id,
+        check ((int) HostTestAccess::page (mc).groups[(size_t) (0)].arcIds.size() == 1 && (int) HostTestAccess::page (mc).groups[(size_t) (1)].arcIds.size() == 1
+               && upic::selftest::arcGroupId (mc, 1) == HostTestAccess::page (mc).groups[(size_t) (1)].id
+               && upic::selftest::arcGroupId (mc, 2) == HostTestAccess::page (mc).groups[(size_t) (0)].id,
                "groups: an arc belongs to one group at a time",
-               "g0=" + juce::String ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size())
-                 + " g1=" + juce::String ((int) mc.pageForTest().groups[(size_t) (1)].arcIds.size()));
+               "g0=" + juce::String ((int) HostTestAccess::page (mc).groups[(size_t) (0)].arcIds.size())
+                 + " g1=" + juce::String ((int) HostTestAccess::page (mc).groups[(size_t) (1)].arcIds.size()));
 
         // the piece round trip keeps the groups
         const auto saved = mc.pieceToVar();
-        check (saved.hasProperty ("pages") && (int) mc.pageForTest().groups.size() == 2,
+        check (saved.hasProperty ("pages") && (int) HostTestAccess::page (mc).groups.size() == 2,
                "groups: the piece still saves");
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
-        check (mc2.loadFromVar (saved) && (int) mc2.pageForTest().groups.size() == 2,
+        check (mc2.loadFromVar (saved) && (int) HostTestAccess::page (mc2).groups.size() == 2,
                "groups: the groups survive a piece round trip");
 
         // deleting a group leaves the arcs alone
-        const int arcsBefore = (int) mc.pageForTest().arcs.size();
+        const int arcsBefore = (int) HostTestAccess::page (mc).arcs.size();
         SelfTestAccess::groupDelete (mc);
-        check ((int) mc.pageForTest().groups.size() == 1, "groups: Delete removes the group");
-        check ((int) mc.pageForTest().arcs.size() == arcsBefore,
+        check ((int) HostTestAccess::page (mc).groups.size() == 1, "groups: Delete removes the group");
+        check ((int) HostTestAccess::page (mc).arcs.size() == arcsBefore,
                "groups: deleting a group leaves the arcs alone");
     }
 
@@ -331,7 +332,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent> (true);
         auto& mc = *mcHolder;
         const juce::String oldJson = R"({"currentPage":0,"pages":[{"duration":2.0,"arcs":[{"id":1,"waveformId":0,"envelopeId":0,"points":[{"t":0,"f":220},{"t":2,"f":440}]}]}]})";
-        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && (int) mc.pageForTest().groups.size() == 0,
+        check (mc.loadFromVar (juce::JSON::parse (oldJson)) && (int) HostTestAccess::page (mc).groups.size() == 0,
                "groups: an old piece has no groups");
     }
 
@@ -352,32 +353,32 @@ void upic::runGroupChecks (upic::SelfTest& t)
         SelfTestAccess::groupNew (mc);
         SelfTestAccess::selectArcs (mc, { 1 });
         SelfTestAccess::groupAddSel (mc);
-        check ((int) mc.pageForTest().groups[(size_t) (0)].arcIds.size() == 1,
+        check ((int) HostTestAccess::page (mc).groups[(size_t) (0)].arcIds.size() == 1,
                "M7 the arc joins the group");
 
         // the panel's Ch combo writes the group's channel
         SelfTestAccess::groupOverride (mc, 3, 7);
-        check (mc.pageForTest().groups[(size_t) (0)].channelId == 7,
+        check (HostTestAccess::page (mc).groups[(size_t) (0)].channelId == 7,
                "M7 the group's channel override reaches the model",
-               juce::String (mc.pageForTest().groups[(size_t) (0)].channelId));
+               juce::String (HostTestAccess::page (mc).groups[(size_t) (0)].channelId));
 
         // the override travels with the piece
         const auto saved = mc.pieceToVar();
         auto mc2Holder = std::make_unique<MainComponent> (true);
         auto& mc2 = *mc2Holder;
         const bool loaded = mc2.loadFromVar (saved);
-        check (loaded && mc2.pageForTest().groups[(size_t) (0)].channelId == 7,
+        check (loaded && HostTestAccess::page (mc2).groups[(size_t) (0)].channelId == 7,
                "M7 the group's channel override survives a piece round trip",
-               juce::String (mc2.pageForTest().groups[(size_t) (0)].channelId));
+               juce::String (HostTestAccess::page (mc2).groups[(size_t) (0)].channelId));
 
         // deleting the channel takes the group's override with it: the
         // group must not keep a reference to a channel that is not there
         SelfTestAccess::openChannelPanel (mc);
         SelfTestAccess::channelSelect (mc, 1);          // the channel with the id 7
         SelfTestAccess::channelDelete (mc);
-        check (mc.pageForTest().groups[(size_t) (0)].channelId == -1,
+        check (HostTestAccess::page (mc).groups[(size_t) (0)].channelId == -1,
                "M7 deleting the channel clears the group's override",
-               juce::String (mc.pageForTest().groups[(size_t) (0)].channelId));
+               juce::String (HostTestAccess::page (mc).groups[(size_t) (0)].channelId));
     }
 }
 

@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -182,7 +183,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     // --- a preview route is refused while the transport is not stopped ------
     {
         driveTo (TS::playing);
-        mc.sampleExtractScrubForTest (0.1);
+        HostTestAccess::sampleExtractScrub (mc, 0.1);
         check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none,
                "R0 a scrub is refused while Playing",
                juce::String ((int) SelfTestAccess::audioPreviewRoute (mc)));
@@ -196,7 +197,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
         check (SelfTestAccess::transportState (mc) == TS::stopping,
                "R0 the fade is under way for the Stopping check",
                stateName (SelfTestAccess::transportState (mc)));
-        mc.sampleExtractScrubForTest (0.1);
+        HostTestAccess::sampleExtractScrub (mc, 0.1);
         check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none,
                "R0 a scrub is refused while Stopping",
                juce::String ((int) SelfTestAccess::audioPreviewRoute (mc)));
@@ -208,7 +209,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
     {
         driveTo (TS::stopped);
 
-        mc.sampleExtractScrubForTest (0.1);
+        HostTestAccess::sampleExtractScrub (mc, 0.1);
         check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
                && SelfTestAccess::audioPreviewRouteGeneration (mc)
                     == SelfTestAccess::ordinaryPreviewGeneration (mc),
@@ -222,7 +223,7 @@ void upic::runTransportPreviewCharacterizationChecks (upic::SelfTest& t)
 
         // The freeze is no longer the owner: its cancel must not release the
         // scrub that replaced it.
-        mc.sampleExtractScrubForTest (0.2);
+        HostTestAccess::sampleExtractScrub (mc, 0.2);
         SelfTestAccess::sampleExtractFreezeCancel (mc);
         check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                "R0 a stale freeze cancel does not release the scrub",

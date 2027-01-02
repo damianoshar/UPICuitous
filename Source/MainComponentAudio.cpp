@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include <atomic>
 #include <cmath>
 #include <memory>
@@ -32,27 +33,27 @@ bool MainComponent::claimScrubPreviewRoute (double timeSec, double rate)
     if (transportActive())
         return false;
 
-    const auto routeEpoch = previewRouter.captureEpoch();
+    const auto routeEpoch = applicationAudio->previewRouter.captureEpoch();
 
     // Selftest-only: hold the claim after its epoch capture so the host
     // lifecycle boundary can run first. Production never enables this.
-    if (audioPreviewRouteClaimPauseRequestedForTest.exchange (
+    if (applicationAudio->audioPreviewRouteClaimPauseRequestedForTest.exchange (
             false, std::memory_order_acq_rel))
     {
-        audioPreviewRouteClaimPausedFlagForTest.store (true, std::memory_order_release);
+        applicationAudio->audioPreviewRouteClaimPausedFlagForTest.store (true, std::memory_order_release);
         const auto deadline = juce::Time::getMillisecondCounterHiRes() + 2000.0;
-        while (! audioPreviewRouteClaimResumeForTest.load (std::memory_order_acquire)
+        while (! applicationAudio->audioPreviewRouteClaimResumeForTest.load (std::memory_order_acquire)
                && juce::Time::getMillisecondCounterHiRes() < deadline)
             juce::Thread::sleep (1);
         // A missed test handshake must never hang the suite. The claim is
         // stale by construction if its resume signal did not arrive.
-        if (! audioPreviewRouteClaimResumeForTest.load (std::memory_order_acquire))
+        if (! applicationAudio->audioPreviewRouteClaimResumeForTest.load (std::memory_order_acquire))
             return false;
     }
 
-    return previewRouter.claimScrub (
+    return applicationAudio->previewRouter.claimScrub (
         routeEpoch, timeSec, rate,
-        scrubPreviewLen.load (std::memory_order_relaxed),
+        applicationAudio->scrubPreviewLen.load (std::memory_order_relaxed),
         [this]
         {
             // Only an armed extraction preview needs cancelling; the router
@@ -67,9 +68,9 @@ bool MainComponent::claimScrubFreezeRoute (double timeSec)
     if (transportActive())
         return false;
 
-    return previewRouter.claimFreeze (
-        previewRouter.captureEpoch(), timeSec, (double) scrubCrossMs,
-        scrubPreviewLen.load (std::memory_order_relaxed),
+    return applicationAudio->previewRouter.claimFreeze (
+        applicationAudio->previewRouter.captureEpoch(), timeSec, (double) scrubCrossMs,
+        applicationAudio->scrubPreviewLen.load (std::memory_order_relaxed),
         [this]
         {
             if (sampleExtractPreviewState.route != SampleExtractRoute::none)
@@ -79,17 +80,17 @@ bool MainComponent::claimScrubFreezeRoute (double timeSec)
 
 void MainComponent::updateScrubFreezeStop (double stopAtMs)
 {
-    previewRouter.updateFreezeStop (stopAtMs);
+    applicationAudio->previewRouter.updateFreezeStop (stopAtMs);
 }
 
 void MainComponent::cancelScrubFreezeRoute()
 {
-    previewRouter.cancelFreeze();
+    applicationAudio->previewRouter.cancelFreeze();
 }
 
 void MainComponent::cancelOrdinaryPreviewRoutes()
 {
-    previewRouter.cancelOrdinary();
+    applicationAudio->previewRouter.cancelOrdinary();
 }
 
 //==============================================================================
@@ -108,7 +109,7 @@ void MainComponent::publishModelSnapshot (bool continuous)
 {
     // v1.33.4 (M21): the vocoder's memory is prepared before the snapshot
     // goes out, so an arc that plays through the vocoder finds it there
-    prepareVocodersIfNeeded (engine.getSamplePitchMode(), engine.getLivePitchMode());
+    prepareVocodersIfNeeded (applicationAudio->engine.getSamplePitchMode(), applicationAudio->engine.getLivePitchMode());
     auto* snap = new ModelSnapshot();
     snap->waveforms = waveforms;
     snap->envelopes = envelopes;
@@ -136,12 +137,12 @@ void MainComponent::publishModelSnapshot (bool continuous)
         const bool hasPayload = snap->samplePreviewPage != nullptr
                              && (! snap->samplePreviewSlots.empty()
                                  || ! snap->samplePreviewWaves.empty());
-        publishedSampleExtractSnapshotState.store (
+        applicationAudio->publishedSampleExtractSnapshotState.store (
             route | (hasPayload ? std::uint64_t { 4 } : std::uint64_t { 0 }),
             std::memory_order_release);
     }
     snap->currentPage = currentPage;
-    snap->pageEpoch = pageEpoch.load(std::memory_order_relaxed);
+    snap->pageEpoch = applicationAudio->pageEpoch.load(std::memory_order_relaxed);
     snap->seqPages = seqPages;
     snap->loopPage = loopPage;
     ApplicationAudio::compilePages (*snap);
@@ -157,7 +158,7 @@ void MainComponent::publishModelSnapshot (bool continuous)
     // command.
     const auto publishedEpoch = document.epoch();
     const auto publishedMs = (uint64_t) juce::Time::getMillisecondCounter();
-    snapshotPublisher.publish (snap, publishedEpoch, publishedMs);
+    applicationAudio->snapshotPublisher.publish (snap, publishedEpoch, publishedMs);
 }
 
 void MainComponent::seekPlayhead(double t)
@@ -166,25 +167,25 @@ void MainComponent::seekPlayhead(double t)
         networkSync.seek (juce::Time::getMillisecondCounter(), t,
                           transportActive() && ! transportStopping(), networkSend);
     playheadSec = t;
-    playheadAtEnd.store(false, std::memory_order_relaxed);
-    seekTo.store(t, std::memory_order_relaxed);
-    seekSerial.fetch_add(1, std::memory_order_relaxed);
+    applicationAudio->playheadAtEnd.store(false, std::memory_order_relaxed);
+    applicationAudio->seekTo.store(t, std::memory_order_relaxed);
+    applicationAudio->seekSerial.fetch_add(1, std::memory_order_relaxed);
 }
 
 void MainComponent::bumpPageEpoch()
 {
-    pageEpoch.fetch_add(1, std::memory_order_relaxed);
+    applicationAudio->pageEpoch.fetch_add(1, std::memory_order_relaxed);
 }
 
 void MainComponent::requestEngineReset()
 {
-    engineResetSerial.fetch_add(1, std::memory_order_relaxed);
+    applicationAudio->engineResetSerial.fetch_add(1, std::memory_order_relaxed);
 }
 
 double MainComponent::displayPlayhead() const
 {
     return transportActive()
-               ? playheadPublished.load(std::memory_order_relaxed)
+               ? applicationAudio->playheadPublished.load(std::memory_order_relaxed)
                : playheadSec;
 }
 
@@ -214,7 +215,7 @@ void MainComponent::startPlayback()
     // and it changes the state after the shell's side effects are in place.
     bool hasLive = false;
 
-    const auto outcome = transportMachine.play ([&] (upic::TransportOutcome what)
+    const auto outcome = applicationAudio->transportMachine.play ([&] (upic::TransportOutcome what)
     {
         // WP7: the score and the preview routes are separate. Play ends both
         // the ordinary scrub/freeze request and the extraction preview; neither
@@ -234,7 +235,7 @@ void MainComponent::startPlayback()
             return;
 
         // A new run: any deferred stop raised for the previous run is now stale.
-        transportRun.fetch_add (1, std::memory_order_acq_rel);
+        applicationAudio->transportRun.fetch_add (1, std::memory_order_acq_rel);
 #if GUERRERO_INTEGRATION
         // Republish so the schedule and the score overlay reflect the current
         // document and material. The build runs here, on the message thread;
@@ -247,15 +248,15 @@ void MainComponent::startPlayback()
         // Stopped: a fresh start.
         juce::ScopedLock l(dataLock);
         // the audio thread owns the playhead: only seek when the piece ended
-        const double rate = audioPlayRate;
+        const double rate = applicationAudio->audioPlayRate;
         // direction-aware seek: playing backwards from the start wraps to the end
         if (rate < 0.0)
         {
-            if (playheadAtEnd.load(std::memory_order_relaxed)
+            if (applicationAudio->playheadAtEnd.load(std::memory_order_relaxed)
                 || displayPlayhead() <= 0.05)
                 seekPlayhead(curPage().durationSec);
         }
-        else if (playheadAtEnd.load(std::memory_order_relaxed)
+        else if (applicationAudio->playheadAtEnd.load(std::memory_order_relaxed)
               || displayPlayhead() >= curPage().durationSec - 0.05)
         {
             seekPlayhead(0.0);
@@ -295,14 +296,14 @@ void MainComponent::stopPlayback(bool fromAudio)
     }
     // WP4 fix: the ordinary Stop returns the transport to the internal
     // source; the sequence is re-armed only by its own Play.
-    seqPlayActive.store (false, std::memory_order_relaxed);
+    applicationAudio->seqPlayActive.store (false, std::memory_order_relaxed);
     {
         juce::ScopedLock l(dataLock);
         // R6.1: the machine owns the table. F1: the stop is a state, not a
         // flag. The audio thread keeps rendering and ramps the score to
         // silence over kStopFadeSec, then halts on its own (Stopping ->
         // Stopped).
-        const auto outcome = transportMachine.stop();
+        const auto outcome = applicationAudio->transportMachine.stop();
         if (outcome == upic::TransportOutcome::idle)
         {
             // Idle: a plain Stop click is a no-op. Only the stop posted by
@@ -311,7 +312,7 @@ void MainComponent::stopPlayback(bool fromAudio)
             // scrub with the last playback position.
             if (fromAudio)
             {
-                const double p = playheadPublished.load(std::memory_order_relaxed);
+                const double p = applicationAudio->playheadPublished.load(std::memory_order_relaxed);
                 if (p > 0.0) playheadSec = p;
             }
         }
@@ -330,7 +331,7 @@ void MainComponent::prepareToPlay(int samplesPerBlockExpected, double sampleRate
     // requested and published generations then tell the audio callback
     // whether the matching preparation is live. R6.4: the generations are
     // the runtime's (`Source/AudioRuntime.h`).
-    const auto generation = audioRuntime.requestPreparation();
+    const auto generation = applicationAudio->audioRuntime.requestPreparation();
 
     auto* const messages = juce::MessageManager::getInstanceWithoutCreating();
     const bool onMessageThread = messages != nullptr
@@ -368,20 +369,20 @@ void MainComponent::prepareToPlay(int samplesPerBlockExpected, double sampleRate
 
 void MainComponent::invalidateAudioPreparation()
 {
-    audioRuntime.invalidatePreparation();
+    applicationAudio->audioRuntime.invalidatePreparation();
 }
 
 void MainComponent::applyAudioPreparation (std::uint64_t generation,
                                             int samplesPerBlockExpected,
                                             double sampleRate)
 {
-    if (! audioRuntime.preparationIsCurrent (generation))
+    if (! applicationAudio->audioRuntime.preparationIsCurrent (generation))
         return;
 
     // The lifecycle boundary covers the engine reset. A route publisher that
     // starts during this window captures the odd epoch and is refused.
-    juce::ScopedLock lifecycleLock (audioPreviewLifecycleLock);
-    if (! audioRuntime.preparationIsCurrent (generation))
+    juce::ScopedLock lifecycleLock (applicationAudio->audioPreviewLifecycleLock);
+    if (! applicationAudio->audioRuntime.preparationIsCurrent (generation))
         return;
 
     const auto extractionGeneration = beginPreviewRoutesForHostLifecycle();
@@ -418,8 +419,8 @@ std::uint64_t MainComponent::beginPreviewRoutesForHostLifecycle()
     // generation is read after that step: a claim that was already inside
     // the router's lock has completed by now, so its generation is the one
     // the deferred cancellation below must own.
-    previewRouter.beginLifecycle();
-    return sampleExtractPreviewGenerationPublished.load (
+    applicationAudio->previewRouter.beginLifecycle();
+    return applicationAudio->sampleExtractPreviewGenerationPublished.load (
         std::memory_order_acquire);
 }
 
@@ -427,12 +428,12 @@ void MainComponent::endPreviewRoutesForHostLifecycle()
 {
     // Odd -> even: publishers that captured the active odd epoch now see a
     // different value and refuse their stale claim.
-    previewRouter.endLifecycle();
+    applicationAudio->previewRouter.endLifecycle();
 }
 
 void MainComponent::cancelPreviewRoutesForHostLifecycle()
 {
-    juce::ScopedLock lifecycleLock (audioPreviewLifecycleLock);
+    juce::ScopedLock lifecycleLock (applicationAudio->audioPreviewLifecycleLock);
     const auto extractionGeneration = beginPreviewRoutesForHostLifecycle();
     struct LifecycleEnd
     {
@@ -467,7 +468,7 @@ void MainComponent::cancelSampleExtractPreviewForHostLifecycle (
 
 void MainComponent::closeAudioPreviewCallbackGate()
 {
-    audioRuntime.closeGate();
+    applicationAudio->audioRuntime.closeGate();
 }
 
 void MainComponent::releaseResources()
@@ -576,7 +577,7 @@ void MainComponent::startLabPlayback (const guerrero::Composition* audition, gue
         labPlaybackError = message;
     };
 
-    if (! audioRuntime.audioIsPrepared())
+    if (! applicationAudio->audioRuntime.audioIsPrepared())
     {
         fail ("No audio device is open.");
         return;
@@ -689,7 +690,7 @@ void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, d
     const double step = sampleRate > 0.0 ? sourceRate / sampleRate : 1.0;
     const int chL = 0;
     const int chR = channelCount > 1 ? 1 : 0;
-    const float gain = masterSmoothed;
+    const float gain = applicationAudio->masterSmoothed;
     double pos = labPlaybackCursorFrames;
 
     const double requestedSeek = labPlaybackSeekFraction.exchange (-1.0,
@@ -738,3 +739,138 @@ void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, d
 }
 
 #endif // GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+
+// R6.4: the deferred-work gate lives in `Source/AudioRuntime.h` now. A
+// lifecycle cancellation may have to cross from a host thread to the
+// message thread; the shared gate keeps a queued callback from touching
+// the component after an off-thread destructor has begun.
+
+// Queue work on the message thread without relying on Component's
+// SafePointer. SafePointer invalidation is not reliable when a plugin
+// host destroys the component on another thread: a queued callback could
+// retain a non-null pointer to freed storage. The shared gate is closed
+// before teardown; a callback either owns the gate while the component
+// is whole or observes the closed gate and does nothing.
+//
+// M6: this path ALLOCATES (callAsync allocates a message for every
+// call), so it must never be used from the audio thread. The audio
+// thread's own hand-off goes through the preallocated mailbox below.
+// The three remaining callers run on the message thread or on the
+// host's setup thread - never on the real-time audio thread - and the
+// assertion catches a violation in the debug build.
+void MainComponent::postToMessageThread (std::function<void (MainComponent&)> callback)
+{
+    jassert (! ApplicationAudio::inAudioCallback);
+
+    auto* const messages = juce::MessageManager::getInstanceWithoutCreating();
+    if (messages == nullptr)
+        return;
+
+    const auto gate = applicationAudio->audioRuntime.gate();
+    auto* const component = this;
+    messages->callAsync ([gate, component,
+                          invoke = std::move (callback)]() mutable
+    {
+        std::lock_guard<std::mutex> lock (gate->mutex);
+        if (gate->alive.load (std::memory_order_acquire))
+            invoke (*component);
+    });
+}
+
+// The message thread's side: take the records out and act on them. This
+// runs in the timer tick, so it holds no lock and the component is whole.
+void MainComponent::drainAudioMessages()
+{
+    using AudioMessageKind = ApplicationAudio::AudioMessageKind;
+    using AudioMessage = ApplicationAudio::AudioMessage;
+    constexpr int kAudioMessageSlots = ApplicationAudio::kAudioMessageSlots;
+    for (;;)
+    {
+        const int read = applicationAudio->audioMessageRead.load (std::memory_order_relaxed);
+        if (read == applicationAudio->audioMessageWrite.load (std::memory_order_acquire))
+            return;
+
+        // The producer only writes a slot the consumer has released, so
+        // the record is complete here (the release/acquire pair on the
+        // indices is the hand-off).
+        const AudioMessage& slot = applicationAudio->audioMessages[read];
+
+        switch (slot.kind)
+        {
+            case AudioMessageKind::stopPlayback:
+                // The request belongs to the transport run that raised it. If the user
+                // has started a new run since, the message is stale: applying it
+                // would stop playback that only just began. `generation` carries
+                // the run id for this kind.
+                if ((std::uint32_t) slot.generation
+                    == applicationAudio->transportRun.load (std::memory_order_relaxed))
+                    stopPlayback (true);
+                break;
+
+            case AudioMessageKind::pageChanged:
+                // the epoch guard drops a late notification if the user
+                // picked another page meanwhile
+                if (applicationAudio->pageEpoch.load (std::memory_order_relaxed) == slot.generation)
+                {
+                    currentPage = juce::jlimit (0, (int) pages.size() - 1, slot.page);
+                    refreshBoxes();
+                    refreshScoreBinding();
+                }
+                break;
+
+            case AudioMessageKind::finalizeCapture:
+                finalizeCapture();
+                break;
+
+            case AudioMessageKind::none:
+                break;
+        }
+
+        // The slot is released only after it has been acted on, so the
+        // producer can never overwrite a record that is still in use.
+        applicationAudio->audioMessageRead.store ((read + 1) % kAudioMessageSlots,
+                                std::memory_order_release);
+        ++audioMessagesDrained;
+    }
+}
+
+
+int MainComponent::modelSnapshotPublishCount() const
+{ return applicationAudio->snapshotPublisher.publishCount(); }
+
+int MainComponent::lastBlockRate() const
+{ return applicationAudio->lastBlockRateHz.load (std::memory_order_relaxed); }
+
+int MainComponent::scrubTailMsValue() const
+{ return applicationAudio->scrubTailMs.load (std::memory_order_relaxed); }
+
+const juce::AudioBuffer<float>& MainComponent::reversePlaybackBuffer() const
+{ return applicationAudio->revBuf[applicationAudio->revPlayIdx]; }
+
+int MainComponent::reverseBufferFrames() const
+{ return applicationAudio->revBufFrames.load(std::memory_order_relaxed); }
+
+bool MainComponent::reverseIsOn() const
+{ return applicationAudio->revLiveOn.load(std::memory_order_relaxed); }
+
+MidiHub& MainComponent::midiHub()
+{ return applicationAudio->midi; }
+
+double MainComponent::audioSampleRate() const
+{ return applicationAudio->audioSampleRate(); }
+
+MainComponent::TransportState MainComponent::transport() const
+{ return applicationAudio->transport(); }
+
+bool MainComponent::transportActive() const
+{ return applicationAudio->transportActive(); }
+
+bool MainComponent::transportStopping() const
+{ return applicationAudio->transportMachine.stopping(); }
+
+void MainComponent::setPluginOutputChannelCount(int numChannels)
+{
+    if (! pluginMode_) return;
+    applicationAudio->outChannels.store (juce::jlimit (1, upic::limits::kMaxChannels, numChannels),
+                       std::memory_order_relaxed);
+}

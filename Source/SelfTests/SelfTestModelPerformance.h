@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "HostTestAccess.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -303,16 +304,16 @@ void upic::runWP8CommandChecks (upic::SelfTest& t)
 
     // --- the repeat adds copies with their own ids -----------------------
     SelfTestAccess::setTransformScope (mc, 1, 1);   // the group G1
-    const int arcsBefore = (int) mc.pageForTest().arcs.size();
-    const int idBefore = mc.pageForTest().nextArcId;
+    const int arcsBefore = (int) HostTestAccess::page (mc).arcs.size();
+    const int idBefore = HostTestAccess::page (mc).nextArcId;
     check (SelfTestAccess::transformArcs (mc, MainComponent::transformRepeatUp),
            "WP8 the repeat adds the copies");
-    check ((int) mc.pageForTest().arcs.size() == arcsBefore + 2,
+    check ((int) HostTestAccess::page (mc).arcs.size() == arcsBefore + 2,
            "WP8 the repeat adds two copies",
-           juce::String ((int) mc.pageForTest().arcs.size() - arcsBefore));
-    check (mc.pageForTest().nextArcId == idBefore + 2,
+           juce::String ((int) HostTestAccess::page (mc).arcs.size() - arcsBefore));
+    check (HostTestAccess::page (mc).nextArcId == idBefore + 2,
            "WP8 the copies get their own ids",
-           juce::String (mc.pageForTest().nextArcId - idBefore));
+           juce::String (HostTestAccess::page (mc).nextArcId - idBefore));
 
     // --- the menu ---------------------------------------------------------
     // The File menu and the arc context menu show the same items, so both
@@ -391,9 +392,9 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
            "WP8 the performance view's loop switch is the app's loop switch",
            juce::String (SelfTestAccess::loopPage (mc) ? "on" : "off"));
     SelfTestAccess::perfSetTempo (mc, 90.0);
-    check (std::abs (mc.pageForTest().tempoBpm - 90.0) < 1e-6,
+    check (std::abs (HostTestAccess::page (mc).tempoBpm - 90.0) < 1e-6,
            "WP8 the performance view's tempo is the page's tempo",
-           juce::String (mc.pageForTest().tempoBpm));
+           juce::String (HostTestAccess::page (mc).tempoBpm));
 
     // --- it is a view, not a second transport -----------------------------
     check (! SelfTestAccess::isPlaying (mc),
@@ -402,25 +403,25 @@ void upic::runWP8PerformanceViewChecks (upic::SelfTest& t)
     // --- the groups --------------------------------------------------------
     const int depthBefore = mc.undoDepth();
     SelfTestAccess::perfSetGroupMute (mc, 0, true);
-    check (mc.pageForTest().groups[(size_t) (0)].muted,
+    check (HostTestAccess::page (mc).groups[(size_t) (0)].muted,
            "WP8 the performance view mutes a group");
     check (mc.undoDepth() == depthBefore + 1,
            "WP8 the group's mute is one undo step",
            juce::String (mc.undoDepth() - depthBefore));
     mc.undo();
-    check (! mc.pageForTest().groups[(size_t) (0)].muted,
+    check (! HostTestAccess::page (mc).groups[(size_t) (0)].muted,
            "WP8 the undo takes the group's mute back");
 
     SelfTestAccess::perfSetGroupGain (mc, 0, 0.5f);
-    check (std::abs (mc.pageForTest().groups[(size_t) (0)].gain - 0.5f) < 1.0e-5,
+    check (std::abs (HostTestAccess::page (mc).groups[(size_t) (0)].gain - 0.5f) < 1.0e-5,
            "WP8 the performance view sets a group's gain",
-           juce::String (mc.pageForTest().groups[(size_t) (0)].gain));
+           juce::String (HostTestAccess::page (mc).groups[(size_t) (0)].gain));
     SelfTestAccess::perfSetGroupTranspose (mc, 0, 7.0);
-    check (std::abs (mc.pageForTest().groups[(size_t) (0)].transposeSemitones - 7.0) < 1.0e-5,
+    check (std::abs (HostTestAccess::page (mc).groups[(size_t) (0)].transposeSemitones - 7.0) < 1.0e-5,
            "WP8 the performance view sets a group's transpose",
-           juce::String (mc.pageForTest().groups[(size_t) (0)].transposeSemitones));
+           juce::String (HostTestAccess::page (mc).groups[(size_t) (0)].transposeSemitones));
     SelfTestAccess::perfSetGroupSolo (mc, 0, true);
-    check (mc.pageForTest().groups[(size_t) (0)].solo,
+    check (HostTestAccess::page (mc).groups[(size_t) (0)].solo,
            "WP8 the performance view solos a group");
 
     // --- the sequence (the app's own recorder) -----------------------------

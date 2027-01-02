@@ -5,14 +5,12 @@
 //
 // The pitch transformations, the model's math and the sieve.
 //
-// The checks are unchanged; the split only groups them by subsystem.
-// SelfTestModel.cpp stays the one translation unit the Android source list
-// names, so the split is header-only.
+// These checks compile independently of the desktop shell.
 
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "../MainComponent.h"
+#include "../UpicEngine.h"
 #include "../AllocCounter.h"
 #include "../LibraryRepository.h"
 #include "../ArcCodec.h"

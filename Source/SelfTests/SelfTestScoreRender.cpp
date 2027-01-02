@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -1608,8 +1609,8 @@ void upic::runScoreRenderChecks (SelfTest& t)
 
         const auto path = png.getFile().getFullPathName();
         const auto before = imageHash (render (ed));
-        check (pngWritten && ed.setUnderlayFile (path) && app->pageForTest().underlay
-                   && app->pageForTest().underlay->locked && ed.hasUnderlayImage()
+        check (pngWritten && ed.setUnderlayFile (path) && HostTestAccess::page (*app).underlay
+                   && HostTestAccess::page (*app).underlay->locked && ed.hasUnderlayImage()
                    && app->undoDepth() == undo + 1 && app->modelSnapshotPublishCount() == pub + 1,
                "D10 loading a PNG creates one locked underlay, one undo step and one publication");
         check (imageHash (render (ed)) != before, "D10 a valid underlay is drawn through the score renderer");
@@ -1617,7 +1618,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
             auto& publisher = SelfTestAccess::snapshotPublisher (*app);
             auto* snapshot = publisher.take();
             check (snapshot && snapshot->pages[(size_t) SelfTestAccess::currentPage (*app)].underlay
-                       == app->pageForTest().underlay,
+                       == HostTestAccess::page (*app).underlay,
                    "D10 the snapshot carries the underlay metadata by value");
             publisher.retireReader();
         }
@@ -1640,18 +1641,18 @@ void upic::runScoreRenderChecks (SelfTest& t)
         check (app->modelSnapshotPublishCount() == beforeBounds,
                "D10 the bounds preview does not publish an intermediate snapshot");
         ed.mouseUp (event (ed, to, {}, true, from));
-        const auto& placed = app->pageForTest().underlay;
+        const auto& placed = HostTestAccess::page (*app).underlay;
         check (placed && ! placed->locked && upic::exactlyEqual (placed->opacity, 0.25)
                    && std::abs (placed->t0 - ed.xToTime (from.x)) < 1e-6
                    && std::abs (placed->f0 - ed.yToFreq (to.y)) < 1e-6
                    && app->undoDepth() == undo + 4 && app->modelSnapshotPublishCount() == pub + 4,
                "D10 unlock, opacity and placement are each one undo step and publication");
         ed.removeUnderlay();
-        check (! app->pageForTest().underlay && app->undoDepth() == undo + 5
+        check (! HostTestAccess::page (*app).underlay && app->undoDepth() == undo + 5
                    && app->modelSnapshotPublishCount() == pub + 5,
                "D10 removing the underlay is one undo step and publication");
         app->undo();
-        check (app->pageForTest().underlay && ed.hasUnderlayImage(),
+        check (HostTestAccess::page (*app).underlay && ed.hasUnderlayImage(),
                "D10 undo restores the underlay metadata and its image");
     }
 

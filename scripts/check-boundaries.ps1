@@ -23,6 +23,7 @@
           presentation headers, the engine and JUCE
       B12 the Lab check command table matches the standalone entry point
       B13 only the plugin presentation adapter may depend on the desktop shell
+      B14 the shell header excludes fixture accessors and the audio implementation
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
@@ -804,6 +805,17 @@ function Find-DesktopDependency([string] $file, [string] $source) {
     }
 }
 
+function Find-ShellHeaderViolations([string] $source) {
+    if ((Remove-CodeComments $source) -match '\b\w+ForTest\s*\(') {
+        "B14 move test accessors from MainComponent.h to a fixture."
+    }
+    foreach ($inc in (Get-Includes $source)) {
+        if ($inc.Path -match '(^|[\\/])(ApplicationAudio|SelfTestAccess|HostTestAccess)\.h$') {
+            "B14 MainComponent.h should not include $($inc.Path)."
+        }
+    }
+}
+
 function Find-TestHookCallViolations([hashtable] $contents, [string[]] $allowed) {
     # B7: production behaviour must not reach a test hook. A call is a member
     # access by a receiver ('.' or '->') to a name ending in ForTest; a
@@ -1067,6 +1079,13 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
                    Ok = (@(Find-DesktopDependency 'audio' 'class MainComponent;').Count -eq 1) }
     $results += @{ Name = "a comment about the desktop shell is harmless"
                    Ok = (@(Find-DesktopDependency 'session' '// MainComponent').Count -eq 0) }
+
+    $results += @{ Name = "the shell can forward-declare the audio runtime"
+                   Ok = (@(Find-ShellHeaderViolations 'class ApplicationAudio;').Count -eq 0) }
+    $results += @{ Name = "the shell cannot reintroduce a public test accessor"
+                   Ok = (@(Find-ShellHeaderViolations 'void loadForTest (int);').Count -eq 1) }
+    $results += @{ Name = "runtime implementation details stay out of the shell header"
+                   Ok = (@(Find-ShellHeaderViolations '#include "ApplicationAudio.h"').Count -eq 1) }
 
     # B7: production behaviour must not reach a test hook
     $hookClean = @{ "Source/Engine.cpp" = "void run() { mc.go(); }`n" }
@@ -1435,6 +1454,8 @@ foreach ($file in @('Plugin/PluginProcessor', 'Plugin/PluginEditor', 'Plugin/Plu
     }
 }
 
+$violations += @(Find-ShellHeaderViolations ([IO.File]::ReadAllText((Join-Path $root 'Source/MainComponent.h'))))
+
 if ($violations.Count -gt 0) {
     Write-Host "dependency-boundary violations:" -ForegroundColor Red
     foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
@@ -1486,6 +1507,9 @@ $ruleLines += , @{ Ids = @("B12")
 
 $ruleLines += , @{ Ids = @("B13")
                    Text = "B13 the plugin session, processor, editor and audio runtime are independent of MainComponent" }
+
+$ruleLines += , @{ Ids = @("B14")
+                   Text = "B14 the shell header excludes fixture accessors and the audio implementation" }
 
 foreach ($r in $ruleLines) { Write-Host "    $($r.Text)" }
 

@@ -2,13 +2,14 @@
 
 // The page lookups the suites need.
 //
-// The page itself is the source of truth: MainComponent::pageForTest() returns
+// The page itself is the source of truth: HostTestAccess::page() returns
 // the page the shell really holds. These helpers only walk it - an arc by id,
 // the group that holds an arc, an arc's flattened points - so a lookup does
 // not keep a public *ForTest name in the shell's header. The fallbacks are the
 // hooks' own: -2 for an arc field whose arc does not exist, -1 for the rest,
 // and an empty vector for the points.
 
+#include "HostTestAccess.h"
 #include "SelfTestAccess.h"
 #include "../MainComponent.h"
 
@@ -19,7 +20,7 @@ namespace upic::selftest
         if (page >= 0 && page >= SelfTestAccess::pageCount (mc))
             return nullptr;
 
-        for (const auto& a : mc.pageForTest (page).arcs)
+        for (const auto& a : HostTestAccess::page (mc, page).arcs)
             if (a.id == arcId)
                 return &a;
 
@@ -40,7 +41,7 @@ namespace upic::selftest
 
     inline int arcGroupId (const MainComponent& mc, int arcId)
     {
-        for (const auto& g : mc.pageForTest().groups)
+        for (const auto& g : HostTestAccess::page (mc).groups)
             for (int aid : g.arcIds)
                 if (aid == arcId)
                     return g.id;
@@ -106,7 +107,7 @@ namespace upic::selftest
     {
         std::vector<double> out;
 
-        for (const auto& a : mc.pageForTest().arcs)
+        for (const auto& a : HostTestAccess::page (mc).arcs)
         {
             if (a.id != arcId)
                 continue;
@@ -125,6 +126,6 @@ namespace upic::selftest
 
     inline std::vector<TablePoint> spaceTable (const MainComponent& mc, int space)
     {
-        return mc.pageForTest().spaceDefs[(size_t) juce::jlimit (0, 3, space)].points;
+        return HostTestAccess::page (mc).spaceDefs[(size_t) juce::jlimit (0, 3, space)].points;
     }
 }

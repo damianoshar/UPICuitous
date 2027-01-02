@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "ApplicationPaths.h"
 #include "DocumentRepository.h"
 #include "FilePickerService.h"
@@ -57,8 +58,8 @@ upic::PieceModel MainComponent::capturePieceModel() const
     m.seqPages = seqPages;
     m.recordPressure = recordPressure;
     m.scrubAudition = scrubAudition;
-    m.muteWhileDragging = muteWhileDragging.load();
-    m.dragSmoothMs = dragSmoothMs.load();
+    m.muteWhileDragging = applicationAudio->muteWhileDragging.load();
+    m.dragSmoothMs = applicationAudio->dragSmoothMs.load();
     m.scrubGrainMs = scrubGrainMs;
     m.sampleGrainMs = sampleGrainMs;
     m.liveGrainMs = liveGrainMs;
@@ -68,9 +69,9 @@ upic::PieceModel MainComponent::capturePieceModel() const
     m.stickiness = stickiness;
     m.timeGrid = timeGrid;
     m.tuning = tuning;   // M4: the scale the piece was drawn in
-    m.masterGain = masterGain.load();
-    m.samplePitchMode = engine.getSamplePitchMode();
-    m.livePitchMode = engine.getLivePitchMode();
+    m.masterGain = applicationAudio->masterGain.load();
+    m.samplePitchMode = applicationAudio->engine.getSamplePitchMode();
+    m.livePitchMode = applicationAudio->engine.getLivePitchMode();
     // WP9: the workspace layout travels with the piece (the pages the
     // canvases show and the split). An ordinary piece has none, and then
     // the key is not written at all.
@@ -133,7 +134,7 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         if (! attachingEditor)
         {
             stopPlayback();
-            transportMachine.reset();
+            applicationAudio->transportMachine.reset();
         }
         waveforms = m.waveforms;
         envelopes = m.envelopes;
@@ -172,14 +173,14 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         // page wins - it is the page the musician left the piece on.
     // SECURITY (S-03): the master gain is clamped to the slider's range, so a
     // piece cannot push the mix into clipping or silence.
-    masterGain.store (m.masterGain);
+    applicationAudio->masterGain.store (m.masterGain);
     markModelChanged(); // v1.15: the whole piece was replaced -> fade across it
     // v1.1 state (defaults keep old / Python-written files working unchanged)
     seqPages = m.seqPages;
     recordPressure = m.recordPressure;
     scrubAudition = m.scrubAudition;
-    muteWhileDragging.store (m.muteWhileDragging, std::memory_order_relaxed);
-    dragSmoothMs.store (m.dragSmoothMs, std::memory_order_relaxed);
+    applicationAudio->muteWhileDragging.store (m.muteWhileDragging, std::memory_order_relaxed);
+    applicationAudio->dragSmoothMs.store (m.dragSmoothMs, std::memory_order_relaxed);
     scrubGrainMs = m.scrubGrainMs;
     sampleGrainMs = m.sampleGrainMs;
     liveGrainMs = m.liveGrainMs;
@@ -189,17 +190,17 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
     seqBtn.setToggleState(seqPages, juce::dontSendNotification);
     pressBtn.setToggleState(recordPressure, juce::dontSendNotification);
     scrubBtn.setToggleState(scrubAudition, juce::dontSendNotification);
-    muteDragBtn.setToggleState(muteWhileDragging.load(), juce::dontSendNotification);
-    dragSmoothSlider.setValue((double) dragSmoothMs.load(), juce::dontSendNotification);
+    muteDragBtn.setToggleState(applicationAudio->muteWhileDragging.load(), juce::dontSendNotification);
+    dragSmoothSlider.setValue((double) applicationAudio->dragSmoothMs.load(), juce::dontSendNotification);
     scrubGrainSlider.setValue((double) scrubGrainMs, juce::dontSendNotification);
     grainSlider.setValue((double) sampleGrainMs, juce::dontSendNotification);
     liveGrainSlider.setValue((double) liveGrainMs, juce::dontSendNotification);
-    engine.setScrubGrainMs(scrubGrainMs);
-    engine.setSampleGrainMs(sampleGrainMs);
-    engine.setLiveGrainMs(liveGrainMs);
-    scrubEngine.setScrubGrainMs(scrubGrainMs);
-    scrubEngine.setSampleGrainMs(sampleGrainMs);
-    scrubEngine.setLiveGrainMs(liveGrainMs);
+    applicationAudio->engine.setScrubGrainMs(scrubGrainMs);
+    applicationAudio->engine.setSampleGrainMs(sampleGrainMs);
+    applicationAudio->engine.setLiveGrainMs(liveGrainMs);
+    applicationAudio->scrubEngine.setScrubGrainMs(scrubGrainMs);
+    applicationAudio->scrubEngine.setSampleGrainMs(sampleGrainMs);
+    applicationAudio->scrubEngine.setLiveGrainMs(liveGrainMs);
     // v1.33.4 (H7): the global pitch modes come back with the piece. Absent
     // in an older piece -> the session keeps what it had (backward
     // compatible), present -> the piece's mode wins. A negative mode says
@@ -208,16 +209,16 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         bool changed = false;
         const int samplePm = m.samplePitchMode;
         const int livePm = m.livePitchMode;
-        const int sampleMode = samplePm >= 0 ? samplePm : engine.getSamplePitchMode();
-        const int liveMode = livePm >= 0 ? livePm : engine.getLivePitchMode();
+        const int sampleMode = samplePm >= 0 ? samplePm : applicationAudio->engine.getSamplePitchMode();
+        const int liveMode = livePm >= 0 ? livePm : applicationAudio->engine.getLivePitchMode();
         // v1.33.4 (M21): the vocoder's working memory is prepared BEFORE the
         // audio thread can see the new modes
         prepareVocodersIfNeeded (sampleMode, liveMode);
         if (samplePm >= 0)
         {
             const int pm = sampleMode;
-            engine.setSamplePitchMode(pm);
-            scrubEngine.setSamplePitchMode(pm);
+            applicationAudio->engine.setSamplePitchMode(pm);
+            applicationAudio->scrubEngine.setSamplePitchMode(pm);
             samplePitchBox.setSelectedId(pm + 1, juce::dontSendNotification);
             score.sampleGranularTab = (pm == 1);
             changed = true;
@@ -225,7 +226,7 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         if (livePm >= 0)
         {
             const int pm = liveMode;
-            engine.setLivePitchMode(pm);
+            applicationAudio->engine.setLivePitchMode(pm);
             livePitchBox.setSelectedId(pm + 1, juce::dontSendNotification);
             changed = true;
         }
@@ -265,7 +266,7 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         seekPlayhead (0.0);
         bumpPageEpoch();
     }
-    masterSlider.setValue(masterGain.load(), juce::dontSendNotification);
+    masterSlider.setValue(applicationAudio->masterGain.load(), juce::dontSendNotification);
     } // the settings scope
 
     // Control refreshes and the model publication run after the model lock

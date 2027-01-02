@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include <JuceHeader.h>
 #include "../DocumentRepository.h"
 #include "../MainComponent.h"
@@ -31,7 +32,7 @@
 // (MainComponent::savePieceToFile) and the reader through the edge's
 // (upic::readDocument). The load itself - the wording the user is told and
 // the commit - is reached through the shell's door
-// (MainComponent::loadFromURLForTest): the sentences live in the shell, and
+// (HostTestAccess::loadFromURL): the sentences live in the shell, and
 // the edge says what happened.
 
 namespace
@@ -257,7 +258,7 @@ void upic::runDocumentIOChecks (SelfTest& t)
         {
             const auto missing = work.getChildFile ("not_here.upic.json");
             missing.deleteFile();
-            const bool loaded = mc.loadFromURLForTest (juce::URL (missing));
+            const bool loaded = HostTestAccess::loadFromURL (mc, juce::URL (missing));
             check (! loaded && SelfTestAccess::flashMessage (mc) == "The file does not exist: not_here.upic.json",
                    "R4.2 the load says that the file is not there",
                    SelfTestAccess::flashMessage (mc));
@@ -267,7 +268,7 @@ void upic::runDocumentIOChecks (SelfTest& t)
         {
             const auto broken = work.getChildFile ("broken.upic.json");
             broken.replaceWithText ("{ this is not json");
-            const bool loaded = mc.loadFromURLForTest (juce::URL (broken));
+            const bool loaded = HostTestAccess::loadFromURL (mc, juce::URL (broken));
             check (! loaded && SelfTestAccess::flashMessage (mc)
                    == "Not a UPIC piece (the JSON is broken) - the current piece was kept",
                    "R4.2 the load says that the JSON is broken",
@@ -278,7 +279,7 @@ void upic::runDocumentIOChecks (SelfTest& t)
         {
             const auto other = work.getChildFile ("other.upic.json");
             other.replaceWithText ("{\"pages\":[]}");
-            const bool loaded = mc.loadFromURLForTest (juce::URL (other));
+            const bool loaded = HostTestAccess::loadFromURL (mc, juce::URL (other));
             check (! loaded && SelfTestAccess::flashMessage (mc)
                    == "This file is not a UPIC piece - the current piece was kept",
                    "R4.2 the load says that the file is not a piece",
@@ -295,7 +296,7 @@ void upic::runDocumentIOChecks (SelfTest& t)
             good.replaceWithText ("{\"pages\":[{\"duration\":42,\"nextArcId\":2,\"arcs\":["
                                   "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":1,"
                                   "\"intensity\":0.8,\"points\":[{\"t\":0,\"f\":220},{\"t\":21,\"f\":440}]}]}]}");
-            const bool loaded = mc.loadFromURLForTest (juce::URL (good));
+            const bool loaded = HostTestAccess::loadFromURL (mc, juce::URL (good));
             check (loaded && juce::JSON::toString (mc.pieceToVar(), false) != before,
                    "R4.2 a piece file is loaded");
         }

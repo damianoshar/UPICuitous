@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "ApplicationPaths.h"
 #include "FilePickerService.h"
 #include "PickedFile.h"
@@ -1728,9 +1729,9 @@ void MainComponent::refreshPerformanceView()
 void MainComponent::refreshPerformanceTransport()
 {
     if (! perfView.isVisible()) return;
-    perfView.setTransportState (transportActive(), seqRecording, seqPlayActive.load(),
+    perfView.setTransportState (transportActive(), seqRecording, applicationAudio->seqPlayActive.load(),
                                 loopPage, scrubAudition,
-                                playRate.load (std::memory_order_relaxed) < 0.0,
+                                applicationAudio->playRate.load (std::memory_order_relaxed) < 0.0,
                                 curPage().tempoBpm, displayPlayhead());
 }
 
@@ -1767,12 +1768,12 @@ void MainComponent::refreshSequencePanel()
     seqLoopBtn.setToggleState (idx >= 0 && sequences[(size_t) idx].loop,
                                juce::dontSendNotification);
     seqRecBtn.setButtonText (upic::sequence_transport::recordButtonText (seqRecording));
-    seqPlayBtn.setButtonText (upic::sequence_transport::playButtonText (seqPlayActive.load()));
+    seqPlayBtn.setButtonText (upic::sequence_transport::playButtonText (applicationAudio->seqPlayActive.load()));
 
     std::vector<double> durations;
     for (auto& p : pages) durations.push_back (p.durationSec);
     seqPanel.setSequences (sequences, durations, juce::jmax (0, idx),
-                           seqRecording, seqPlayActive.load());
+                           seqRecording, applicationAudio->seqPlayActive.load());
 }
 
 void MainComponent::showSequencePanel()
@@ -1935,7 +1936,7 @@ void MainComponent::startSequenceRecording()
     seqRecording = true;
     seqDecimated = false;
     seqRecordStartMs = juce::Time::getMillisecondCounterHiRes();
-    seqPlayActive.store (false, std::memory_order_relaxed);
+    applicationAudio->seqPlayActive.store (false, std::memory_order_relaxed);
     markModelChanged();
     publishModelSnapshot();
     refreshSequencePanel();
@@ -2023,9 +2024,9 @@ void MainComponent::startSequencePlayback()
     }
     if (seqRecording) stopSequenceRecording();
 
-    seqActiveId.store (sequences[(size_t) idx].id, std::memory_order_relaxed);
-    seqClock.store (0.0, std::memory_order_relaxed);
-    seqPlayActive.store (true, std::memory_order_relaxed);
+    applicationAudio->seqActiveId.store (sequences[(size_t) idx].id, std::memory_order_relaxed);
+    applicationAudio->seqClock.store (0.0, std::memory_order_relaxed);
+    applicationAudio->seqPlayActive.store (true, std::memory_order_relaxed);
     publishModelSnapshot();
     startPlayback();
     refreshSequencePanel();
@@ -2034,8 +2035,8 @@ void MainComponent::startSequencePlayback()
 
 void MainComponent::stopSequencePlayback()
 {
-    seqPlayActive.store (false, std::memory_order_relaxed);
-    seqClock.store (0.0, std::memory_order_relaxed);
+    applicationAudio->seqPlayActive.store (false, std::memory_order_relaxed);
+    applicationAudio->seqClock.store (0.0, std::memory_order_relaxed);
     stopPlayback();
     refreshSequencePanel();
 }
@@ -2054,7 +2055,7 @@ void MainComponent::toggleSequenceRecording()
 void MainComponent::toggleSequencePlayback()
 {
     // R5.8: the same rule for Play - one transport, one switch.
-    if (upic::sequence_transport::playAction (seqPlayActive.load())
+    if (upic::sequence_transport::playAction (applicationAudio->seqPlayActive.load())
         == upic::sequence_transport::Action::Stop)
         stopSequencePlayback();
     else
@@ -2692,7 +2693,7 @@ void MainComponent::buildMidiControls()
         const juce::String devId = (ms::isNoneItem (id)
                                      || devIndex < 0 || devIndex >= midiDeviceIds.size())
                                     ? juce::String() : midiDeviceIds[devIndex];
-        const bool ok = midi.open (devId);
+        const bool ok = applicationAudio->midi.open (devId);
         if (! ok)
         {
             flash ("Could not open the MIDI input");
@@ -2701,11 +2702,11 @@ void MainComponent::buildMidiControls()
             // opened the device again and replaced the error above with "MIDI in:
             // none" - the message was the only thing the user was to go on.
             midiDevBox.setSelectedId (ms::kNoneItemId, juce::dontSendNotification);
-            midi.close();
+            applicationAudio->midi.close();
         }
         else
         {
-            flash (midi.isOpen() ? "MIDI in: " + midi.openDeviceName() : "MIDI in: none");
+            flash (applicationAudio->midi.isOpen() ? "MIDI in: " + applicationAudio->midi.openDeviceName() : "MIDI in: none");
         }
         updateMidiLabels();
         // UPIC-278: the MIDI device is remembered, so the next launch opens
@@ -2714,18 +2715,18 @@ void MainComponent::buildMidiControls()
     };
     midiLearnGain.onClick = [this]
     {
-        if (midi.isLearning() && midi.learningTarget() == MidiHub::Target::masterGain)
-            midi.cancelLearn();
+        if (applicationAudio->midi.isLearning() && applicationAudio->midi.learningTarget() == MidiHub::Target::masterGain)
+            applicationAudio->midi.cancelLearn();
         else
-            midi.startLearn (MidiHub::Target::masterGain);
+            applicationAudio->midi.startLearn (MidiHub::Target::masterGain);
         updateMidiLabels();
     };
     midiLearnTransport.onClick = [this]
     {
-        if (midi.isLearning() && midi.learningTarget() == MidiHub::Target::transport)
-            midi.cancelLearn();
+        if (applicationAudio->midi.isLearning() && applicationAudio->midi.learningTarget() == MidiHub::Target::transport)
+            applicationAudio->midi.cancelLearn();
         else
-            midi.startLearn (MidiHub::Target::transport);
+            applicationAudio->midi.startLearn (MidiHub::Target::transport);
         updateMidiLabels();
     };
     // v1.30: the MIDI section belongs to the MIDI + OSC settings overlay.
@@ -3387,9 +3388,9 @@ void MainComponent::buildSampleControls()
         runEdit ("Sample pitch", [this, pm]{
             // v1.33.4 (M21): the vocoder's working memory is prepared BEFORE the
             // audio thread can see the new mode
-            prepareVocodersIfNeeded (pm, engine.getLivePitchMode());
-            engine.setSamplePitchMode(pm);
-            scrubEngine.setSamplePitchMode(pm);
+            prepareVocodersIfNeeded (pm, applicationAudio->engine.getLivePitchMode());
+            applicationAudio->engine.setSamplePitchMode(pm);
+            applicationAudio->scrubEngine.setSamplePitchMode(pm);
             score.sampleGranularTab = sm::usesGranularTab (samplePitchBox.getSelectedId());
             markModelChanged(); // v1.15: the sample voices re-anchor -> fade across it
         });
@@ -3407,9 +3408,9 @@ void MainComponent::buildLiveInputControls()
         upic::ui_metrics::control_roles::parameterSwitch,
         "the input is monitored", "the input is not monitored");
     monBtn.onClick = [this]{
-        if (! monBtn.getToggleState()) { monitoring = false; return; }
+        if (! monBtn.getToggleState()) { applicationAudio->monitoring = false; return; }
         ensureLiveInputFor([this](bool ok){
-            if (ok) monitoring = true;
+            if (ok) applicationAudio->monitoring = true;
             else monBtn.setToggleState (false, juce::dontSendNotification);
         });
     };
@@ -3422,7 +3423,7 @@ void MainComponent::buildLiveInputControls()
     capBtn.onClick = [this]{
         if (! capBtn.getToggleState())
         {
-            if (capturing.load()) requestCaptureStop(1);
+            if (applicationAudio->capturing.load()) requestCaptureStop(1);
             capBtn.setButtonText(upic::live_input::captureText());
             return;
         }
@@ -3435,7 +3436,7 @@ void MainComponent::buildLiveInputControls()
     inGainSlider.setRange(upic::live_input::kInputGainMin, upic::live_input::kInputGainMax,
                            upic::live_input::kInputGainInterval);
     inGainSlider.setValue(upic::live_input::kDefaultInputGain, juce::dontSendNotification);
-    inGainSlider.onValueChange = [this]{ inputGain = (float) inGainSlider.getValue(); };
+    inGainSlider.onValueChange = [this]{ applicationAudio->inputGain = (float) inGainSlider.getValue(); };
 
     // v1.31 (U4): the digitised wave page. The real UPIC could fill the
     // wavetable from a recording (Xenakis sampled the bulls for
@@ -3630,7 +3631,7 @@ void MainComponent::applyDrawingFeedback()
     }
     if (! audible)
     {
-        audioRuntime.stopDrawingTone();
+        applicationAudio->audioRuntime.stopDrawingTone();
         drawingToneCanvas = nullptr;
     }
 }
@@ -3664,15 +3665,15 @@ void MainComponent::updateDrawingTone (ScoreEditor& canvas, double hz, float int
     {
         if (drawingToneCanvas.getComponent() == &canvas)
         {
-            audioRuntime.stopDrawingTone();
+            applicationAudio->audioRuntime.stopDrawingTone();
             drawingToneCanvas = nullptr;
         }
         return;
     }
     if (pluginMode_ || canvas.getPeer() == nullptr || ! canvas.isShowing()
-        || ! liveAuditionBtn.getToggleState() || ! audioRuntime.audioIsPrepared()) return;
+        || ! liveAuditionBtn.getToggleState() || ! applicationAudio->audioRuntime.audioIsPrepared()) return;
     drawingToneCanvas = &canvas;
-    audioRuntime.setDrawingTone (hz, intensity);
+    applicationAudio->audioRuntime.setDrawingTone (hz, intensity);
 }
 
 void MainComponent::repaintReferenceLayers()

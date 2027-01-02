@@ -5,7 +5,9 @@
 //
 //   cmake --build Builds/Plugin --config Release --target UPICuitousPluginSmokeTest
 //   Builds\Plugin\UPICuitousPluginSmokeTest_artefacts\Release\UPICuitousPluginSmokeTest.exe
+#include "../Source/SelfTests/HostTestAccess.h"
 #include <JuceHeader.h>
+#include <thread>
 #include "PluginProcessor.h"
 #include "MainComponent.h"
 #include "ApplicationAudio.h"
@@ -94,8 +96,8 @@ int main()
             check (renderPeak (headless, 32, blockSize) > 0.001f, "headless playback renders the restored piece");
             check (! session.hasPresentation(), "host lifecycle and state need no editor");
             auto& opened = static_cast<MainComponent&> (headless.editorContent());
-            check (session.hasPresentation() && upic::exactlyEqual (opened.pageForTest().durationSec, 4.0)
-                   && opened.pageForTest().arcs.size() == 1, "first editor inherits the host piece");
+            check (session.hasPresentation() && upic::exactlyEqual (HostTestAccess::page (opened).durationSec, 4.0)
+                   && HostTestAccess::page (opened).arcs.size() == 1, "first editor inherits the host piece");
             check (renderPeak (headless, 8, blockSize) > 0.001f, "opening the first editor preserves playback");
             headless.releaseResources();
         }
@@ -192,7 +194,7 @@ int main()
         // v1.33.4 (M23): the exports use the host's rate - in a plugin there
         // is no audio device, so the export used to fall back to 44.1 kHz and
         // sound different from the session.
-        check(main.exportSampleRate() == (double) sr,
+        check(upic::exactlyEqual (main.exportSampleRate(), sr),
               "the export uses the host's sample rate",
               juce::String(main.exportSampleRate(), 0) + " Hz (host " + juce::String(sr, 0) + " Hz)");
 
@@ -204,6 +206,26 @@ int main()
                                      "{\"id\":2,\"mode\":2,\"points\":[{\"t\":0,\"f\":220},{\"t\":2,\"f\":220}]}]}]}";
             main.loadFromVar(juce::JSON::parse(json));
             const int want = (int) std::ceil(upic::GrainShifter::kLagSec * (float) sr);
+            // Some hosts restore and prepare on a worker before constructing
+            // an editor. The latency must be ready without pumping UI events.
+            {
+                UpicuitousAudioProcessor workerHost;
+                std::thread worker ([&]
+                {
+                    workerHost.setStateInformation (json.toRawUTF8(), (int) json.getNumBytesAsUTF8());
+                    workerHost.prepareToPlay (48000.0, blockSize);
+                });
+                worker.join();
+                check (! workerHost.getSession().hasPresentation()
+                       && workerHost.getLatencySamples() == (int) std::ceil (upic::GrainShifter::kLagSec * 48000.0),
+                       "headless worker restore and prepare publish latency at 48 kHz");
+                workerHost.prepareToPlay (sr, blockSize);
+                check (workerHost.getLatencySamples() == want, "headless reprepare updates latency");
+                workerHost.setStateInformation (renderPiece.toRawUTF8(), (int) renderPiece.getNumBytesAsUTF8());
+                check (workerHost.getLatencySamples() == 0, "a headless oscillator page clears live latency");
+                workerHost.releaseResources();
+                check (! workerHost.getSession().hasPresentation(), "worker lifecycle never creates a desktop view");
+            }
             check(main.liveLatencySamples() == want, "the component computes the live latency",
                   juce::String(main.liveLatencySamples()) + " samples (want " + juce::String(want) + ")");
             // the status timer publishes it in a real host; a console app has

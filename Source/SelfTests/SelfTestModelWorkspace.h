@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -374,7 +375,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         check (SelfTestAccess::convertedTableSpace (mc) == 0,
                "WP9 the table went to the space the arc is played in",
                juce::String (SelfTestAccess::convertedTableSpace (mc)));
-        check (mc.pageForTest().spaceDefs[(size_t) (0)].editable,
+        check (HostTestAccess::page (mc).spaceDefs[(size_t) (0)].editable,
                "WP9 the space's table is drawn now");
 
         const auto table = upic::selftest::spaceTable (mc, 0);
@@ -396,7 +397,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                "WP9 the table conversion is one undo step",
                juce::String (mc.undoDepth() - depthBefore));
         mc.undo();
-        check (! mc.pageForTest().spaceDefs[(size_t) (0)].editable,
+        check (! HostTestAccess::page (mc).spaceDefs[(size_t) (0)].editable,
                "WP9 the undo takes the drawn table away");
     }
 

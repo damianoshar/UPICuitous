@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 
 #if GUERRERO_INTEGRATION
 
@@ -146,7 +147,7 @@ juce::String MainComponent::describeGuerreroVoiceMaterial (int voice) const
     if (material.mode == 2)
         return heading + "Live input";
     if (material.mode == 4)
-        return heading + (gendynPlaybackReady.load() ? "GENDYN" : "GENDYN (unavailable)");
+        return heading + (applicationAudio->gendynPlaybackReady.load() ? "GENDYN" : "GENDYN (unavailable)");
     if (material.mode == 3)
         return heading + "PM · " + juce::String (material.pmOps) + " operators";
     return heading + "Oscillator · wave " + juce::String (material.waveformId);
@@ -168,7 +169,7 @@ juce::String MainComponent::editGuerreroVoiceMaterial (int voice, bool capture, 
         material = currentGuerreroMaterial();
         if (useGendyn)
         {
-            if (! gendynPlaybackReady.load (std::memory_order_relaxed))
+            if (! applicationAudio->gendynPlaybackReady.load (std::memory_order_relaxed))
                 return "GENDYN is unavailable. Check the development library and ABI 1.";
             material.mode = 4;
         }
@@ -253,7 +254,7 @@ bool MainComponent::publishGuerreroSchedule()
     }
 
     score.setGuerreroEventMarkers (std::move (markers));
-    guerreroSchedulePublisher.publish (snapshot);
+    applicationAudio->guerreroSchedulePublisher.publish (snapshot);
     return usesLiveInput;
 }
 

@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -306,20 +307,20 @@ void upic::runLayoutCharacterizationChecks (upic::SelfTest& t)
     // --- the layout does not touch the document -----------------------------
     {
         mc.setSize (1280, 800);
-        const double duration = mc.pageForTest().durationSec;
-        const int arcs = (int) mc.pageForTest().arcs.size();
+        const double duration = HostTestAccess::page (mc).durationSec;
+        const int arcs = (int) HostTestAccess::page (mc).arcs.size();
         const int undo = mc.undoDepth();
 
         mc.setSize (460, 360);
         mc.setSize (1600, 1000);
         mc.setSize (1280, 800);
 
-        check (std::abs (mc.pageForTest().durationSec - duration) < 1e-9
-               && (int) mc.pageForTest().arcs.size() == arcs
+        check (std::abs (HostTestAccess::page (mc).durationSec - duration) < 1e-9
+               && (int) HostTestAccess::page (mc).arcs.size() == arcs
                && mc.undoDepth() == undo,
                "R0 the layout does not change the document",
-               juce::String (mc.pageForTest().durationSec, 3) + " s, "
-                 + juce::String ((int) mc.pageForTest().arcs.size()) + " arc(s), "
+               juce::String (HostTestAccess::page (mc).durationSec, 3) + " s, "
+                 + juce::String ((int) HostTestAccess::page (mc).arcs.size()) + " arc(s), "
                  + juce::String (mc.undoDepth()) + " undo step(s)");
     }
 

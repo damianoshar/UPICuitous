@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
@@ -146,12 +147,12 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
 
     // The idle Stop is a no-op for the state and for the message playhead:
     // only the stop posted by the audio thread knows where the run landed.
-    mc.seekPlayheadForTest (1.0);
+    HostTestAccess::seekPlayhead (mc, 1.0);
     SelfTestAccess::stopPlayback (mc);
     check (upic::exactlyEqual (SelfTestAccess::playhead (mc), 1.0),
            "R6.1 Stop while Stopped leaves the message playhead alone",
            juce::String (SelfTestAccess::playhead (mc), 4));
-    mc.seekPlayheadForTest (0.0);
+    HostTestAccess::seekPlayhead (mc, 0.0);
 
     // --- Play cancels the fade without a block ----------------------------
     SelfTestAccess::clickPlay (mc);

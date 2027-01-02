@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <limits>
 #include "../MainComponent.h"
+#include "../UpicEngine.h"
 #include "SelfTest.h"
 #include "../AllocCounter.h"
 #include "../PageCodec.h"

@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -712,11 +713,11 @@ void upic::runFreqTableChecks (upic::SelfTest& t)
                                                     { 0.5f, log2Hz (400.0) },
                                                     { 1.0f, log2Hz (800.0) } };
         SelfTestAccess::freqTableCommitCurve (mc, pts);
-        check (mc.pageForTest().spaceDefs[(size_t) (2)].editable && (int) mc.pageForTest().spaceDefs[(size_t) (2)].points.size() == 3,
+        check (HostTestAccess::page (mc).spaceDefs[(size_t) (2)].editable && (int) HostTestAccess::page (mc).spaceDefs[(size_t) (2)].points.size() == 3,
                "freq tables: the drawn curve reaches the page");
         check (mc.canUndo(), "freq tables: the draw is one undo transaction");
         mc.undo();
-        check (! mc.pageForTest().spaceDefs[(size_t) (2)].editable && (int) mc.pageForTest().spaceDefs[(size_t) (2)].points.size() == 0,
+        check (! HostTestAccess::page (mc).spaceDefs[(size_t) (2)].editable && (int) HostTestAccess::page (mc).spaceDefs[(size_t) (2)].points.size() == 0,
                "freq tables: undo restores the preset space");
 
         SelfTestAccess::openFreqTable (mc, 1);

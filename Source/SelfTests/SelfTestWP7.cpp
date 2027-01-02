@@ -3,6 +3,7 @@
 //
 // R8.4: the checks are split by behaviour into the headers below. This file
 // stays the one translation unit the Android source list names.
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include "SelfTestWP7Shared.h"
 #include "SelfTestWP7Library.h"
@@ -27,11 +28,11 @@ namespace
         t.check (SelfTestAccess::setSampleSlot (mc, 0, tone, rate), "D15 installs a sample in the shell");
         // Deliver the shell setup callbacks before measuring the trace transaction.
         drainMessageManagerQueueUntil ([] { return true; });
-        const auto arcCount = mc.pageForTest().arcs.size();
+        const auto arcCount = HostTestAccess::page (mc).arcs.size();
         const int undoDepth = mc.undoDepth();
         const auto unchanged = [&]
         {
-            return mc.pageForTest().arcs.size() == arcCount && mc.undoDepth() == undoDepth;
+            return HostTestAccess::page (mc).arcs.size() == arcCount && mc.undoDepth() == undoDepth;
         };
         const auto waitReport = [&]
         {
@@ -74,12 +75,12 @@ namespace
         SelfTestAccess::pitchTraceDialog (mc)->exitModalState (1);
         const bool applied = drainMessageManagerQueueUntil ([&] { return mc.undoDepth() > undoDepth; });
         t.check (applied && mc.undoDepth() == undoDepth + 1 && mc.undoLabel() == "Trace pitch from the sample"
-                 && mc.pageForTest().arcs.size() == arcCount + 1,
+                 && HostTestAccess::page (mc).arcs.size() == arcCount + 1,
                  "D15 Apply commits one ordinary arc in one named undo step");
-        if (! applied || mc.pageForTest().arcs.size() != arcCount + 1) return;
-        const auto& arc = mc.pageForTest().arcs.back();
+        if (! applied || HostTestAccess::page (mc).arcs.size() != arcCount + 1) return;
+        const auto& arc = HostTestAccess::page (mc).arcs.back();
         t.check (arc.points.size() > 2 && std::abs (arc.points.front().freq - 440.0) < 0.5
-                 && arc.points.back().t > mc.pageForTest().durationSec * 0.9,
+                 && arc.points.back().t > HostTestAccess::page (mc).durationSec * 0.9,
                  "D15 the applied arc maps the selected span over the page at the measured pitch");
 
         // Exercise the first sounding block of the published ordinary arc.
@@ -99,7 +100,7 @@ namespace
         t.check (heard && upic::allocCount == 0, "D15 the published pitch arc sounds without callback allocation",
                  juce::String (upic::allocCount) + " allocation(s)");
         mc.undo();
-        t.check (mc.pageForTest().arcs.size() == arcCount && mc.undoDepth() == undoDepth,
+        t.check (HostTestAccess::page (mc).arcs.size() == arcCount && mc.undoDepth() == undoDepth,
                  "D15 one undo removes the traced arc");
 
         juce::AudioBuffer<float> silence (1, 48000);
@@ -108,7 +109,7 @@ namespace
         mc.startPitchTrace (0, 0.0, 1.0, 60.0, 1200.0, 1.0, -50.0);
         t.check (installedSilence && waitReport() && SelfTestAccess::pitchTraceDialog (mc) == nullptr
                  && SelfTestAccess::transientNotice (mc).contains ("No confident pitch")
-                 && mc.pageForTest().arcs.size() == arcCount && mc.undoDepth() == undoDepth,
+                 && HostTestAccess::page (mc).arcs.size() == arcCount && mc.undoDepth() == undoDepth,
                  "D15 silence reports no pitch and leaves the page untouched");
 
         auto longTone = sineBuffer (220.0, 576000, rate);
@@ -117,7 +118,7 @@ namespace
         mc.cancelJob();
         t.check (installedTone && waitReport() && SelfTestAccess::pitchTraceDialog (mc) == nullptr
                  && SelfTestAccess::transientNotice (mc).contains ("Pitch trace cancelled")
-                 && mc.pageForTest().arcs.size() == arcCount && mc.undoDepth() == undoDepth,
+                 && HostTestAccess::page (mc).arcs.size() == arcCount && mc.undoDepth() == undoDepth,
                  "D15 cancelling the background job discards the result and leaves no undo step");
     }
 }

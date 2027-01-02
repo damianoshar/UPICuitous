@@ -561,10 +561,11 @@ Source/              JUCE app + shared engine/UI
                      Recovery / SampleExtract)
   JobRunner.h        the long jobs (the worker thread, the report)
   AndroidBars.h      Android status/nav bar helpers
+  ApplicationAudio.* shared audio runtime for the app and plugin
   Main.cpp           the app entry point
   SelfTests/         the headless checks (--selftest): the runner
-                     (SelfTest.cpp / .h) and the checks by area - 80 check
-                     files (SelfTest*.cpp) and 28 headers, in the areas
+                     (SelfTest.cpp / .h) and the checks by area - 82 check
+                     files (SelfTest*.cpp) and 30 headers, in the areas
                      Arc / Audio / Codec / Document / Engine / Files /
                      Layout / Material / Midi / Model / Platform / Theme /
                      Transport / Ui / WP7

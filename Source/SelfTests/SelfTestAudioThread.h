@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
@@ -647,9 +648,9 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
                  + ", state " + juce::String ((int) SelfTestAccess::transportState (mc)));
 
         // the message thread has not adopted the page yet
-        check (std::abs (mc.pageForTest().durationSec - 0.05) < 1.0e-6,
+        check (std::abs (HostTestAccess::page (mc).durationSec - 0.05) < 1.0e-6,
                "M6 the message thread has not adopted the page yet",
-               juce::String (mc.pageForTest().durationSec, 3) + " s");
+               juce::String (HostTestAccess::page (mc).durationSec, 3) + " s");
 
         SelfTestAccess::drainAudioMessages (mc);
         check (SelfTestAccess::drainedAudioMessages (mc) >= 1,
@@ -658,9 +659,9 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
         check (SelfTestAccess::pendingAudioMessages (mc) == 0,
                "M6 the mailbox is empty after the drain",
                juce::String (SelfTestAccess::pendingAudioMessages (mc)) + " pending");
-        check (std::abs (mc.pageForTest().durationSec - 2.0) < 1.0e-6,
+        check (std::abs (HostTestAccess::page (mc).durationSec - 2.0) < 1.0e-6,
                "M6 the message thread adopted the audio thread's page",
-               juce::String (mc.pageForTest().durationSec, 3) + " s");
+               juce::String (HostTestAccess::page (mc).durationSec, 3) + " s");
     }
 
     // 6a-10. M6: the input tap's scratch is prepared on the message thread.

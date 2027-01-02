@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HostTestAccess.h"
 #include "SelfTestWP7Shared.h"
 #include "SelfTestAccess.h"
 
@@ -539,30 +540,30 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 gestures: the empty-score fixture loads");
                 auto& editor = SelfTestAccess::scoreEditor (mc);
 
-                const int next0 = mc.pageForTest().nextArcId;
+                const int next0 = HostTestAccess::page (mc).nextArcId;
                 const int depth0 = mc.undoDepth();
                 editor.onEditStart ("Draw");
                 const bool shortStroke = SelfTestAccess::commitStroke (editor, { { 100.0f, 200.0f } });
                 editor.onEditEnd();
-                check (! shortStroke && mc.pageForTest().nextArcId == next0
-                       && (int) mc.pageForTest().arcs.size() == 0 && mc.undoDepth() == depth0,
+                check (! shortStroke && HostTestAccess::page (mc).nextArcId == next0
+                       && (int) HostTestAccess::page (mc).arcs.size() == 0 && mc.undoDepth() == depth0,
                        "wp7 gestures: a refused stroke advances neither the id nor undo");
 
                 editor.onEditStart ("Draw a line");
                 const bool shortLine = SelfTestAccess::commitLine (editor, { 100.0f, 200.0f }, { 100.0f, 200.0f });
                 editor.onEditEnd();
-                check (! shortLine && mc.pageForTest().nextArcId == next0
-                       && (int) mc.pageForTest().arcs.size() == 0 && mc.undoDepth() == depth0,
+                check (! shortLine && HostTestAccess::page (mc).nextArcId == next0
+                       && (int) HostTestAccess::page (mc).arcs.size() == 0 && mc.undoDepth() == depth0,
                        "wp7 gestures: a refused line advances neither the id nor undo");
 
                 editor.onEditStart ("Draw");
                 const bool added = SelfTestAccess::commitStroke (editor, {
                     { 100.0f, 200.0f }, { 500.0f, 300.0f } });
                 editor.onEditEnd();
-                check (added && mc.pageForTest().nextArcId == next0 + 1
-                       && (int) mc.pageForTest().arcs.size() == 1 && mc.undoDepth() == depth0 + 1,
+                check (added && HostTestAccess::page (mc).nextArcId == next0 + 1
+                       && (int) HostTestAccess::page (mc).arcs.size() == 1 && mc.undoDepth() == depth0 + 1,
                        "wp7 gestures: a successful stroke advances the id and undo once",
-                       juce::String (mc.pageForTest().nextArcId) + " / "
+                       juce::String (HostTestAccess::page (mc).nextArcId) + " / "
                        + juce::String (mc.undoDepth()));
             }
         }

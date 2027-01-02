@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -17,7 +18,7 @@
 void MainComponent::setPluginInputChannelCount(int numChannels)
 {
     if (! pluginMode_) return;
-    numLiveInputs = juce::jlimit(0, 2, numChannels);
+    applicationAudio->numLiveInputs = juce::jlimit(0, 2, numChannels);
 }
 
 //==============================================================================
@@ -32,20 +33,20 @@ void MainComponent::updateRevBuffers()
     // audio thread reads, and the restart flag makes it reset its state. The
     // buffers themselves are allocated once (at the maximum duration), so
     // nothing is reallocated while the audio thread may be reading them.
-    revBufFrames.store(juce::jmax(1024, (int) std::lround(revBufSec * audioSampleRate())));
-    revRestart.store(true, std::memory_order_relaxed);
+    applicationAudio->revBufFrames.store(juce::jmax(1024, (int) std::lround(applicationAudio->revBufSec * audioSampleRate())));
+    applicationAudio->revRestart.store(true, std::memory_order_relaxed);
 }
 
 void MainComponent::requestCaptureStop(int reason)
 {
-    if (! capturing.load()) return;
-    capStopReason = reason;
-    capStopRequested = true;
+    if (! applicationAudio->capturing.load()) return;
+    applicationAudio->capStopReason = reason;
+    applicationAudio->capStopRequested = true;
 }
 
 void MainComponent::startCapture()
 {
-    if (capturing.load()) return;
+    if (applicationAudio->capturing.load()) return;
     const double rate = audioSampleRate() > 0.0 ? audioSampleRate() : 44100.0;
     // v1.33.4 (M19): the take keeps the device rate, so a device above the
     // app's ceiling is refused: the material would not survive a save and a
@@ -57,48 +58,48 @@ void MainComponent::startCapture()
         return;
     }
     const int maxFrames = (int) juce::jmin((juce::int64) (1LL << 28),
-                                            (juce::int64) (kMaxCaptureSec * rate));
+                                            (juce::int64) (ApplicationAudio::kMaxCaptureSec * rate));
     if (maxFrames < 64)
     {
         flash("Cannot capture at this sample rate");
         capBtn.setToggleState(false, juce::dontSendNotification);
         return;
     }
-    capBuf.setSize(2, maxFrames);
-    capBuf.clear();
-    capRate = rate;
-    capMax = maxFrames;
-    capPos = 0;
-    capFinalCount = 0;
-    capDiscard = false;
-    capStopReason = 0;
-    capFinalReason = 0;
-    capturing = true;
+    applicationAudio->capBuf.setSize(2, maxFrames);
+    applicationAudio->capBuf.clear();
+    applicationAudio->capRate = rate;
+    applicationAudio->capMax = maxFrames;
+    applicationAudio->capPos = 0;
+    applicationAudio->capFinalCount = 0;
+    applicationAudio->capDiscard = false;
+    applicationAudio->capStopReason = 0;
+    applicationAudio->capFinalReason = 0;
+    applicationAudio->capturing = true;
     capBtn.setButtonText(upic::live_input::stopText());
 }
 
 void MainComponent::finalizeCapture()
 {
-    if (! capReady.exchange(false)) return;
+    if (! applicationAudio->capReady.exchange(false)) return;
     capBtn.setToggleState(false, juce::dontSendNotification);
     capBtn.setButtonText(upic::live_input::captureText());
     repaint();
 
-    const int reason = capFinalReason;
-    if (capDiscard.exchange(false) || capFinalCount < 64)
+    const int reason = applicationAudio->capFinalReason;
+    if (applicationAudio->capDiscard.exchange(false) || applicationAudio->capFinalCount < 64)
     {
         flash(reason == 4 ? "Take discarded (audio device changed)"
                           : "Take too short - discarded");
         return;
     }
 
-    juce::AudioBuffer<float> take(2, capFinalCount);
-    take.copyFrom(0, 0, capBuf, 0, 0, capFinalCount);
-    take.copyFrom(1, 0, capBuf, 1, 0, capFinalCount);
+    juce::AudioBuffer<float> take(2, applicationAudio->capFinalCount);
+    take.copyFrom(0, 0, applicationAudio->capBuf, 0, 0, applicationAudio->capFinalCount);
+    take.copyFrom(1, 0, applicationAudio->capBuf, 1, 0, applicationAudio->capFinalCount);
 
     const int slotIndex = juce::jlimit(0, (int) sampleSlots.size() - 1, document.selection().sampleSlot);
     const int sid = sampleSlots[(size_t) slotIndex].id;
-    auto slot = upic::slotFromCapture(sid, takeName(), take, capRate);
+    auto slot = upic::slotFromCapture(sid, takeName(), take, applicationAudio->capRate);
 
     runEdit ("Capture the material", [this, slotIndex, &slot]{
         // WP7: the panel's captured take is now stale. Invalidate it before
@@ -132,7 +133,7 @@ void MainComponent::finalizeCapture()
     pushVoice();
     repaint();
 
-    const double secs = ((double) capFinalCount) / juce::jmax(1.0, capRate);
+    const double secs = ((double) applicationAudio->capFinalCount) / juce::jmax(1.0, applicationAudio->capRate);
     juce::String msg = "Captured " + juce::String(secs, 1) + "s into slot " + juce::String(sid);
     if (reason == 2) msg += " (take full)";
     else if (reason == 3) msg += " (input lost)";
@@ -146,7 +147,7 @@ juce::String MainComponent::takeName()
 
 void MainComponent::ensureLiveInputFor(std::function<void(bool)> done)
 {
-    if (inputEnabled && numLiveInputs.load() > 0) { done(true); return; }
+    if (inputEnabled && applicationAudio->numLiveInputs.load() > 0) { done(true); return; }
     requestLiveInput(std::move(done));
 }
 
@@ -209,7 +210,7 @@ bool MainComponent::enableDeviceInputs()
     if (pluginMode_)
     {
         // no device to open here: the host's input bus is the live input
-        const int nIn = numLiveInputs.load();
+        const int nIn = applicationAudio->numLiveInputs.load();
         inputEnabled = nIn > 0;
         if (! inputEnabled)
             flash("No host input: live arcs will be silent");
@@ -219,7 +220,7 @@ bool MainComponent::enableDeviceInputs()
     int nIn = 0;
     if (auto* dev = currentAudioDevice())
         nIn = dev->getActiveInputChannels().countNumberOfSetBits();
-    numLiveInputs = nIn;
+    applicationAudio->numLiveInputs = nIn;
     if (nIn > 0) { inputEnabled = true; return true; }
     openStandaloneAudio (0, 2); // restore output-only
     inputEnabled = false;

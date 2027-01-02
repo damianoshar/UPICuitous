@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -22,7 +23,7 @@
 void MainComponent::handleMidi()
 {
     bool any = false;
-    midi.pollActivities ([this, &any] (const MidiHub::Activity& a)
+    applicationAudio->midi.pollActivities ([this, &any] (const MidiHub::Activity& a)
     {
         any = true;
         handleMidiActivity (a);
@@ -42,26 +43,26 @@ void MainComponent::handleMidiActivity (const MidiHub::Activity& a)
     else                                   what = "MIDI";
     midiActLab.setText (what + " = " + juce::String (a.value)
                         + "   ch " + juce::String (a.channel + 1)
-                        + (midi.isOpen() ? "   " + midi.openDeviceName() : juce::String())
-                        + (midi.droppedCount() > 0
-                              ? "   " + juce::String (midi.droppedCount()) + " dropped" : juce::String()),
+                        + (applicationAudio->midi.isOpen() ? "   " + applicationAudio->midi.openDeviceName() : juce::String())
+                        + (applicationAudio->midi.droppedCount() > 0
+                              ? "   " + juce::String (applicationAudio->midi.droppedCount()) + " dropped" : juce::String()),
                         juce::dontSendNotification);
 
     // the learn: the next control message binds to the target
-    if (midi.isLearning())
+    if (applicationAudio->midi.isLearning())
     {
         const bool isCc = (a.type == MidiHub::kTypeCc);
         const bool isNote = (a.type == MidiHub::kTypeNoteOn);
         if (isCc || isNote)
         {
-            const auto target = midi.learningTarget();
+            const auto target = applicationAudio->midi.learningTarget();
             MidiHub::Binding b;
             b.bound = true;
             b.note = isNote;
             b.number = a.number;
             b.channel = a.channel;
-            midi.setBinding (target, b);
-            midi.cancelLearn();
+            applicationAudio->midi.setBinding (target, b);
+            applicationAudio->midi.cancelLearn();
             flash ("Learned " + juce::String (isNote ? "note " : "CC ")
                    + juce::String (a.number) + " -> "
                    + (target == MidiHub::Target::masterGain ? "Master gain" : target == MidiHub::Target::drawIntensity ? "Draw intensity" : target == MidiHub::Target::scrub ? "Scrub" : "Transport"));
@@ -71,23 +72,23 @@ void MainComponent::handleMidiActivity (const MidiHub::Activity& a)
     }
 
     // the bound parameters follow the MIDI (the MIDI wins while it is bound)
-    const auto bg = midi.binding (MidiHub::Target::masterGain);
-    if (midi.matches (bg, a))
+    const auto bg = applicationAudio->midi.binding (MidiHub::Target::masterGain);
+    if (applicationAudio->midi.matches (bg, a))
     {
         const float v = MidiHub::normalised (a);
-        masterGain.store (v);
+        applicationAudio->masterGain.store (v);
         masterSlider.setValue (v, juce::dontSendNotification);
     }
-    const auto bi = midi.binding (MidiHub::Target::drawIntensity);
-    if (midi.matches (bi, a))
+    const auto bi = applicationAudio->midi.binding (MidiHub::Target::drawIntensity);
+    if (applicationAudio->midi.matches (bi, a))
     {
         const float v = MidiHub::normalised (a);
         drawIntensity = v;
         intenSlider.setValue (v, juce::dontSendNotification);
         pushVoice();
     }
-    const auto bs = midi.binding (MidiHub::Target::scrub);
-    if (midi.matches (bs, a))
+    const auto bs = applicationAudio->midi.binding (MidiHub::Target::scrub);
+    if (applicationAudio->midi.matches (bs, a))
     {
         // v1.33.4 (H4, UPIC-28): the jog. A CC uses its value, a note uses
         // its velocity, and both read it as an offset from the centre (64):
@@ -108,8 +109,8 @@ void MainComponent::handleMidiActivity (const MidiHub::Activity& a)
         scrubTarget = 0.0;
     }
     // transport binding: a learned note/CC toggles play/stop
-    const auto bt = midi.binding (MidiHub::Target::transport);
-    if (midi.matches (bt, a))
+    const auto bt = applicationAudio->midi.binding (MidiHub::Target::transport);
+    if (applicationAudio->midi.matches (bt, a))
     {
         if (a.type == MidiHub::kTypeNoteOn || a.value > 63)
         {
@@ -126,7 +127,7 @@ void MainComponent::handleMidiActivity (const MidiHub::Activity& a)
         // stop) the transport.
         const bool isScrubNote = bs.bound && bs.note
                                  && a.type == MidiHub::kTypeNoteOn
-                                 && midi.matches (bs, a);
+                                 && applicationAudio->midi.matches (bs, a);
         if (a.type == MidiHub::kTypeNoteOn)
         {
             if (! isScrubNote && ! transportActive()) startPlayback();
@@ -205,7 +206,7 @@ void MainComponent::injectMidiMessage (const juce::MidiMessage& m)
     // v1.33.4 (M20): the hub does the work - it turns JUCE's channel (1..16)
     // into the app's channel index (0..15) and queues the message, so a
     // note-on and its note-off both arrive.
-    midi.injectMessage (m);
+    applicationAudio->midi.injectMessage (m);
 }
 
 void MainComponent::updateMidiLabels()
@@ -214,9 +215,9 @@ void MainComponent::updateMidiLabels()
     namespace ms = upic::midi_settings;
     auto describe = [this] (MidiHub::Target t) -> juce::String
     {
-        if (midi.isLearning() && midi.learningTarget() == t)
+        if (applicationAudio->midi.isLearning() && applicationAudio->midi.learningTarget() == t)
             return ms::learningText();
-        const auto b = midi.binding (t);
+        const auto b = applicationAudio->midi.binding (t);
         if (! b.bound) return ms::unboundText();
         return juce::String (ms::bindingText (b.note, b.number, b.channel).c_str());
     };
@@ -226,7 +227,7 @@ void MainComponent::updateMidiLabels()
     midiBindTransportLab.setText (describe (MidiHub::Target::transport), juce::dontSendNotification);
     auto learnText = [this] (MidiHub::Target t) -> juce::String
     {
-        return midi.isLearning() && midi.learningTarget() == t ? ms::cancelText() : ms::learnText();
+        return applicationAudio->midi.isLearning() && applicationAudio->midi.learningTarget() == t ? ms::cancelText() : ms::learnText();
     };
     midiLearnGain.setButtonText (learnText (MidiHub::Target::masterGain));
     midiLearnInt.setButtonText (learnText (MidiHub::Target::drawIntensity));
@@ -240,7 +241,7 @@ void MainComponent::refreshMidiDevices()
     // after the app started shows up; the open device stays selected
     // R5.10: the item ids come from the edge (Source/MidiSettings.h).
     namespace ms = upic::midi_settings;
-    const juce::String current = midi.openDeviceId();
+    const juce::String current = applicationAudio->midi.openDeviceId();
     midiDevBox.clear (juce::dontSendNotification);
     midiDevBox.addItem (ms::noneItemName(), ms::kNoneItemId);
     midiDeviceIds.clear();
@@ -254,8 +255,8 @@ void MainComponent::refreshMidiDevices()
         if (infos[i].identifier == current) selected = ms::itemIdForDeviceIndex (i);
     }
     midiDevBox.setSelectedId (selected, juce::dontSendNotification);
-    if (midi.isOpen() && ms::isNoneItem (selected))
-        midi.close();   // the device disappeared
+    if (applicationAudio->midi.isOpen() && ms::isNoneItem (selected))
+        applicationAudio->midi.close();   // the device disappeared
 }
 
 //==============================================================================
@@ -272,9 +273,9 @@ void MainComponent::refreshMidiDevices()
 void MainComponent::setHostTransport (bool known, bool playing, double posSec)
 {
     // the audio thread: plain numbers only, no UI, no locks
-    hostTransportKnown.store (known, std::memory_order_relaxed);
-    hostTransportPlaying.store (playing, std::memory_order_relaxed);
-    hostTransportPosSec.store (posSec, std::memory_order_relaxed);
+    applicationAudio->hostTransportKnown.store (known, std::memory_order_relaxed);
+    applicationAudio->hostTransportPlaying.store (playing, std::memory_order_relaxed);
+    applicationAudio->hostTransportPosSec.store (posSec, std::memory_order_relaxed);
 }
 
 void MainComponent::setFollowHostTransport (bool on)
@@ -291,7 +292,7 @@ void MainComponent::applyHostTransport()
     // off (the app's own clock), or the host has no playhead (many hosts do
     // not offer one) - then nothing happens
     if (! followHostTransport.load (std::memory_order_relaxed)) return;
-    if (! hostTransportKnown.load (std::memory_order_relaxed)) return;
+    if (! applicationAudio->hostTransportKnown.load (std::memory_order_relaxed)) return;
 
     // v1.33.4 (H4, UPIC-28): the MIDI jog has the transport while it runs -
     // the host's transport must not fight it over the playhead (the design
@@ -299,13 +300,13 @@ void MainComponent::applyHostTransport()
     // it: the user's own hand wins over the host).
     if (scrubActive) return;
 
-    const bool hostPlaying = hostTransportPlaying.load (std::memory_order_relaxed);
+    const bool hostPlaying = applicationAudio->hostTransportPlaying.load (std::memory_order_relaxed);
     const bool appPlaying = transportActive();
 
     // the host's position, inside the current page (the page loops under the
     // host's transport)
     const double dur = curPage().durationSec;
-    const double hostPos = hostTransportPosSec.load (std::memory_order_relaxed);
+    const double hostPos = applicationAudio->hostTransportPosSec.load (std::memory_order_relaxed);
     double target = hostPos;
     if (dur > 0.0)
     {
@@ -360,14 +361,14 @@ void MainComponent::updateMidiScrub()
     {
         if (! transportActive())
         {
-            prevPlayRate.store (playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
+            applicationAudio->prevPlayRate.store (applicationAudio->playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
             startPlayback();
         }
-        if (! upic::exactlyEqual (v, playRate.load (std::memory_order_relaxed)))
+        if (! upic::exactlyEqual (v, applicationAudio->playRate.load (std::memory_order_relaxed)))
         {
-            prevPlayRate.store (playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
-            playRate.store (v, std::memory_order_relaxed);
-            dirChangeSerial.fetch_add (1, std::memory_order_relaxed);
+            applicationAudio->prevPlayRate.store (applicationAudio->playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
+            applicationAudio->playRate.store (v, std::memory_order_relaxed);
+            applicationAudio->dirChangeSerial.fetch_add (1, std::memory_order_relaxed);
         }
     }
     else
@@ -378,11 +379,11 @@ void MainComponent::updateMidiScrub()
         // a stale jog can remain armed indefinitely.
         scrubActive = false;
         const double base = basePlayRate();
-        if (! upic::exactlyEqual (playRate.load (std::memory_order_relaxed), base))
+        if (! upic::exactlyEqual (applicationAudio->playRate.load (std::memory_order_relaxed), base))
         {
-            prevPlayRate.store (playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
-            playRate.store (base, std::memory_order_relaxed);
-            dirChangeSerial.fetch_add (1, std::memory_order_relaxed);
+            applicationAudio->prevPlayRate.store (applicationAudio->playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
+            applicationAudio->playRate.store (base, std::memory_order_relaxed);
+            applicationAudio->dirChangeSerial.fetch_add (1, std::memory_order_relaxed);
         }
         if (transportActive())
             stopPlayback();
@@ -495,7 +496,7 @@ void MainComponent::setNetworkRole (upic::NetworkSync::Role role)
     if (networkSync.role() == Role::leader)
         networkSync.stop (juce::Time::getMillisecondCounter(), displayPlayhead(), networkSend);
     networkSender.disconnect();
-    networkRate.store (1.0, std::memory_order_relaxed);
+    applicationAudio->networkRate.store (1.0, std::memory_order_relaxed);
     networkSync.arm (Role::off, 0);
     networkSendFailed = false;
     if (role == Role::off || pluginMode_) return;
@@ -531,7 +532,7 @@ void MainComponent::networkTick()
         flash ("Multicast unavailable. Network sync stopped.");
         return;
     }
-    if (playRate.load (std::memory_order_relaxed) < 0 || seqPlayActive.load (std::memory_order_relaxed))
+    if (applicationAudio->playRate.load (std::memory_order_relaxed) < 0 || applicationAudio->seqPlayActive.load (std::memory_order_relaxed))
     {
         setNetworkRole (Role::off);
         flash ("Network sync needs forward, single-page playback.");
@@ -540,7 +541,7 @@ void MainComponent::networkTick()
     const auto action = networkSync.tick (juce::Time::getMillisecondCounter(),
                                           transportActive() && ! transportStopping(),
                                           displayPlayhead(), networkSend);
-    networkRate.store (networkSync.rateFactor(), std::memory_order_relaxed);
+    applicationAudio->networkRate.store (networkSync.rateFactor(), std::memory_order_relaxed);
     if (action.event == Event::idle) return;
 
     const juce::ScopedValueSetter<bool> applying (applyingNetworkAction, true);

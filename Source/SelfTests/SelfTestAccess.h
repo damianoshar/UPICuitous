@@ -15,8 +15,10 @@
 // keep no `*ForTest` mirror for them.
 //==============================================================================
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include "../MainComponent.h"
+#include "../ApplicationAudio.h"
 #include "../LibraryRepository.h"
 #include "../FilePickerService.h"
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
@@ -48,7 +50,7 @@ struct SelfTestAccess : ScoreTestAccess
 #if GUERRERO_INTEGRATION
     static const upic::GuerreroScheduleSnapshot* currentGuerreroSchedule (const MainComponent& mc)
     {
-        return mc.guerreroScheduleLive;
+        return mc.applicationAudio->guerreroScheduleLive;
     }
 #endif
     static bool envelopeEditorVisible (const MainComponent& mc)    { return mc.envEd.isVisible(); }
@@ -70,7 +72,7 @@ struct SelfTestAccess : ScoreTestAccess
     static void clickStop (MainComponent& mc) { mc.stopBtn.onClick(); }
     static void setMuteWhileDragging (MainComponent& mc, bool mute)
     {
-        mc.muteWhileDragging.store (mute, std::memory_order_relaxed);
+        mc.applicationAudio->muteWhileDragging.store (mute, std::memory_order_relaxed);
         mc.muteDragBtn.setToggleState (mute, juce::dontSendNotification);
     }
 
@@ -941,7 +943,7 @@ struct SelfTestAccess : ScoreTestAccess
 
     static int activeVoiceCount (const MainComponent& mc)
     {
-        return activeVoiceCount (mc.engine);
+        return activeVoiceCount (mc.applicationAudio->engine);
     }
 
     // How many ids the oscillator phase pool is holding. Counted separately from
@@ -1003,8 +1005,8 @@ struct SelfTestAccess : ScoreTestAccess
     static const std::vector<upic::Channel>& channels (const MainComponent& mc)               { return mc.channels; }
     static const std::vector<upic::PerformanceSequence>& sequences (const MainComponent& mc)  { return mc.sequences; }
     static const std::vector<upic::AmplitudeTable>& ampTables (const MainComponent& mc)       { return mc.ampTables; }
-    static const upic::SnapshotPublisher& snapshotPublisher (const MainComponent& mc)         { return mc.snapshotPublisher; }
-    static upic::SnapshotPublisher& snapshotPublisher (MainComponent& mc)                 { return mc.snapshotPublisher; }
+    static const upic::SnapshotPublisher& snapshotPublisher (const MainComponent& mc)         { return mc.applicationAudio->snapshotPublisher; }
+    static upic::SnapshotPublisher& snapshotPublisher (MainComponent& mc)                 { return mc.applicationAudio->snapshotPublisher; }
     // D7: guide commands and the geometry magnet quick toggle.
     static void addGuideAtPlayhead (MainComponent& mc, bool vertical) { mc.addGuideAtPlayhead (vertical); }
     static void removeAllGuides (MainComponent& mc)                   { mc.removeAllGuides(); }
@@ -1026,35 +1028,35 @@ struct SelfTestAccess : ScoreTestAccess
     }
     static void mixDrawingTone (MainComponent& mc, float* buffer, int samples)
     {
-        mc.audioRuntime.mixDrawingTone (buffer, nullptr, samples, 48000.0, 1.0f, true);
+        mc.applicationAudio->audioRuntime.mixDrawingTone (buffer, nullptr, samples, 48000.0, 1.0f, true);
     }
-    static bool audioPreparationIsCurrent (const MainComponent& mc) { return mc.audioRuntime.audioIsPrepared(); }
+    static bool audioPreparationIsCurrent (const MainComponent& mc) { return mc.applicationAudio->audioRuntime.audioIsPrepared(); }
     static std::uint64_t audioPreparationGeneration (const MainComponent& mc)
     {
-        return mc.audioRuntime.publishedGeneration();
+        return mc.applicationAudio->audioRuntime.publishedGeneration();
     }
     static std::uint64_t audioRequestedPreparationGeneration (const MainComponent& mc)
     {
-        return mc.audioRuntime.requestedGeneration();
+        return mc.applicationAudio->audioRuntime.requestedGeneration();
     }
-    static const upic::AudioRuntime& audioRuntime (const MainComponent& mc) { return mc.audioRuntime; }
+    static const upic::AudioRuntime& audioRuntime (const MainComponent& mc) { return mc.applicationAudio->audioRuntime; }
     static const upic::StandaloneAudioHost* standaloneAudioHost (const MainComponent& mc)
     {
         return mc.standaloneAudioHost.get();
     }
-    static const upic::PreviewRouter& previewRouter (const MainComponent& mc) { return mc.previewRouter; }
-    static AudioPreviewRoute audioPreviewRoute (const MainComponent& mc)      { return mc.previewRouter.route(); }
+    static const upic::PreviewRouter& previewRouter (const MainComponent& mc) { return mc.applicationAudio->previewRouter; }
+    static AudioPreviewRoute audioPreviewRoute (const MainComponent& mc)      { return mc.applicationAudio->previewRouter.route(); }
     static std::uint64_t audioPreviewRouteGeneration (const MainComponent& mc)
     {
-        return mc.previewRouter.routeGeneration();
+        return mc.applicationAudio->previewRouter.routeGeneration();
     }
     static std::uint64_t ordinaryPreviewGeneration (const MainComponent& mc)
     {
-        return mc.previewRouter.ordinaryGeneration();
+        return mc.applicationAudio->previewRouter.ordinaryGeneration();
     }
     static std::uint64_t ordinaryPreviewCoherenceFailureCount (const MainComponent& mc)
     {
-        return mc.previewRouter.coherenceFailureCount();
+        return mc.applicationAudio->previewRouter.coherenceFailureCount();
     }
     static SampleExtractRoute sampleExtractPreviewRoute (const MainComponent& mc)
     {
@@ -1064,37 +1066,37 @@ struct SelfTestAccess : ScoreTestAccess
     {
         return mc.sampleExtractPreviewState.generation;
     }
-    static bool audioFreezeActive (const MainComponent& mc)     { return mc.audioFreezeActive; }
-    static bool audioFreezeExpired (const MainComponent& mc)    { return mc.audioFreezeExpired; }
+    static bool audioFreezeActive (const MainComponent& mc)     { return mc.applicationAudio->audioFreezeActive; }
+    static bool audioFreezeExpired (const MainComponent& mc)    { return mc.applicationAudio->audioFreezeExpired; }
     static std::uint64_t audioFreezeGeneration (const MainComponent& mc)
     {
-        return mc.audioFreezeGeneration;
+        return mc.applicationAudio->audioFreezeGeneration;
     }
 
     // the scrub preview's freeze window, straight off the router's snapshot
     static bool scrubPreviewActive (const MainComponent& mc)
     {
-        return mc.previewRouter.copyOrdinaryState().scrubActive;
+        return mc.applicationAudio->previewRouter.copyOrdinaryState().scrubActive;
     }
     static bool scrubFreezeActive (const MainComponent& mc)
     {
-        return mc.previewRouter.copyOrdinaryState().freezeActive;
+        return mc.applicationAudio->previewRouter.copyOrdinaryState().freezeActive;
     }
     static int scrubPreviewRemaining (const MainComponent& mc)
     {
-        return mc.previewRouter.copyOrdinaryState().scrubRemaining;
+        return mc.applicationAudio->previewRouter.copyOrdinaryState().scrubRemaining;
     }
     static double scrubFreezeStopAt (const MainComponent& mc)
     {
-        return mc.previewRouter.copyOrdinaryState().freezeStopAtMs;
+        return mc.applicationAudio->previewRouter.copyOrdinaryState().freezeStopAtMs;
     }
     static double scrubFreezeTransitionStart (const MainComponent& mc)
     {
-        return mc.previewRouter.copyOrdinaryState().transitionStartMs;
+        return mc.applicationAudio->previewRouter.copyOrdinaryState().transitionStartMs;
     }
     static double scrubFreezeTransitionEnd (const MainComponent& mc)
     {
-        return mc.previewRouter.copyOrdinaryState().transitionEndMs;
+        return mc.applicationAudio->previewRouter.copyOrdinaryState().transitionEndMs;
     }
 
     // --- the tables, the sequences and the page ----------------------------
@@ -1104,7 +1106,7 @@ struct SelfTestAccess : ScoreTestAccess
     static bool transformArcs (MainComponent& mc, int op)           { return mc.transformArcs (op); }
     static bool convertAs (MainComponent& mc, int op)               { return mc.convertAs (op); }
     static bool seqRecording (const MainComponent& mc)              { return mc.seqRecording; }
-    static bool seqPlayActive (const MainComponent& mc)             { return mc.seqPlayActive.load(); }
+    static bool seqPlayActive (const MainComponent& mc)             { return mc.applicationAudio->seqPlayActive.load(); }
     static bool scrubAudition (const MainComponent& mc)             { return mc.scrubAudition; }
     static bool loopPage (const MainComponent& mc)                  { return mc.loopPage; }
     static int currentPage (const MainComponent& mc)                { return mc.currentPage; }
@@ -1126,15 +1128,15 @@ struct SelfTestAccess : ScoreTestAccess
     }
 
     // --- the pitch modes and the transport --------------------------------
-    static int samplePitchMode (const MainComponent& mc)            { return mc.engine.getSamplePitchMode(); }
-    static int livePitchMode (const MainComponent& mc)              { return mc.engine.getLivePitchMode(); }
+    static int samplePitchMode (const MainComponent& mc)            { return mc.applicationAudio->engine.getSamplePitchMode(); }
+    static int livePitchMode (const MainComponent& mc)              { return mc.applicationAudio->engine.getLivePitchMode(); }
     static double playhead (const MainComponent& mc)                 { return mc.playheadSec; }
     static bool isPlaying (const MainComponent& mc)                 { return mc.transportActive(); }
     static bool stopPending (const MainComponent& mc)               { return mc.transportStopping(); }
     static MainComponent::TransportState transportState (const MainComponent& mc)  { return mc.transport(); }
     static MainComponent::TransportState transportMachineState (const MainComponent& mc)
     {
-        return mc.transportMachine.state();
+        return mc.applicationAudio->transport();
     }
     static int drainedAudioMessages (const MainComponent& mc)       { return mc.audioMessagesDrained; }
     static std::uint64_t scoreTimerRepaintRequestCount (const MainComponent& mc)
@@ -1403,7 +1405,7 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     // calls them once each with many value changes in between, and firing them here is
     // how a row can show the drag lands as one step instead of one per tick. The last
     // pair does the same on the performance overlay, whose knob drives the same
-    // handler. Reading the page back is left to mc.pageForTest(), which the WP8 rows
+    // handler. Reading the page back is left to HostTestAccess::page (mc), which the WP8 rows
     // already use - the widget's value is not the claim, the model's is.
     static void editTempo (MainComponent& mc, double bpm)
     {
@@ -1761,7 +1763,7 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     }
     static void cancelOrdinaryPreviewRoutes (MainComponent& mc)
     {
-        mc.previewRouter.cancelOrdinary();
+        mc.applicationAudio->previewRouter.cancelOrdinary();
     }
     static void setAudioPreviewRouteOverride (MainComponent& mc, int route,
                                               int generationOffset = 0)
@@ -1772,39 +1774,39 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
                | (static_cast<std::uint64_t> (
                       static_cast<std::uint32_t> (juce::jmax (0, generationOffset)))
                   << 32));
-        mc.audioPreviewRouteTestOverride.store (packed, std::memory_order_release);
+        mc.applicationAudio->audioPreviewRouteTestOverride.store (packed, std::memory_order_release);
     }
     static void setAudioPreviewSkipSnapshot (MainComponent& mc, bool skip)
     {
-        mc.audioPreviewSkipSnapshotForTest.store (skip, std::memory_order_relaxed);
+        mc.applicationAudio->audioPreviewSkipSnapshotForTest.store (skip, std::memory_order_relaxed);
     }
     static void pauseNextAudioPreviewRouteClaim (MainComponent& mc)
     {
-        mc.audioPreviewRouteClaimPausedFlagForTest.store (false, std::memory_order_relaxed);
-        mc.audioPreviewRouteClaimResumeForTest.store (false, std::memory_order_relaxed);
-        mc.audioPreviewRouteClaimPauseRequestedForTest.store (true, std::memory_order_release);
+        mc.applicationAudio->audioPreviewRouteClaimPausedFlagForTest.store (false, std::memory_order_relaxed);
+        mc.applicationAudio->audioPreviewRouteClaimResumeForTest.store (false, std::memory_order_relaxed);
+        mc.applicationAudio->audioPreviewRouteClaimPauseRequestedForTest.store (true, std::memory_order_release);
     }
     static bool audioPreviewRouteClaimPaused (const MainComponent& mc)
     {
-        return mc.audioPreviewRouteClaimPausedFlagForTest.load (std::memory_order_acquire);
+        return mc.applicationAudio->audioPreviewRouteClaimPausedFlagForTest.load (std::memory_order_acquire);
     }
     static void resumeAudioPreviewRouteClaim (MainComponent& mc)
     {
-        mc.audioPreviewRouteClaimResumeForTest.store (true, std::memory_order_release);
+        mc.applicationAudio->audioPreviewRouteClaimResumeForTest.store (true, std::memory_order_release);
     }
     static AudioPreviewRoute audioPreviewRouteSeen (const MainComponent& mc)
     {
-        return audioPreviewRouteFromToken (mc.audioPreviewRouteTokenSeenForTest.load (
+        return audioPreviewRouteFromToken (mc.applicationAudio->audioPreviewRouteTokenSeenForTest.load (
             std::memory_order_acquire));
     }
     static std::uint64_t audioPreviewRouteGenerationSeen (const MainComponent& mc)
     {
-        return audioPreviewGenerationFromToken (mc.audioPreviewRouteTokenSeenForTest.load (
+        return audioPreviewGenerationFromToken (mc.applicationAudio->audioPreviewRouteTokenSeenForTest.load (
             std::memory_order_acquire));
     }
     static bool sampleExtractPublishedRouteIsNone (const MainComponent& mc)
     {
-        const auto state = mc.publishedSampleExtractSnapshotState.load (
+        const auto state = mc.applicationAudio->publishedSampleExtractSnapshotState.load (
             std::memory_order_acquire);
         return static_cast<SampleExtractRoute> (state & 3u)
                  == SampleExtractRoute::none
@@ -1815,7 +1817,7 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
         // An aliasing shared_ptr: it keeps the gate alive and observes the
         // gate's own lifetime flag, so the production gate carries no
         // separate test-only observer.
-        const auto gate = mc.audioRuntime.gate();
+        const auto gate = mc.applicationAudio->audioRuntime.gate();
         if (gate == nullptr)
             return {};
 
@@ -1833,7 +1835,7 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     }
     static void sampleExtractFreezeStopAt (MainComponent& mc, double stopAtMs)
     {
-        mc.previewRouter.updateFreezeStop (stopAtMs);
+        mc.applicationAudio->previewRouter.updateFreezeStop (stopAtMs);
     }
     static bool sampleExtractSnapshotUsesSourceChannel (const MainComponent& mc,
                                                         int channel, int frame)
@@ -1891,7 +1893,7 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
                           published.slots,
                           left.data(), right.data(), blockSize, 1.0f, 1.0, false);
 
-        const float mg = mc.masterGain.load (std::memory_order_relaxed);
+        const float mg = mc.applicationAudio->masterGain.load (std::memory_order_relaxed);
         constexpr float tolerance = 1.0e-6f;
         for (int i = 0; i < blockSize; ++i)
         {
@@ -1933,44 +1935,44 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     // --- the transport, the MIDI scrub and the audio mailbox --------------
     static double publishedPlayhead (const MainComponent& mc)
     {
-        return mc.playheadPublished.load (std::memory_order_relaxed);
+        return mc.applicationAudio->playheadPublished.load (std::memory_order_relaxed);
     }
     static int engineResetCount (const MainComponent& mc)
     {
-        return mc.engineResetSerial.load (std::memory_order_relaxed);
+        return mc.applicationAudio->engineResetSerial.load (std::memory_order_relaxed);
     }
     static int seekCount (const MainComponent& mc)
     {
-        return mc.seekSerial.load (std::memory_order_relaxed);
+        return mc.applicationAudio->seekSerial.load (std::memory_order_relaxed);
     }
     static void drainAudioMessages (MainComponent& mc) { mc.drainAudioMessages(); }
     static int pendingAudioMessages (const MainComponent& mc)
     {
-        const int w = mc.audioMessageWrite.load (std::memory_order_acquire);
-        const int r = mc.audioMessageRead.load (std::memory_order_acquire);
-        return (w >= r) ? (w - r) : (w + MainComponent::kAudioMessageSlots - r);
+        const int w = mc.applicationAudio->audioMessageWrite.load (std::memory_order_acquire);
+        const int r = mc.applicationAudio->audioMessageRead.load (std::memory_order_acquire);
+        return (w >= r) ? (w - r) : (w + ApplicationAudio::kAudioMessageSlots - r);
     }
     static void pollMidi (MainComponent& mc)      { mc.handleMidi(); }
     static void updateMidiScrub (MainComponent& mc) { mc.updateMidiScrub(); }
     static double playRate (const MainComponent& mc)
     {
-        return mc.playRate.load (std::memory_order_relaxed);
+        return mc.applicationAudio->playRate.load (std::memory_order_relaxed);
     }
 
     static void startPlayback (MainComponent& mc) { mc.startPlayback(); }
     static void stopPlayback (MainComponent& mc)  { mc.stopPlayback(); }
     static float inputTapPeak (const MainComponent& mc, int channel)
     {
-        if (channel < 0 || channel >= mc.inScratch.getNumChannels())
+        if (channel < 0 || channel >= mc.applicationAudio->inScratch.getNumChannels())
             return 0.0f;
 
         float peak = 0.0f;
         // only the samples of the LAST block count: the scratch is prepared for
         // the largest block a host may send (M6), so the rest is stale.
-        const int count = juce::jmin (mc.inScratch.getNumSamples(),
-                                      mc.inScratchUsed.load (std::memory_order_relaxed));
+        const int count = juce::jmin (mc.applicationAudio->inScratch.getNumSamples(),
+                                      mc.applicationAudio->inScratchUsed.load (std::memory_order_relaxed));
         for (int i = 0; i < count; ++i)
-            peak = juce::jmax (peak, std::abs (mc.inScratch.getSample (channel, i)));
+            peak = juce::jmax (peak, std::abs (mc.applicationAudio->inScratch.getSample (channel, i)));
         return peak;
     }
 
@@ -2189,21 +2191,21 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
 
     // --- U23: the master fader's ramp --------------------------------------
     static ApplicationAudio& audio (MainComponent& mc) { return *mc.applicationAudio; }
-    static float masterSmoothed (const MainComponent& mc) { return mc.masterSmoothed; }
-    static float masterTarget (const MainComponent& mc)   { return mc.masterGain.load (std::memory_order_relaxed); }
-    static void setMasterTarget (MainComponent& mc, float v) { mc.masterGain.store (v); }
+    static float masterSmoothed (const MainComponent& mc) { return mc.applicationAudio->masterSmoothed; }
+    static float masterTarget (const MainComponent& mc)   { return mc.applicationAudio->masterGain.load (std::memory_order_relaxed); }
+    static void setMasterTarget (MainComponent& mc, float v) { mc.applicationAudio->masterGain.store (v); }
 
     // --- U24: the master's other roads, and the input fader -----------------
     // With no device the input scratch is empty, so the fixture fills it.
-    static float inGainSmoothed (const MainComponent& mc) { return mc.inGainSmoothed; }
-    static float inputTarget (const MainComponent& mc)    { return mc.inputGain.load (std::memory_order_relaxed); }
-    static void setInputTarget (MainComponent& mc, float v) { mc.inputGain.store (v); }
+    static float inGainSmoothed (const MainComponent& mc) { return mc.applicationAudio->inGainSmoothed; }
+    static float inputTarget (const MainComponent& mc)    { return mc.applicationAudio->inputGain.load (std::memory_order_relaxed); }
+    static void setInputTarget (MainComponent& mc, float v) { mc.applicationAudio->inputGain.store (v); }
     static void fillInScratch (MainComponent& mc, int samples, float v)
     {
-        mc.inScratch.setSize (2, samples, false, false, true);
-        for (int c = 0; c < mc.inScratch.getNumChannels(); ++c)
+        mc.applicationAudio->inScratch.setSize (2, samples, false, false, true);
+        for (int c = 0; c < mc.applicationAudio->inScratch.getNumChannels(); ++c)
             for (int i = 0; i < samples; ++i)
-                mc.inScratch.setSample (c, i, v);
+                mc.applicationAudio->inScratch.setSample (c, i, v);
     }
 
     // --- U25: the sample pool, counted the way phaseOccupancy counts the phase pool ---

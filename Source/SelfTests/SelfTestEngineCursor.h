@@ -5,12 +5,10 @@
 //
 // The cursor render path.
 //
-// The checks are unchanged; the split only groups them by behaviour.
-// The owning .cpp stays the one translation unit the Android source list
-// names, so the split is header-only.
+// These checks compile independently of the desktop shell.
 
 #include <JuceHeader.h>
-#include "../MainComponent.h"
+#include "../UpicEngine.h"
 #include "SelfTest.h"
 #include <cstdint>
 #include <cstring>

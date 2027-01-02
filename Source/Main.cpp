@@ -43,8 +43,8 @@ static int writeScreenshot (const juce::String& commandLine)
     if (i < 0 || i + 2 >= args.size())
         return 1;
 
-    const juce::File piece (args[i + 1]);
-    const juce::File out (args[i + 2]);
+    const juce::File piece (args[i + 1].unquoted());
+    const juce::File out (args[i + 2].unquoted());
     const juce::String tab = (i + 3 < args.size()) ? args[i + 3] : "Osc";
     const float scale = (i + 4 < args.size())
                             ? juce::jlimit (1.0f, 3.0f, (float) args[i + 4].getDoubleValue())
@@ -61,7 +61,7 @@ static int writeScreenshot (const juce::String& commandLine)
 
     auto mc = std::make_unique<MainComponent> ();
     mc->setSize (1280, 800);
-    if (! mc->loadFromURLForTest (juce::URL (piece)))
+    if (! HostTestAccess::loadFromURL (*mc, juce::URL (piece)))
         return 3;
 
     // click the material tab (the tabs are named for their text)
@@ -96,10 +96,10 @@ static int writeScreenshot (const juce::String& commandLine)
 
     if (playhead >= 0.0)
     {
-        const double t = juce::jlimit (0.0, mc->pageForTest().durationSec, playhead);
-        mc->seekPlayheadForTest (t);
+        const double t = juce::jlimit (0.0, HostTestAccess::page (*mc).durationSec, playhead);
+        HostTestAccess::seekPlayhead (*mc, t);
         // the sample material's time bar follows the scrub position
-        mc->sampleExtractScrubForTest (t);
+        HostTestAccess::sampleExtractScrub (*mc, t);
     }
 
     // The clock and the status line are published by the app's timer; there
@@ -542,7 +542,7 @@ static int checkLabWorkspace (const juce::String&)
         const auto openFixture = [&]
         {
             return fixture.getFile().replaceWithText (juce::JSON::toString (piece, false))
-                && component.loadFromURLForTest (juce::URL (fixture.getFile()));
+                && HostTestAccess::loadFromURL (component, juce::URL (fixture.getFile()));
         };
         const bool legacy = savedMarked.success && oldId != newId && openFixture()
             && doc.identity() == newId && ! component.pieceHasUnsavedChanges();
@@ -590,7 +590,7 @@ static int checkLabWorkspace (const juce::String&)
         const auto project = folder.getChildFile ("graft.upic.json");
         const bool saved = folder.createDirectory().wasOk() && component.savePieceToFile (project);
         HostTestAccess::setGuerreroComposition (component, c);
-        const bool restored = saved && component.loadFromURLForTest (juce::URL (project))
+        const bool restored = saved && HostTestAccess::loadFromURL (component, juce::URL (project))
             && doc.identity() == markedId
             && ! component.pieceHasUnsavedChanges();
         auto& panel = lab.generatorPanelForTest();

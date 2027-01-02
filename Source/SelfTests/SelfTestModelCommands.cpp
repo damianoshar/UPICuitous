@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -274,9 +275,9 @@ void upic::runModelCommandChecks (SelfTest& t)
 
             const auto after = state (mc);
             expectCommand (t, "the page's acceleration", "Page acceleration", before, after);
-            check (std::abs (mc.pageForTest().warp - 0.5) < 1e-9,
+            check (std::abs (HostTestAccess::page (mc).warp - 0.5) < 1e-9,
                    "the page's acceleration: the page carries it",
-                   juce::String (mc.pageForTest().warp));
+                   juce::String (HostTestAccess::page (mc).warp));
         }
     }
 
@@ -295,9 +296,9 @@ void upic::runModelCommandChecks (SelfTest& t)
 
             const auto after = state (mc);
             expectCommand (t, "the frequency space", "Frequency space", before, after);
-            check (mc.pageForTest().spaces[(size_t) (1)] == 2,
+            check (HostTestAccess::page (mc).spaces[(size_t) (1)] == 2,
                    "the frequency space: the page carries the choice",
-                   juce::String (mc.pageForTest().spaces[(size_t) (1)]));
+                   juce::String (HostTestAccess::page (mc).spaces[(size_t) (1)]));
         }
     }
 

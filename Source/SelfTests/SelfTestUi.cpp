@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
@@ -992,7 +993,7 @@ void upic::runWidgetChecks (upic::SelfTest& t)
             auto& med = SelfTestAccess::scoreEditor (mc);
             if (med.getWidth() < 100 || med.getHeight() < 100)
                 med.setSize (800, 400);
-            const upic::Page& pg = mc.pageForTest();
+            const upic::Page& pg = HostTestAccess::page (mc);
             const size_t arcsBefore = pg.arcs.size();
             const int nextIdBefore = pg.nextArcId;
             const auto revBefore = SelfTestAccess::document (mc).revision();
@@ -1020,7 +1021,7 @@ void upic::runWidgetChecks (upic::SelfTest& t)
                    "D6 the shell's Measure drag produces the octave readout",
                    juce::String (mr.ratioNumerator) + "/" + juce::String (mr.ratioDenominator));
 
-            const upic::Page& after = mc.pageForTest();
+            const upic::Page& after = HostTestAccess::page (mc);
             check (after.arcs.size() == arcsBefore && after.nextArcId == nextIdBefore
                    && SelfTestAccess::document (mc).revision() == revBefore
                    && mc.undoDepth() == undoBefore
@@ -2134,7 +2135,7 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
         if (mc.loadFromVar (upic::pieceToVar (m)))
         {
             SelfTestAccess::selectArcs (mc, { 1 });
-            const int arcsBefore = (int) mc.pageForTest().arcs.size();
+            const int arcsBefore = (int) HostTestAccess::page (mc).arcs.size();
             if (sel != nullptr) sel->onClick();
             check (arcsBefore == 2 && SelfTestAccess::selectedArcCount (mc) == arcsBefore,
                    "v1.34.4 the Voice Select all button selects every arc",
@@ -2143,9 +2144,9 @@ void upic::runInterfaceChecks (upic::SelfTest& t)
             // Duplicate copies the selection - one arc selected, one copy
             SelfTestAccess::selectArcs (mc, { 1 });
             if (dup != nullptr) dup->onClick();
-            check ((int) mc.pageForTest().arcs.size() == arcsBefore + 1,
+            check ((int) HostTestAccess::page (mc).arcs.size() == arcsBefore + 1,
                    "v1.34.4 the Voice Duplicate button copies the selection",
-                   juce::String ((int) mc.pageForTest().arcs.size()) + " vs "
+                   juce::String ((int) HostTestAccess::page (mc).arcs.size()) + " vs "
                      + juce::String (arcsBefore));
         }
     }

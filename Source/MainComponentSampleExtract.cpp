@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "PitchContour.h"
 #include "UpicButtonIcons.h"   // U11: the pass that names a panel built on demand
 
@@ -409,7 +410,7 @@ void MainComponent::closeSampleExtractPanel()
 void MainComponent::advanceSampleExtractPreviewGeneration()
 {
     ++sampleExtractPreviewState.generation;
-    sampleExtractPreviewGenerationPublished.store (
+    applicationAudio->sampleExtractPreviewGenerationPublished.store (
         sampleExtractPreviewState.generation, std::memory_order_release);
 }
 
@@ -424,7 +425,7 @@ void MainComponent::resetSampleExtractRoute()
     sampleExtractPreviewState.durationFrames = 0;
     // Release only the exact extraction token this cancellation owns. An
     // ordinary route, or a newer extraction generation, must not be stolen.
-    previewRouter.releaseRouteTokenIf (makeAudioPreviewRouteToken (
+    applicationAudio->previewRouter.releaseRouteTokenIf (makeAudioPreviewRouteToken (
         AudioPreviewRoute::sampleExtract, cancelledGeneration));
 }
 
@@ -483,8 +484,8 @@ void MainComponent::restartSampleExtractPreview()
     // its own lock and takes the token; this lambda prepares the extraction
     // material and returns the generation the token must carry. A claim that
     // captured an epoch from the other side of a host boundary is refused.
-    const bool claimed = previewRouter.claimExtraction (
-        previewRouter.captureEpoch(), [this]
+    const bool claimed = applicationAudio->previewRouter.claimExtraction (
+        applicationAudio->previewRouter.captureEpoch(), [this]
         {
             advanceSampleExtractPreviewGeneration();
             sampleExtractPreviewState.route = sampleExtractPanel->isPreviewExtracted()

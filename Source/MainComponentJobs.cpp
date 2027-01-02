@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "UpicEngine.h"
 #include "ApplicationPaths.h"
 #include "FilePickerService.h"
 #include "PickedFile.h"

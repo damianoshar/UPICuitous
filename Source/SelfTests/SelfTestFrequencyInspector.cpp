@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -267,16 +268,16 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
     // a space definition reaches the page
     spaceDefBox[1]->setSelectedId (3, juce::dontSendNotification);
     spaceDefBox[1]->onChange();
-    check (mc.pageForTest().spaces[(size_t) (1)] == 2,
+    check (HostTestAccess::page (mc).spaces[(size_t) (1)] == 2,
            "R5.7 a frequency space definition reaches the page",
-           juce::String (mc.pageForTest().spaces[(size_t) (1)]));
+           juce::String (HostTestAccess::page (mc).spaces[(size_t) (1)]));
 
     // back to the default
     spaceDefBox[1]->setSelectedId (1, juce::dontSendNotification);
     spaceDefBox[1]->onChange();
-    check (mc.pageForTest().spaces[(size_t) (1)] == 0,
+    check (HostTestAccess::page (mc).spaces[(size_t) (1)] == 0,
            "R5.7 a frequency space definition goes back to the default",
-           juce::String (mc.pageForTest().spaces[(size_t) (1)]));
+           juce::String (HostTestAccess::page (mc).spaces[(size_t) (1)]));
 
     // the arc's own space lists the four spaces of the page
     check (spaceBox->getNumItems() == 4,
@@ -293,14 +294,14 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
 
     warpSlider->setValue (0.5, juce::dontSendNotification);
     warpSlider->onValueChange();
-    check (std::abs (mc.pageForTest().warp - 0.5) < 1e-9,
-           "R5.7 the acceleration reaches the page", juce::String (mc.pageForTest().warp, 3));
+    check (std::abs (HostTestAccess::page (mc).warp - 0.5) < 1e-9,
+           "R5.7 the acceleration reaches the page", juce::String (HostTestAccess::page (mc).warp, 3));
 
     warpSlider->setValue (0.0, juce::dontSendNotification);
     warpSlider->onValueChange();
-    check (std::abs (mc.pageForTest().warp) < 1e-9,
+    check (std::abs (HostTestAccess::page (mc).warp) < 1e-9,
            "R5.7 the acceleration goes back to the default",
-           juce::String (mc.pageForTest().warp, 3));
+           juce::String (HostTestAccess::page (mc).warp, 3));
 
     // --- the table button ----------------------------------------------------
     // "Pick space 2, press Table" is the whole gesture: the button edits the

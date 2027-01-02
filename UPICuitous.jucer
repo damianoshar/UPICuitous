@@ -18,6 +18,7 @@
         <FILE id="sR9d14" name="SelfTestAudioTransport.h" compile="0" resource="0" file="Source/SelfTests/SelfTestAudioTransport.h"/>
         <FILE id="sR9e15" name="SelfTestAudioMaterial.h" compile="0" resource="0" file="Source/SelfTests/SelfTestAudioMaterial.h"/>
         <FILE id="sTe11" name="SelfTestEngine.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEngine.cpp"/>
+        <FILE id="sTc71" name="SelfTestEngineCore.cpp" compile="1" resource="0" file="Source/SelfTests/SelfTestEngineCore.cpp"/>
         <FILE id="sR9f16" name="SelfTestEngineShared.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineShared.h"/>
         <FILE id="sR9g17" name="SelfTestEngineDsp.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineDsp.h"/>
         <FILE id="sR9h18" name="SelfTestEngineCursor.h" compile="0" resource="0" file="Source/SelfTests/SelfTestEngineCursor.h"/>

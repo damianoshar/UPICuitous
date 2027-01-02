@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "UserLibrary.h"
 #include "LibraryRepository.h"
 #include "FreqSpaceCodec.h"
@@ -2778,7 +2779,7 @@ void MainComponent::openGuerreroDialog (int arcId)
     {
         const juce::ScopedLock l (dataLock);
         guerreroTargetPage     = currentPage;
-        guerreroTargetEpoch    = pageEpoch.load (std::memory_order_relaxed);
+        guerreroTargetEpoch    = applicationAudio->pageEpoch.load (std::memory_order_relaxed);
         guerreroTargetArcCount = (int) curPage().arcs.size();
         guerreroTargetDuration = curPage().durationSec;
     }
@@ -3232,7 +3233,7 @@ bool MainComponent::guerreroTargetUnchanged() const
     // bumps it, so a different piece at the same index, with the same arc count
     // and duration, is still recognised as a different edit context. Playback
     // advancement does not bump it, which is why the index check stays.
-    if (pageEpoch.load (std::memory_order_relaxed) != guerreroTargetEpoch) return false;
+    if (applicationAudio->pageEpoch.load (std::memory_order_relaxed) != guerreroTargetEpoch) return false;
 
     const auto& p = curPage();
     return (int) p.arcs.size() == guerreroTargetArcCount

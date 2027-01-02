@@ -102,6 +102,7 @@ add_library( ${BINARY_NAME}
     "../../../Source/SelfTests/SelfTestAudioTransport.h"
     "../../../Source/SelfTests/SelfTestAudioMaterial.h"
     "../../../Source/SelfTests/SelfTestEngine.cpp"
+    "../../../Source/SelfTests/SelfTestEngineCore.cpp"
     "../../../Source/SelfTests/SelfTestEngineShared.h"
     "../../../Source/SelfTests/SelfTestEngineDsp.h"
     "../../../Source/SelfTests/SelfTestEngineCursor.h"

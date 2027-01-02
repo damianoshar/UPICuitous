@@ -58,8 +58,12 @@
 #include "SampleMaterial.h"       // R5.10: the sample material panel's description
 #include "LiveInput.h"            // R5.10: the live input panel's description
 #include "PhaseModulation.h"      // R5.10: the phase modulation panel's description
-#include "ApplicationAudio.h"          // R6.4: the audio runtime's lifecycle
+#include "TransportStateMachine.h"
+#include "MidiHub.h"
 #include "StandaloneAudioHost.h"    // R7.2: the stand-alone audio device's adapter
+
+class ApplicationAudio;
+struct StemExport;
 
 // The Guerrero engine is optional. CMake defines GUERRERO_INTEGRATION to 1
 // when it finds the companion source tree and to 0 when it does not; the
@@ -107,7 +111,7 @@ struct LabPlaybackSnapshot : SnapshotBase
 // R7.2: the component is a juce::AudioSource and no longer inherits
 // juce::AudioAppComponent. The device belongs to the stand-alone audio host
 // (`Source/StandaloneAudioHost.h`), which is the device's callback; the
-// plugin drives this same source itself, through its own session.
+// plugin session renders directly through the shared audio runtime.
 //==============================================================================
 // M40/W6: the workbench sidebar's splitter. A narrow strip on the sidebar's
 // left edge: drag it to resize, double-click it to return to the default width.
@@ -161,94 +165,10 @@ class MainComponent : public juce::Component,
     friend struct HostTestAccess;
 
     std::shared_ptr<ApplicationAudio> applicationAudio;
-    decltype (ApplicationAudio::seqPlayActive)& seqPlayActive = applicationAudio->seqPlayActive;
-    decltype (ApplicationAudio::seqActiveId)& seqActiveId = applicationAudio->seqActiveId;
-    decltype (ApplicationAudio::seqClock)& seqClock = applicationAudio->seqClock;
-    decltype (ApplicationAudio::engine)& engine = applicationAudio->engine;
-    decltype (ApplicationAudio::scrubEngine)& scrubEngine = applicationAudio->scrubEngine;
-    decltype (ApplicationAudio::audioRuntime)& audioRuntime = applicationAudio->audioRuntime;
-    decltype (ApplicationAudio::audioSampleRateHz)& audioSampleRateHz = applicationAudio->audioSampleRateHz;
-    decltype (ApplicationAudio::lastBlockRateHz)& lastBlockRateHz = applicationAudio->lastBlockRateHz;
-    decltype (ApplicationAudio::audioPlayRate)& audioPlayRate = applicationAudio->audioPlayRate;
-    decltype (ApplicationAudio::transportMachine)& transportMachine = applicationAudio->transportMachine;
-    decltype (ApplicationAudio::playRate)& playRate = applicationAudio->playRate;
-    decltype (ApplicationAudio::prevPlayRate)& prevPlayRate = applicationAudio->prevPlayRate;
-    decltype (ApplicationAudio::dirChangeSerial)& dirChangeSerial = applicationAudio->dirChangeSerial;
-    decltype (ApplicationAudio::arcEditing)& arcEditing = applicationAudio->arcEditing;
-    decltype (ApplicationAudio::muteWhileDragging)& muteWhileDragging = applicationAudio->muteWhileDragging;
-    decltype (ApplicationAudio::dragSmoothMs)& dragSmoothMs = applicationAudio->dragSmoothMs;
-    decltype (ApplicationAudio::previewRouter)& previewRouter = applicationAudio->previewRouter;
-    decltype (ApplicationAudio::audioPreviewLifecycleLock)& audioPreviewLifecycleLock = applicationAudio->audioPreviewLifecycleLock;
-    decltype (ApplicationAudio::publishedSampleExtractSnapshotState)& publishedSampleExtractSnapshotState = applicationAudio->publishedSampleExtractSnapshotState;
-    decltype (ApplicationAudio::audioPreviewRouteTestOverride)& audioPreviewRouteTestOverride = applicationAudio->audioPreviewRouteTestOverride;
-    decltype (ApplicationAudio::audioPreviewRouteClaimPauseRequestedForTest)& audioPreviewRouteClaimPauseRequestedForTest = applicationAudio->audioPreviewRouteClaimPauseRequestedForTest;
-    decltype (ApplicationAudio::audioPreviewRouteClaimPausedFlagForTest)& audioPreviewRouteClaimPausedFlagForTest = applicationAudio->audioPreviewRouteClaimPausedFlagForTest;
-    decltype (ApplicationAudio::audioPreviewRouteClaimResumeForTest)& audioPreviewRouteClaimResumeForTest = applicationAudio->audioPreviewRouteClaimResumeForTest;
-    decltype (ApplicationAudio::audioPreviewSkipSnapshotForTest)& audioPreviewSkipSnapshotForTest = applicationAudio->audioPreviewSkipSnapshotForTest;
-    decltype (ApplicationAudio::audioPreviewRouteTokenSeenForTest)& audioPreviewRouteTokenSeenForTest = applicationAudio->audioPreviewRouteTokenSeenForTest;
-    decltype (ApplicationAudio::sampleExtractPreviewGenerationPublished)& sampleExtractPreviewGenerationPublished = applicationAudio->sampleExtractPreviewGenerationPublished;
-    decltype (ApplicationAudio::audioFreezeGeneration)& audioFreezeGeneration = applicationAudio->audioFreezeGeneration;
-    decltype (ApplicationAudio::audioFreezeActive)& audioFreezeActive = applicationAudio->audioFreezeActive;
-    decltype (ApplicationAudio::audioFreezeExpired)& audioFreezeExpired = applicationAudio->audioFreezeExpired;
-    decltype (ApplicationAudio::scrubPreviewLen)& scrubPreviewLen = applicationAudio->scrubPreviewLen;
-    decltype (ApplicationAudio::scrubTailMs)& scrubTailMs = applicationAudio->scrubTailMs;
-    decltype (ApplicationAudio::masterGain)& masterGain = applicationAudio->masterGain;
-    decltype (ApplicationAudio::snapshotPublisher)& snapshotPublisher = applicationAudio->snapshotPublisher;
-    decltype (ApplicationAudio::pageEpoch)& pageEpoch = applicationAudio->pageEpoch;
-    decltype (ApplicationAudio::transportRun)& transportRun = applicationAudio->transportRun;
-    decltype (ApplicationAudio::seekTo)& seekTo = applicationAudio->seekTo;
-    decltype (ApplicationAudio::seekSerial)& seekSerial = applicationAudio->seekSerial;
-    decltype (ApplicationAudio::playheadPublished)& playheadPublished = applicationAudio->playheadPublished;
-    decltype (ApplicationAudio::playheadAtEnd)& playheadAtEnd = applicationAudio->playheadAtEnd;
-    decltype (ApplicationAudio::engineResetSerial)& engineResetSerial = applicationAudio->engineResetSerial;
-    decltype (ApplicationAudio::revBuf)& revBuf = applicationAudio->revBuf;
-    decltype (ApplicationAudio::revLiveOn)& revLiveOn = applicationAudio->revLiveOn;
-    decltype (ApplicationAudio::revBufFrames)& revBufFrames = applicationAudio->revBufFrames;
-    decltype (ApplicationAudio::revRestart)& revRestart = applicationAudio->revRestart;
-    decltype (ApplicationAudio::revBufSec)& revBufSec = applicationAudio->revBufSec;
-    decltype (ApplicationAudio::revCapIdx)& revCapIdx = applicationAudio->revCapIdx;
-    decltype (ApplicationAudio::revPlayIdx)& revPlayIdx = applicationAudio->revPlayIdx;
-    decltype (ApplicationAudio::revCapHead)& revCapHead = applicationAudio->revCapHead;
-    decltype (ApplicationAudio::revCapCount)& revCapCount = applicationAudio->revCapCount;
-    decltype (ApplicationAudio::revPlayHead)& revPlayHead = applicationAudio->revPlayHead;
-    decltype (ApplicationAudio::masterSmoothed)& masterSmoothed = applicationAudio->masterSmoothed;
-    decltype (ApplicationAudio::inGainSmoothed)& inGainSmoothed = applicationAudio->inGainSmoothed;
-    static constexpr auto kGainSmooth = ApplicationAudio::kGainSmooth;
-    decltype (ApplicationAudio::inputGain)& inputGain = applicationAudio->inputGain;
-    decltype (ApplicationAudio::monitoring)& monitoring = applicationAudio->monitoring;
-    decltype (ApplicationAudio::capturing)& capturing = applicationAudio->capturing;
-    decltype (ApplicationAudio::capStopRequested)& capStopRequested = applicationAudio->capStopRequested;
-    decltype (ApplicationAudio::capReady)& capReady = applicationAudio->capReady;
-    decltype (ApplicationAudio::capDiscard)& capDiscard = applicationAudio->capDiscard;
-    decltype (ApplicationAudio::capStopReason)& capStopReason = applicationAudio->capStopReason;
-    decltype (ApplicationAudio::capPos)& capPos = applicationAudio->capPos;
-    decltype (ApplicationAudio::numLiveInputs)& numLiveInputs = applicationAudio->numLiveInputs;
-    decltype (ApplicationAudio::outChannels)& outChannels = applicationAudio->outChannels;
-    decltype (ApplicationAudio::capMax)& capMax = applicationAudio->capMax;
-    decltype (ApplicationAudio::capFinalCount)& capFinalCount = applicationAudio->capFinalCount;
-    decltype (ApplicationAudio::capFinalReason)& capFinalReason = applicationAudio->capFinalReason;
-    decltype (ApplicationAudio::capRate)& capRate = applicationAudio->capRate;
-    decltype (ApplicationAudio::capBuf)& capBuf = applicationAudio->capBuf;
-    decltype (ApplicationAudio::inScratch)& inScratch = applicationAudio->inScratch;
-    decltype (ApplicationAudio::inScratchUsed)& inScratchUsed = applicationAudio->inScratchUsed;
-    static constexpr auto kMaxCaptureSec = ApplicationAudio::kMaxCaptureSec;
-    decltype (ApplicationAudio::liveRingA)& liveRingA = applicationAudio->liveRingA;
-    decltype (ApplicationAudio::liveRingB)& liveRingB = applicationAudio->liveRingB;
-    decltype (ApplicationAudio::liveRingSize)& liveRingSize = applicationAudio->liveRingSize;
-    static constexpr auto kLiveRingSec = ApplicationAudio::kLiveRingSec;
-    decltype (ApplicationAudio::scoreOscSender)& scoreOscSender = applicationAudio->scoreOscSender;
-    decltype (ApplicationAudio::networkRate)& networkRate = applicationAudio->networkRate;
-#if GUERRERO_INTEGRATION
-    decltype (ApplicationAudio::gendynPlaybackReady)& gendynPlaybackReady = applicationAudio->gendynPlaybackReady;
-    decltype (ApplicationAudio::guerreroSchedulePublisher)& guerreroSchedulePublisher = applicationAudio->guerreroSchedulePublisher;
-    decltype (ApplicationAudio::guerreroScheduleLive)& guerreroScheduleLive = applicationAudio->guerreroScheduleLive;
-#endif
-
 
 public:
-    // pluginMode (v1.11): VST3 wrapper - the host drives prepareToPlay /
-    // getNextAudioBlock instead of an audio device, and the Live-tab input tap
-    // reads the host's input bus (see setPluginInputChannels).
+    // Plugin mode opens no device. An editor attaches to its session's
+    // existing audio runtime and reads the host input bus.
     explicit MainComponent (bool pluginMode = false, std::shared_ptr<ApplicationAudio> audio = {});
     ~MainComponent() override;
 
@@ -258,13 +178,6 @@ public:
     void prepareToPlay(int samplesPerBlockExpected, double sampleRate) override;
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& bufferToFill) override;
     void releaseResources() override;
-
-    // v1.33.4 (M21): the largest block a host may send. The score and freeze
-    // buffers are preallocated for it, so the audio callback never grows
-    // them (a malloc on the audio thread).
-    static constexpr int kMaxAudioBlock = ApplicationAudio::kMaxAudioBlock;
-
-
 
     // v1.15: call after a change that replaces the sound that is playing
     // (page change, loaded material, pitch-mode switch) - the audio thread
@@ -303,16 +216,6 @@ public:
     }
     void markPieceSaved() { document.markSaved(); }
 
-    // The page is the shell's other white-box door. The suites that pin the
-    // page's contents - the duration, the spaces, the groups, the arcs, the
-    // zones - read the page itself instead of a mirror of each field. Index
-    // -1 is the current page. The production code never calls this: it reads
-    // `curPage()` (or `pages`) directly.
-    const upic::Page& pageForTest (int index = -1) const
-    {
-        return index < 0 ? curPage() : pages[(size_t) index];
-    }
-
     // --- v1.33.4 (H3): the host transport follow ---
     //
     // The review: "the DAW's transport does not drive the app, so the plugin
@@ -327,9 +230,6 @@ public:
     //
     // The mode is off by default: the app keeps its own clock, and the user
     // chooses the host's clock in the File menu.
-    decltype (ApplicationAudio::hostTransportKnown)& hostTransportKnown = applicationAudio->hostTransportKnown;
-    decltype (ApplicationAudio::hostTransportPlaying)& hostTransportPlaying = applicationAudio->hostTransportPlaying;
-    decltype (ApplicationAudio::hostTransportPosSec)& hostTransportPosSec = applicationAudio->hostTransportPosSec;
     std::atomic<bool> followHostTransport { false };
 
 public:
@@ -529,7 +429,7 @@ public:
     // publishes only when the model changed). The selftest watches it.
     //
     // R6.2: the count is the publisher's now - one owner, one counter.
-    int modelSnapshotPublishCount() const { return snapshotPublisher.publishCount(); }
+    int modelSnapshotPublishCount() const;
 
     // v1.16: the host can only compensate ONE latency for the whole plugin,
     // and the score paths have none while the live path has a lot - so the
@@ -542,8 +442,8 @@ public:
     double getAudioSampleRate() const { return audioSampleRate(); }
     // v1.33.4 (L14): the rate the audio thread used in the last block (the
     // selftest watches it) and the tail length the slider wrote.
-    int lastBlockRate() const { return lastBlockRateHz.load (std::memory_order_relaxed); }
-    int scrubTailMsValue() const { return scrubTailMs.load (std::memory_order_relaxed); }
+    int lastBlockRate() const;
+    int scrubTailMsValue() const;
     // v1.33.4 (M23): the rate the exports use. The prepared rate is the
     // device's rate in standalone and the HOST's rate in a plugin - the
     // device manager knows nothing in a plugin, so the export used to fall
@@ -784,20 +684,15 @@ public:
 
     // v1.20 (wave 18): the live reverse - the frozen segment the shifter
     // reads (mirrored in time) and the state of the effect.
-    const juce::AudioBuffer<float>& reversePlaybackBuffer() const { return revBuf[revPlayIdx]; }
-    int reverseBufferFrames() const { return revBufFrames.load(std::memory_order_relaxed); }
-    bool reverseIsOn() const { return revLiveOn.load(std::memory_order_relaxed); }
+    const juce::AudioBuffer<float>& reversePlaybackBuffer() const;
+    int reverseBufferFrames() const;
+    bool reverseIsOn() const;
 
     // v1.23 (wave 20): the MIDI foundation, for the selftest.
-    MidiHub& midiHub() { return midi; }
+    MidiHub& midiHub();
 
     // v1.29: the OSC scrub receiver (phone/MobMuPlat).
     bool oscIsListening() const { return osc.isListening(); }
-    void sampleExtractScrubForTest (double timeSec)
-    {
-        if (score.onScrubPreview) score.onScrubPreview (timeSec);
-    }
-
     // --- WP9: the multi-page workspace ---
     // Opens or closes the workspace. The workspace needs two pages to show
     // (each canvas shows a different one), so a piece with one page cannot
@@ -864,7 +759,6 @@ public:
     // the engine reset, the playhead and the button; the machine says what
     // a request does and holds the one atomic.
     using TransportState = upic::TransportState;
-    void seekPlayheadForTest (double t) { seekPlayhead (t); }
     // --- F4 (2026-11-17): the focus views --------------------------------
     // A focus view maximises one panel: the score, the wave editor or the
     // envelope editor. The permanent strip (Menu, Play/Stop, the tool and
@@ -1115,7 +1009,7 @@ private:
     juce::CriticalSection dataLock;   // message-thread model lock; the audio
                                       // thread never takes it (v1.18)
     double playheadSec = 0.0;         // message thread's view (ScoreEditor)
-    double audioSampleRate() const { return (double) audioSampleRateHz.load (std::memory_order_relaxed); }
+    double audioSampleRate() const;
     // --- v1.33.4 (L15, part 2): the undo stack (the message thread only) ---
     // R3.2: the stack, the redo stack, the open transaction and the two
     // bounds are the document session's now (Source/DocumentSession.h). What
@@ -1148,109 +1042,11 @@ private:
     // carries the same flag so the final snapshot is not mistaken for a
     // structural change. Other gestures keep the normal fade/reset.
     bool smoothGestureEdit = false;
-    // R6.4: the deferred-work gate lives in `Source/AudioRuntime.h` now. A
-    // lifecycle cancellation may have to cross from a host thread to the
-    // message thread; the shared gate keeps a queued callback from touching
-    // the component after an off-thread destructor has begun.
-
-    // Queue work on the message thread without relying on Component's
-    // SafePointer. SafePointer invalidation is not reliable when a plugin
-    // host destroys the component on another thread: a queued callback could
-    // retain a non-null pointer to freed storage. The shared gate is closed
-    // before teardown; a callback either owns the gate while the component
-    // is whole or observes the closed gate and does nothing.
-    //
-    // M6: this path ALLOCATES (callAsync allocates a message for every
-    // call), so it must never be used from the audio thread. The audio
-    // thread's own hand-off goes through the preallocated mailbox below.
-    // The three remaining callers run on the message thread or on the
-    // host's setup thread - never on the real-time audio thread - and the
-    // assertion catches a violation in the debug build.
-    template <typename Callback>
-    void postToMessageThread (Callback&& callback)
-    {
-        jassert (! ApplicationAudio::inAudioCallback);
-
-        auto* const messages = juce::MessageManager::getInstanceWithoutCreating();
-        if (messages == nullptr)
-            return;
-
-        const auto gate = audioRuntime.gate();
-        auto* const component = this;
-        messages->callAsync ([gate, component,
-                              invoke = std::forward<Callback> (callback)]() mutable
-        {
-            std::lock_guard<std::mutex> lock (gate->mutex);
-            if (gate->alive.load (std::memory_order_acquire))
-                invoke (*component);
-        });
-    }
-
-    decltype (ApplicationAudio::audioMessages)& audioMessages = applicationAudio->audioMessages;
-    std::atomic<int>& audioMessageWrite = applicationAudio->audioMessageWrite;
-    std::atomic<int>& audioMessageRead = applicationAudio->audioMessageRead;
-    using AudioMessageKind = ApplicationAudio::AudioMessageKind;
-    using AudioMessage = ApplicationAudio::AudioMessage;
-    static constexpr int kAudioMessageSlots = ApplicationAudio::kAudioMessageSlots;
+    void postToMessageThread (std::function<void (MainComponent&)> callback);
+    void drainAudioMessages();
     // How many records the message thread has taken out (the selftest's
     // proof that the hand-off really arrived).
     int audioMessagesDrained = 0;
-
-
-    // The message thread's side: take the records out and act on them. This
-    // runs in the timer tick, so it holds no lock and the component is whole.
-    void drainAudioMessages()
-    {
-        for (;;)
-        {
-            const int read = audioMessageRead.load (std::memory_order_relaxed);
-            if (read == audioMessageWrite.load (std::memory_order_acquire))
-                return;
-
-            // The producer only writes a slot the consumer has released, so
-            // the record is complete here (the release/acquire pair on the
-            // indices is the hand-off).
-            const AudioMessage& slot = audioMessages[read];
-
-            switch (slot.kind)
-            {
-                case AudioMessageKind::stopPlayback:
-                    // The request belongs to the transport run that raised it. If the user
-                    // has started a new run since, the message is stale: applying it
-                    // would stop playback that only just began. `generation` carries
-                    // the run id for this kind.
-                    if ((std::uint32_t) slot.generation
-                        == transportRun.load (std::memory_order_relaxed))
-                        stopPlayback (true);
-                    break;
-
-                case AudioMessageKind::pageChanged:
-                    // the epoch guard drops a late notification if the user
-                    // picked another page meanwhile
-                    if (pageEpoch.load (std::memory_order_relaxed) == slot.generation)
-                    {
-                        currentPage = juce::jlimit (0, (int) pages.size() - 1, slot.page);
-                        refreshBoxes();
-                        refreshScoreBinding();
-                    }
-                    break;
-
-                case AudioMessageKind::finalizeCapture:
-                    finalizeCapture();
-                    break;
-
-                case AudioMessageKind::none:
-                    break;
-            }
-
-            // The slot is released only after it has been acted on, so the
-            // producer can never overwrite a record that is still in use.
-            audioMessageRead.store ((read + 1) % kAudioMessageSlots,
-                                    std::memory_order_release);
-            ++audioMessagesDrained;
-        }
-    }
-
 
     // WP7: the extraction A/B preview's private transport. The message
     // thread owns the route request and publishes it with the immutable
@@ -1300,7 +1096,6 @@ private:
     // command dispatcher (how the document changes).
     upic::DocumentSession document;
 
-
     // The model epoch. It moves whenever the model changes
     // (markModelChanged), and the status timer publishes a snapshot only
     // when it moved - the timer used to deep-copy the whole model 30 times
@@ -1330,7 +1125,6 @@ private:
     // --- v1.2 piece state (magnetic sieves, UPISketch-style) ---
     double stickiness = 1.0;            // 0..1 snap strength ("Stickiness" slider)
     double timeGrid = 0.0;              // time grid in divisions/sec (0 = off)
-
 
     int drawSampleId = 1;               // sample slot of the current draw voice (set by pushVoice)
 
@@ -1793,7 +1587,6 @@ private:
 
     // v1.23 (wave 20): the MIDI input foundation - the device list, the
     // activity monitor and the learn (in the audio settings overlay).
-    decltype (ApplicationAudio::midi)& midi = applicationAudio->midi;
     juce::ComboBox midiDevBox;
     juce::StringArray midiDeviceIds;   // the identifier of each combo box item (v1.33.4 / H9)
     // R5.10: the section's words come from the edge (Source/MidiSettings.h):
@@ -1919,9 +1712,9 @@ private:
     // fade, and the playhead is still the audio thread's.
     //
     // R6.1: the state is the machine's, read straight from it.
-    TransportState transport() const { return transportMachine.state(); }
-    bool transportActive() const { return transportMachine.active(); }
-    bool transportStopping() const { return transportMachine.stopping(); }
+    TransportState transport() const;
+    bool transportActive() const;
+    bool transportStopping() const;
     void pushVoice();                 // UI -> ScoreEditor current voice
     // U9g: the Bank card's own values, written onto an arc that is being born on
     // the bank layer. Every door that makes an arc takes the bank on show, the
@@ -2372,11 +2165,6 @@ public:
     // candidate over; the commit below puts it in force.
     bool loadFromVar(const juce::var& v);
 
-    // R4.2: the load's door for the selftest - the file adapter's result is
-    // read and put in force, without a chooser. The production code does
-    // not call it.
-    bool loadFromURLForTest (const juce::URL& url) { return loadFromURL (url, false); }
-
     // M4: the Scala tuning import. The file is read through the chooser
     // (a document provider on Android too), and the scale it holds becomes
     // the axis the drawing snaps to. `applyTuning` is public so the
@@ -2423,12 +2211,7 @@ public:
     // can have more input channels than output ones (stereo in, mono out),
     // and the extra input channels may be read-only memory - so only the
     // output channels are cleared and written.
-    void setPluginOutputChannelCount(int numChannels)
-    {
-        if (! pluginMode_) return;
-        outChannels.store (juce::jlimit (1, upic::limits::kMaxChannels, numChannels),
-                           std::memory_order_relaxed);
-    }
+    void setPluginOutputChannelCount(int numChannels);
 
 private:
     // R7.2: the stand-alone audio device. The host owns the manager and is

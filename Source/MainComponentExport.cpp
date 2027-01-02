@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "ApplicationPaths.h"
 #include "FilePickerService.h"
 #include "PickedFile.h"
@@ -26,8 +27,8 @@ MainComponent::ExportModel MainComponent::captureExportModel() const
         m.slots = sampleSlots;
     }
     m.sr = exportSampleRate();
-    m.masterGain = masterGain.load();
-    m.samplePitchMode = engine.getSamplePitchMode();
+    m.masterGain = applicationAudio->masterGain.load();
+    m.samplePitchMode = applicationAudio->engine.getSamplePitchMode();
     m.sampleGrainMs = sampleGrainMs;
     m.liveGrainMs = liveGrainMs;
     return m;

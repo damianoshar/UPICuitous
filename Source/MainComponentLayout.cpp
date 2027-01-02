@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "TextTheme.h"   // R5.24: the app's text, at an edge of its own
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
 #include "WindowTheme.h" // P8: the window's own backdrop and its toolbar cards
@@ -111,7 +112,7 @@ upic::device_settings::Choice MainComponent::currentDeviceChoice() const
 
     // The MIDI device is remembered by its identifier, not by its name (two
     // devices can share a name, and a name can change).
-    choice.midiInput = midi.openDeviceId();
+    choice.midiInput = applicationAudio->midi.openDeviceId();
     return choice;
 }
 
@@ -129,7 +130,7 @@ void MainComponent::applyDeviceChoice (const upic::device_settings::Choice& choi
     // The MIDI input: by its identifier. A device that is gone is simply not
     // opened (the hub says so and the list shows None).
     if (choice.midiInput.isNotEmpty())
-        midi.open (choice.midiInput);
+        applicationAudio->midi.open (choice.midiInput);
 }
 
 void MainComponent::loadDeviceChoice()
@@ -440,7 +441,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (activeWorkspace == Workspace::lab)
             return false;
 #endif
-        if (transportActive() && ! transportMachine.stopping())
+        if (transportActive() && ! applicationAudio->transportMachine.stopping())
             stopPlayback();
         else
             startPlayback();
@@ -729,7 +730,7 @@ void MainComponent::buildScoreArea()
     // draws the published value and asks the audio thread to move on scrub
     score.setPlayheadSource(
         [this]{ return transportActive()
-                        ? playheadPublished.load(std::memory_order_relaxed)
+                        ? applicationAudio->playheadPublished.load(std::memory_order_relaxed)
                         : playheadSec; },
         [this](double t){ seekPlayhead(t); });
     score.onScrubPreview = [this](double t){ handleScrubPreview (t); };
@@ -739,7 +740,7 @@ void MainComponent::buildScoreArea()
     };
     score.onScrubFreezeStop = [this](){
         updateScrubFreezeStop (juce::Time::getMillisecondCounterHiRes()
-                               + (double) scrubTailMs.load (std::memory_order_relaxed));
+                               + (double) applicationAudio->scrubTailMs.load (std::memory_order_relaxed));
     };
     score.onScrubFreezeCancel = [this](){
         cancelScrubFreezeRoute();
@@ -762,12 +763,12 @@ void MainComponent::buildScoreArea()
     score.onModelEdited = [this]{
         markModelChanged();
         smoothGestureEdit = true;
-        if (! (muteWhileDragging.load (std::memory_order_relaxed)
-               && arcEditing.load (std::memory_order_relaxed)))
+        if (! (applicationAudio->muteWhileDragging.load (std::memory_order_relaxed)
+               && applicationAudio->arcEditing.load (std::memory_order_relaxed)))
             publishModelSnapshot (true);
     };
     score.onArcEditingChanged = [this](bool editing){
-        arcEditing.store(editing, std::memory_order_relaxed);
+        applicationAudio->arcEditing.store(editing, std::memory_order_relaxed);
         // A successful stroke or line calls notify() after it has added the
         // arc, and that callback marks the revision. Marking it merely
         // because the gesture ended would turn a refused stroke (the page is
@@ -1239,11 +1240,11 @@ MainComponent::~MainComponent()
     // no callback can be in flight while the snapshots are retired.
     if (standaloneAudioHost != nullptr)
         standaloneAudioHost->close();
-    snapshotPublisher.retireReader();
-    snapshotPublisher.clear();
+    applicationAudio->snapshotPublisher.retireReader();
+    applicationAudio->snapshotPublisher.clear();
 #if GUERRERO_INTEGRATION
-    guerreroSchedulePublisher.retireReader (guerreroScheduleLive);
-    guerreroSchedulePublisher.clear();
+    applicationAudio->guerreroSchedulePublisher.retireReader (applicationAudio->guerreroScheduleLive);
+    applicationAudio->guerreroSchedulePublisher.clear();
 #if UPIC_LAB_WORKSPACE
     labPlaybackRequestedGeneration.store (0, std::memory_order_release);
     labPlaybackPublisher.retireReader (labPlaybackLive);
@@ -1251,8 +1252,8 @@ MainComponent::~MainComponent()
     labPlaybackPublished = false;
 #endif
 #endif
-    previewRouter.retireReader();
-    previewRouter.clear();
+    applicationAudio->previewRouter.retireReader();
+    applicationAudio->previewRouter.clear();
 }
 
 //==============================================================================
@@ -3163,7 +3164,7 @@ void MainComponent::bindWorkspacePages()
     // the same playhead the canvases read, so the band cannot drift from the
     // page that makes the sound
     workspace.setPlayheadSource ([this]{ return transportActive()
-                                             ? playheadPublished.load (std::memory_order_relaxed)
+                                             ? applicationAudio->playheadPublished.load (std::memory_order_relaxed)
                                              : playheadSec; });
 
     for (int i = 0; i < workspace.canvasCount(); ++i)
@@ -3197,7 +3198,7 @@ void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
     // playhead, and a scrub on one of them moves the same playhead
     ed.setPlayheadSource (
         [this]{ return transportActive()
-                        ? playheadPublished.load(std::memory_order_relaxed)
+                        ? applicationAudio->playheadPublished.load(std::memory_order_relaxed)
                         : playheadSec; },
         [this](double t){ seekPlayhead(t); });
     ed.onScrubPreview = [this](double t){ handleScrubPreview (t); };
@@ -3207,7 +3208,7 @@ void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
     };
     ed.onScrubFreezeStop = [this](){
         updateScrubFreezeStop (juce::Time::getMillisecondCounterHiRes()
-                               + (double) scrubTailMs.load (std::memory_order_relaxed));
+                               + (double) applicationAudio->scrubTailMs.load (std::memory_order_relaxed));
     };
     ed.onScrubFreezeCancel = [this](){
         cancelScrubFreezeRoute();
@@ -3237,8 +3238,8 @@ void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
     ed.onModelEdited = [this]{
         markModelChanged();
         smoothGestureEdit = true;
-        if (! (muteWhileDragging.load (std::memory_order_relaxed)
-               && arcEditing.load (std::memory_order_relaxed)))
+        if (! (applicationAudio->muteWhileDragging.load (std::memory_order_relaxed)
+               && applicationAudio->arcEditing.load (std::memory_order_relaxed)))
             publishModelSnapshot (true);
     };
     ed.onNotice = [this](const juce::String& m){ flash (m); };
@@ -3249,7 +3250,7 @@ void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
     ed.onSelect = [] (int){};
     ed.onArcEditingChanged = [this](bool editing)
     {
-        arcEditing.store (editing, std::memory_order_relaxed);
+        applicationAudio->arcEditing.store (editing, std::memory_order_relaxed);
     };
 }
 

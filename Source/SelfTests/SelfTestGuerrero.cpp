@@ -3880,8 +3880,8 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             upic::GuerreroDocumentBinding readBack;
             t.check (bindingOfFirstArc (piece, readBack) && readBack.bound
                          && readBack.documentIdentity == binding.documentIdentity
-                         && readBack.pageId == staleMc.pageForTest().id
-                         && upic::exactlyEqual (readBack.pageDurationSec, staleMc.pageForTest().durationSec),
+                         && readBack.pageId == HostTestAccess::page (staleMc).id
+                         && upic::exactlyEqual (readBack.pageDurationSec, HostTestAccess::page (staleMc).durationSec),
                      "Guerrero stale: the document and page binding survive the save");
             auto legacy = upic::guerreroio::bindingToVar (readBack);
             legacy.getDynamicObject()->removeProperty ("pageId");
@@ -3933,7 +3933,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         {
             const bool first = HostTestAccess::projectGuerreroComposition (*host) == 1;
             duplicatePage->onClick();
-            t.check (first && host->pageForTest (0).id != host->pageForTest (1).id
+            t.check (first && HostTestAccess::page (*host, 0).id != HostTestAccess::page (*host, 1).id
                          && host->staleGuerreroArcCount() == 1,
                      "Guerrero multi-page re-bake: a copied projection is stale on its new page");
             host->rebakeGuerreroDocument();
@@ -3944,16 +3944,16 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             t.check (host->staleGuerreroArcCount() == 1,
                      "Guerrero multi-page re-bake: the duration control marks only its page stale");
             addPage->onClick();
-            const auto blankPageId = host->pageForTest().id;
+            const auto blankPageId = HostTestAccess::page (*host).id;
             auto changed = c;
             changed.name = "two pages stale";
             HostTestAccess::setGuerreroComposition (*host, changed);
-            t.check (host->staleGuerreroArcCount() == 2 && host->pageForTest().arcs.empty(),
+            t.check (host->staleGuerreroArcCount() == 2 && HostTestAccess::page (*host).arcs.empty(),
                      "Guerrero multi-page re-bake: both stale projections are counted from a blank page");
             host->rebakeGuerreroDocument();
             t.check (host->staleGuerreroArcCount() == 0
-                         && host->pageForTest().id == blankPageId
-                         && host->pageForTest().arcs.empty(),
+                         && HostTestAccess::page (*host).id == blankPageId
+                         && HostTestAccess::page (*host).arcs.empty(),
                      "Guerrero multi-page re-bake: both pages re-bake without leaving the selected blank page");
 
             host->undo();
@@ -3964,7 +3964,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      "Guerrero multi-page re-bake: one redo refreshes both projections");
 
             pageBox->setSelectedId (2, juce::sendNotificationSync);
-            const auto& page = host->pageForTest();
+            const auto& page = HostTestAccess::page (*host);
             const auto stamped = std::find_if (page.arcs.begin(), page.arcs.end(), [&page] (const auto& arc)
             {
                 return arc.documentBinding.bound && arc.documentBinding.pageId == page.id
@@ -3986,7 +3986,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             host->setSize (1280, 800);
             const auto open = [&host] (const juce::File& path)
             {
-                return host->loadFromURLForTest (juce::URL (path));
+                return HostTestAccess::loadFromURL (*host, juce::URL (path));
             };
             const auto sidecarName = [] (const juce::File& path)
             {
@@ -4177,7 +4177,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                 auto fresh = std::make_unique<MainComponent> (true);
                 fresh->setSize (1280, 900);
                 const bool savedPiece = host->savePieceToFile (file.getFile())
-                                     && fresh->loadFromURLForTest (juce::URL (file.getFile()));
+                                     && HostTestAccess::loadFromURL (*fresh, juce::URL (file.getFile()));
                 fresh->prepareToPlay (64, 8000.0);
                 juce::AudioBuffer<float> buffer (2, 64);
                 juce::AudioSourceChannelInfo info (&buffer, 0, 64);
@@ -6760,10 +6760,10 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     const int guErrPageBefore = SelfTestAccess::pageArcCount (mc, 0);
     const int guErrUndoBefore = mc.undoDepth();
     const bool guErrApplied = SelfTestAccess::applyGeneratorSidebar (mc);
-    const bool guErrHasLast = ! mc.pageForTest (0).arcs.empty();
-    const int guErrMode = guErrHasLast ? mc.pageForTest (0).arcs.back().mode : -1;
+    const bool guErrHasLast = ! HostTestAccess::page (mc, 0).arcs.empty();
+    const int guErrMode = guErrHasLast ? HostTestAccess::page (mc, 0).arcs.back().mode : -1;
     const bool guErrHasProvenance =
-        guErrHasLast && mc.pageForTest (0).arcs.back().hasGuerrero;
+        guErrHasLast && HostTestAccess::page (mc, 0).arcs.back().hasGuerrero;
     t.check (guErrApplied
                  && SelfTestAccess::pageArcCount (mc, 0) == guErrPageBefore + 1
                  && mc.undoDepth() == guErrUndoBefore + 1
@@ -8488,12 +8488,12 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         projectedScore.events.front().chord = {{68}};
         auto lateNote = simple.events.front();
         lateNote.id = 2;
-        lateNote.startTime = { (std::int64_t) std::ceil (2.0 * host->pageForTest().durationSec) + 1, 1 };
+        lateNote.startTime = { (std::int64_t) std::ceil (2.0 * HostTestAccess::page (*host).durationSec) + 1, 1 };
         projectedScore.secondLayer.push_back (lateNote);
         HostTestAccess::setGuerreroComposition (*host, projectedScore);
         host->showLabWorkspace();
         auto& hostPanel = HostTestAccess::labWorkspace (*host)->labComponent().exportPanelForTest();
-        const auto projection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec);
+        const auto projection = upic::projectCompositionEvents (projectedScore, HostTestAccess::page (*host).durationSec);
         const auto projectionColumn = (int) compositionlab::ExportLossColumn::UpicProjection;
         const auto& hostDiff = hostPanel.lossDiffForTest();
         bool exactRows = hostDiff.valid && hostDiff.upicPageNumber == 1
@@ -8512,7 +8512,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         t.check (exactRows && HostTestAccess::projectGuerreroEvents (*host) == 2,
                  "UPIC loss table: the Lab previews exact event and second-layer losses for the host page");
 
-        auto cappedProjection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec,
+        auto cappedProjection = upic::projectCompositionEvents (projectedScore, HostTestAccess::page (*host).durationSec,
                                                                std::nullopt, 1);
         const compositionlab::UpicProjectionLossPreview capPreview {2, std::move (cappedProjection.lossItems)};
         const auto cappedDiff = compositionlab::buildExportLossDiff (projectedScore, &capPreview);

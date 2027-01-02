@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -427,9 +428,9 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
                                 : juce::String ("no knob"));
 
     SelfTestAccess::perfSetTempo (mc, 90.0);
-    check (std::abs (mc.pageForTest().tempoBpm - 90.0) < 1e-6,
+    check (std::abs (HostTestAccess::page (mc).tempoBpm - 90.0) < 1e-6,
            "R5.8 the view's tempo reaches the page",
-           juce::String (mc.pageForTest().tempoBpm, 2));
+           juce::String (HostTestAccess::page (mc).tempoBpm, 2));
 
     // --- the two views close ------------------------------------------------
     perfCloseBtn->onClick();

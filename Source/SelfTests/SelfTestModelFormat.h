@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -242,9 +243,9 @@ void upic::runWP10ArcChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the piece with 4000 arcs loads");
-        check ((int) mc.pageForTest().arcs.size() == upic::limits::kMaxArcsPerPage,
+        check ((int) HostTestAccess::page (mc).arcs.size() == upic::limits::kMaxArcsPerPage,
                "WP10 the whole page is kept",
-               juce::String ((int) mc.pageForTest().arcs.size()));
+               juce::String ((int) HostTestAccess::page (mc).arcs.size()));
     }
 
     // --- the voice pools hold a full page ---------------------------------
@@ -586,9 +587,9 @@ void upic::runWP10PageChecks (upic::SelfTest& t)
         mc.setSize (1280, 800);
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the piece with an hour-long page loads");
-        check (std::abs (mc.pageForTest().durationSec - upic::kMaxPageSeconds) < 1e-9,
+        check (std::abs (HostTestAccess::page (mc).durationSec - upic::kMaxPageSeconds) < 1e-9,
                "WP10 the app keeps the long duration",
-               juce::String (mc.pageForTest().durationSec, 1) + " s");
+               juce::String (HostTestAccess::page (mc).durationSec, 1) + " s");
 
         std::function<juce::Component*(juce::Component&, const juce::String&)> findByName =
             [&findByName](juce::Component& c, const juce::String& n) -> juce::Component* {

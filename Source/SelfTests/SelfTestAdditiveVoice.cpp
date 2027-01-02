@@ -851,9 +851,9 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
             SelfTestAccess::showGeneratorSidebar (mc, 0);
             sb.setTargetForTest (5, true);
             const int previewed = SelfTestAccess::generatorPreviewArcCount (mc);
-            const int beforeCount = (int) mc.pageForTest (0).arcs.size();
+            const int beforeCount = (int) HostTestAccess::page (mc, 0).arcs.size();
             const bool applied = SelfTestAccess::applyGeneratorSidebar (mc);
-            const auto& page = mc.pageForTest (0);
+            const auto& page = HostTestAccess::page (mc, 0);
             bool born = applied && (int) page.arcs.size() == beforeCount + previewed
                         && previewed > 0;
             juce::String bornWhy;
@@ -878,9 +878,9 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
             SelfTestAccess::clickOscTab (mc);
             sb.setTargetForTest (-1, true);
             const int again = SelfTestAccess::generatorPreviewArcCount (mc);
-            const int beforeOsc = (int) mc.pageForTest (0).arcs.size();
+            const int beforeOsc = (int) HostTestAccess::page (mc, 0).arcs.size();
             const bool oscApplied = SelfTestAccess::applyGeneratorSidebar (mc);
-            const auto& afterOsc = mc.pageForTest (0);
+            const auto& afterOsc = HostTestAccess::page (mc, 0);
             bool followed = oscApplied && again > 0
                             && (int) afterOsc.arcs.size() == beforeOsc + again;
             juce::String followedWhy;

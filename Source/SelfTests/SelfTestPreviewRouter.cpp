@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 
@@ -269,7 +270,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
 
     // --- the ordinary sources: scrub and freeze replace each other ---------
     const auto generation0 = SelfTestAccess::ordinaryPreviewGeneration (mc);
-    mc.sampleExtractScrubForTest (0.25);
+    HostTestAccess::sampleExtractScrub (mc, 0.25);
     const auto scrubGeneration = SelfTestAccess::ordinaryPreviewGeneration (mc);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
            && SelfTestAccess::audioPreviewRouteGeneration (mc) == scrubGeneration
@@ -321,7 +322,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            juce::String (tailGeneration));
 
     // --- a scrub replaces the freeze and retires its tail -------------------
-    mc.sampleExtractScrubForTest (0.75);
+    HostTestAccess::sampleExtractScrub (mc, 0.75);
     const auto scrubAgainGeneration = SelfTestAccess::ordinaryPreviewGeneration (mc);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
            && scrubAgainGeneration > tailGeneration
@@ -358,7 +359,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            "R6.3 cancelling the owning freeze ends the route");
 
     // The ordinary family's own cancel is not the extraction's business.
-    mc.sampleExtractScrubForTest (0.2);
+    HostTestAccess::sampleExtractScrub (mc, 0.2);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
            "R6.3 the scrub is armed before the ordinary cancel");
     SelfTestAccess::cancelOrdinaryPreviewRoutes (mc);
@@ -384,7 +385,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            juce::String (extractionGeneration));
 
     // A scrub cancels the extraction, not the other way round.
-    mc.sampleExtractScrubForTest (0.3);
+    HostTestAccess::sampleExtractScrub (mc, 0.3);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
            && SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
            && SelfTestAccess::sampleExtractPublishedRouteIsNone (mc),
@@ -459,7 +460,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
     }
 
     // --- the device/host boundary ends every route -------------------------
-    mc.sampleExtractScrubForTest (0.2);
+    HostTestAccess::sampleExtractScrub (mc, 0.2);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
            "R6.3 the scrub is armed before host preparation");
     mc.prepareToPlay (512, sr);
@@ -468,7 +469,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && ! SelfTestAccess::scrubFreezeActive (mc)
            && SelfTestAccess::scrubPreviewRemaining (mc) == 0,
            "R6.3 host preparation ends the ordinary route");
-    mc.sampleExtractScrubForTest (0.2);
+    HostTestAccess::sampleExtractScrub (mc, 0.2);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
            "R6.3 a claim after the boundary is accepted again");
 

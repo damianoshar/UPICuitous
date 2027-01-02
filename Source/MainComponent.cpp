@@ -1,5 +1,6 @@
 #include "ExactValue.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "ArcGeometry.h"
 #include "UpicButtonIcons.h"  // U11: the pass that names every control
 #include "ControlTheme.h"   // R5.23: the controls' look, at an edge of its own
@@ -632,14 +633,14 @@ void MainComponent::buildTransportControls()
     }); };
     revPlayBtn.onClick = [this]{
         const bool rev = revPlayBtn.getToggleState();
-        const double now = playRate.load(std::memory_order_relaxed);
+        const double now = applicationAudio->playRate.load(std::memory_order_relaxed);
         const double nxt = rev ? -1.0 : 1.0;
         if (! upic::exactlyEqual (nxt, now))
         {
-            prevPlayRate.store(now, std::memory_order_relaxed);
-            playRate.store(nxt, std::memory_order_relaxed);
+            applicationAudio->prevPlayRate.store(now, std::memory_order_relaxed);
+            applicationAudio->playRate.store(nxt, std::memory_order_relaxed);
             if (transportActive())
-                dirChangeSerial.fetch_add(1, std::memory_order_relaxed);
+                applicationAudio->dirChangeSerial.fetch_add(1, std::memory_order_relaxed);
         }
     };
     pressBtn.onClick = [this]{
@@ -673,11 +674,11 @@ void MainComponent::buildTransportControls()
     scrubCrossSlider.setTextValueSuffix(" ms");
     scrubTailSlider.setTextValueSuffix(" ms");
     scrubLenSlider.setRange(20.0, 1000.0, 1.0);
-    scrubLenSlider.setValue(scrubPreviewLen.load (std::memory_order_relaxed) * 1000.0
+    scrubLenSlider.setValue(applicationAudio->scrubPreviewLen.load (std::memory_order_relaxed) * 1000.0
                                 / audioSampleRate(),
                             juce::dontSendNotification);
     scrubLenSlider.onValueChange = [this]{
-        scrubPreviewLen.store (
+        applicationAudio->scrubPreviewLen.store (
             juce::jmax (64, (int) (audioSampleRate() * scrubLenSlider.getValue() / 1000.0)),
             std::memory_order_relaxed);
     };
@@ -688,18 +689,18 @@ void MainComponent::buildTransportControls()
     // v1.33.4 (L14): the tail length is written here (the message thread)
     // and read by the audio thread (the freeze fade) - it is atomic.
     scrubTailSlider.setName ("scrubTailSlider");
-    scrubTailSlider.setValue((double) scrubTailMs.load (std::memory_order_relaxed), juce::dontSendNotification);
-    scrubTailSlider.onValueChange = [this]{ scrubTailMs.store ((int) scrubTailSlider.getValue(), std::memory_order_relaxed); };
+    scrubTailSlider.setValue((double) applicationAudio->scrubTailMs.load (std::memory_order_relaxed), juce::dontSendNotification);
+    scrubTailSlider.onValueChange = [this]{ applicationAudio->scrubTailMs.store ((int) scrubTailSlider.getValue(), std::memory_order_relaxed); };
     scrubGrainSlider.setTextValueSuffix(" ms");
     scrubGrainSlider.setRange(5.0, 500.0, 1.0);
     scrubGrainSlider.setValue((double) scrubGrainMs, juce::dontSendNotification);
     scrubGrainSlider.onValueChange = [this]{
         scrubGrainMs = (int) scrubGrainSlider.getValue();
-        engine.setScrubGrainMs(scrubGrainMs);
-        scrubEngine.setScrubGrainMs(scrubGrainMs);
+        applicationAudio->engine.setScrubGrainMs(scrubGrainMs);
+        applicationAudio->scrubEngine.setScrubGrainMs(scrubGrainMs);
     };
-    engine.setScrubGrainMs(scrubGrainMs);
-    scrubEngine.setScrubGrainMs(scrubGrainMs);
+    applicationAudio->engine.setScrubGrainMs(scrubGrainMs);
+    applicationAudio->scrubEngine.setScrubGrainMs(scrubGrainMs);
 
     grainLab.setJustificationType(juce::Justification::centredRight);
     grainLab.setFont (upic::type_theme::font (upic::type_theme::look().section));
@@ -714,20 +715,20 @@ void MainComponent::buildTransportControls()
     grainSlider.setValue((double) sampleGrainMs, juce::dontSendNotification);
     grainSlider.onValueChange = [this]{
         sampleGrainMs = (int) grainSlider.getValue();
-        engine.setSampleGrainMs(sampleGrainMs);
-        scrubEngine.setSampleGrainMs(sampleGrainMs);
+        applicationAudio->engine.setSampleGrainMs(sampleGrainMs);
+        applicationAudio->scrubEngine.setSampleGrainMs(sampleGrainMs);
     };
     addAndMakeVisible(grainSlider);
-    engine.setSampleGrainMs(sampleGrainMs);
-    scrubEngine.setSampleGrainMs(sampleGrainMs);
+    applicationAudio->engine.setSampleGrainMs(sampleGrainMs);
+    applicationAudio->scrubEngine.setSampleGrainMs(sampleGrainMs);
     muteDragBtn.setClickingTogglesState(true);
     muteDragBtn.setName("muteDragBtn");
     upic::buttonIcons::declareToggleRole (muteDragBtn,
         upic::ui_metrics::control_roles::modeToggle,
         "the voice is muted while you drag it",
         "the voice sounds while you drag it");
-    muteDragBtn.setToggleState(muteWhileDragging.load(), juce::dontSendNotification);
-    muteDragBtn.onClick = [this]{ muteWhileDragging.store(muteDragBtn.getToggleState(), std::memory_order_relaxed); };
+    muteDragBtn.setToggleState(applicationAudio->muteWhileDragging.load(), juce::dontSendNotification);
+    muteDragBtn.onClick = [this]{ applicationAudio->muteWhileDragging.store(muteDragBtn.getToggleState(), std::memory_order_relaxed); };
     muteDragBtn.setColour(juce::ToggleButton::tickColourId, juce::Colour(0xff9a5ac8));
     addAndMakeVisible(muteDragBtn);
     dragSmoothLab.setJustificationType(juce::Justification::centredRight);
@@ -739,8 +740,8 @@ void MainComponent::buildTransportControls()
     dragSmoothSlider.setName ("dragSmoothSlider");
     dragSmoothSlider.setTextValueSuffix(" ms");
     dragSmoothSlider.setRange(0.0, 1000.0, 1.0);
-    dragSmoothSlider.setValue((double) dragSmoothMs.load(), juce::dontSendNotification);
-    dragSmoothSlider.onValueChange = [this]{ dragSmoothMs.store((int) dragSmoothSlider.getValue(), std::memory_order_relaxed); };
+    dragSmoothSlider.setValue((double) applicationAudio->dragSmoothMs.load(), juce::dontSendNotification);
+    dragSmoothSlider.onValueChange = [this]{ applicationAudio->dragSmoothMs.store((int) dragSmoothSlider.getValue(), std::memory_order_relaxed); };
     addAndMakeVisible(dragSmoothSlider);
     stemsBtn.onClick = [this]{ exportStems(); };
     snapBtn.onClick = [this]{ score.setSnap(snapBtn.getToggleState()); };
@@ -1115,8 +1116,8 @@ void MainComponent::buildLiveControls()
         runEdit ("Live pitch", [this, pm]{
             // v1.33.4 (M21): the vocoder's working memory is prepared BEFORE the
             // audio thread can see the new mode
-            prepareVocodersIfNeeded (engine.getSamplePitchMode(), pm);
-            engine.setLivePitchMode(pm);
+            prepareVocodersIfNeeded (applicationAudio->engine.getSamplePitchMode(), pm);
+            applicationAudio->engine.setLivePitchMode(pm);
             markModelChanged(); // v1.15: the live voices re-anchor -> fade across it
         });
         flash("Live pitch: " + livePitchBox.getText());
@@ -1142,7 +1143,7 @@ void MainComponent::buildLiveControls()
                                li::reverseLengthItemId (i));
     liveRevLenBox.setSelectedId (li::kDefaultReverseLengthItemId, juce::dontSendNotification);
     liveRevLenBox.onChange = [this]{
-        revBufSec = li::reverseLengthForItemId (liveRevLenBox.getSelectedId());
+        applicationAudio->revBufSec = li::reverseLengthForItemId (liveRevLenBox.getSelectedId());
         updateRevBuffers();
     };
     liveRevBtn.setName("liveRevBtn");
@@ -1150,7 +1151,7 @@ void MainComponent::buildLiveControls()
     liveRevBtn.onClick = [this]{
         const bool on = liveRevBtn.getToggleState();
         runEdit ("Live reverse", [this, on]{
-            revLiveOn.store(on, std::memory_order_relaxed);
+            applicationAudio->revLiveOn.store(on, std::memory_order_relaxed);
             {
                 // v1.21: the global Rev is a bulk edit - it sets the direction on
                 // every live arc (the arc list's Rev box is the per-arc control)
@@ -1166,15 +1167,15 @@ void MainComponent::buildLiveControls()
             {
                 // start a fresh capture, so the first segment is not a mix of the
                 // old content and the new input
-                revCapIdx = 0; revPlayIdx = 1;
-                revCapHead = 0; revCapCount = 0; revPlayHead = 0;
+                applicationAudio->revCapIdx = 0; applicationAudio->revPlayIdx = 1;
+                applicationAudio->revCapHead = 0; applicationAudio->revCapCount = 0; applicationAudio->revPlayHead = 0;
                 updateRevBuffers();
             }
             markModelChanged(); // the live voices re-anchor -> fade across it
         });
-        engine.resetLiveVoices();
-        scrubEngine.resetLiveVoices();
-        flash(on ? "Live reverse: " + juce::String (revBufSec, 1) + " s buffer"
+        applicationAudio->engine.resetLiveVoices();
+        applicationAudio->scrubEngine.resetLiveVoices();
+        flash(on ? "Live reverse: " + juce::String (applicationAudio->revBufSec, 1) + " s buffer"
                  : "Live reverse off");
     };
     addAndMakeVisible(livePitchLab);
@@ -1198,13 +1199,13 @@ void MainComponent::buildLiveControls()
     liveGrainSlider.setValue((double) liveGrainMs, juce::dontSendNotification);
     liveGrainSlider.onValueChange = [this]{
         liveGrainMs = (int) liveGrainSlider.getValue();
-        engine.setLiveGrainMs(liveGrainMs);
-        scrubEngine.setLiveGrainMs(liveGrainMs);
+        applicationAudio->engine.setLiveGrainMs(liveGrainMs);
+        applicationAudio->scrubEngine.setLiveGrainMs(liveGrainMs);
     };
     addAndMakeVisible(liveGrainLab);
     addAndMakeVisible(liveGrainSlider);
-    engine.setLiveGrainMs(liveGrainMs);
-    scrubEngine.setLiveGrainMs(liveGrainMs);
+    applicationAudio->engine.setLiveGrainMs(liveGrainMs);
+    applicationAudio->scrubEngine.setLiveGrainMs(liveGrainMs);
 
     saveBtn.onClick = [this]{ saveFile(); };
     loadBtn.onClick = [this]{ loadFile(); };
@@ -1358,12 +1359,12 @@ void MainComponent::showFileMenu (juce::Component* target)
             m.addSubMenu ("Network transport sync", sync);
         }
         if (! pluginMode_ && ! labActive)
-            m.addItem ("Send score OSC to localhost:9001", true, scoreOscSender.active(),
+            m.addItem ("Send score OSC to localhost:9001", true, applicationAudio->scoreOscSender.active(),
                        [safe = juce::Component::SafePointer<MainComponent> (this)]
             {
                 if (! safe) return;
-                if (safe->scoreOscSender.active()) safe->scoreOscSender.close();
-                else if (! safe->scoreOscSender.open())
+                if (safe->applicationAudio->scoreOscSender.active()) safe->applicationAudio->scoreOscSender.close();
+                else if (! safe->applicationAudio->scoreOscSender.open())
                     juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
                         "Score OSC", "Could not open the local OSC output.");
             });
@@ -1971,7 +1972,7 @@ void MainComponent::buildToolbarControls()
     durSlider.onDragStart = [this] { beginEdit ("Page length"); };
     durSlider.onDragEnd   = [this] { endEdit(); };
     masterSlider.setRange(0.0, 1.5, 0.01); masterSlider.setValue(0.8, juce::dontSendNotification);
-    masterSlider.onValueChange = [this]{ masterGain.store((float) masterSlider.getValue()); };
+    masterSlider.onValueChange = [this]{ applicationAudio->masterGain.store((float) masterSlider.getValue()); };
     intenSlider.setRange(0.05, 1.0, 0.01); intenSlider.setValue(0.8, juce::dontSendNotification);
     intenSlider.onValueChange = [this]{
         drawIntensity = (float) intenSlider.getValue();
@@ -2036,9 +2037,9 @@ void MainComponent::timerCallback()
     if (! pluginMode_)
     {
         if (auto* dev = currentAudioDevice())
-            numLiveInputs = dev->getActiveInputChannels().countNumberOfSetBits();
+            applicationAudio->numLiveInputs = dev->getActiveInputChannels().countNumberOfSetBits();
         else
-            numLiveInputs = 0;
+            applicationAudio->numLiveInputs = 0;
     }
 
     juce::ScopedLock l(dataLock);
@@ -2084,15 +2085,15 @@ void MainComponent::timerCallback()
     //
     // R6.2: the policy is the publisher's now - the epoch signal and the
     // 2 s safety net live with the handover they guard.
-    if (!(muteWhileDragging && arcEditing.load(std::memory_order_relaxed)))
+    if (!(applicationAudio->muteWhileDragging && applicationAudio->arcEditing.load(std::memory_order_relaxed)))
     {
         const auto ep = document.epoch();
         const auto nowMs = (uint64_t) juce::Time::getMillisecondCounter();
-        if (snapshotPublisher.shouldPublish (ep, nowMs))
+        if (applicationAudio->snapshotPublisher.shouldPublish (ep, nowMs))
             publishModelSnapshot();
     }
     const double dur = curPage().durationSec;
-    const bool revNow = playRate.load(std::memory_order_relaxed) < 0.0;
+    const bool revNow = applicationAudio->playRate.load(std::memory_order_relaxed) < 0.0;
     const juce::String timeText = (revNow ? juce::String("REV ") : juce::String()) + juce::String(displayPlayhead(), 1) + " / " + juce::String(dur, 1) + " s";
     if (timeText != lastTimeText)
     {
@@ -2136,17 +2137,17 @@ void MainComponent::timerCallback()
         if (recordPressure) s += " | PRESS";
         if (timeGrid > 0) s += " | GRID " + juce::String(timeGrid, 0) + "/s";
         if (stickiness < 0.999) s += " | STICK " + juce::String((int) std::round(stickiness * 100)) + "%";
-        if (numLiveInputs.load() > 0) s += " | IN";
+        if (applicationAudio->numLiveInputs.load() > 0) s += " | IN";
         if (latSamples > 0)
             s += " | LAT " + juce::String((int) std::round(latSamples / audioSampleRate() * 1000.0)) + "ms";
-        if (monitoring.load()) s += " | MON";
+        if (applicationAudio->monitoring.load()) s += " | MON";
         if (networkSync.role() == upic::NetworkSync::Role::leader) s += " | Sync leader";
         if (networkSync.role() == upic::NetworkSync::Role::follower)
             s += networkSync.locked() ? " | Sync follower" : " | Finding leader";
         if (osc.isListening()) s += " | OSC " + juce::String (osc.getPort());
         if (osc.isMulticastListening()) s += " | MCAST";
-        if (capturing.load())
-            s += " | CAP " + juce::String((double) capPos.load() / juce::jmax(1.0, capRate), 1) + "s";
+        if (applicationAudio->capturing.load())
+            s += " | CAP " + juce::String((double) applicationAudio->capPos.load() / juce::jmax(1.0, applicationAudio->capRate), 1) + "s";
         if (sieveOn)
         {
             s += " | SIEVE m" + juce::String(sieveM) + " {";

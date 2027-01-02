@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
@@ -1201,7 +1202,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                "F1: the rewind piece loads");
         render(); // absorb the load
 
-        mc.seekPlayheadForTest (1.0);
+        HostTestAccess::seekPlayhead (mc, 1.0);
         SelfTestAccess::clickPlay (mc);
         render();
 

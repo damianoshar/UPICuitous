@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HostTestAccess.h"
 #include "SelfTestWP7Shared.h"
 #include "SelfTestAccess.h"
 
@@ -126,7 +127,7 @@ inline void runWP7RealtimeChecks (SelfTest& t)
             check (SelfTestAccess::sampleExtractPreviewRoute (mc)
                        == SampleExtractRoute::extracted,
                    "wp7 realtime: the extracted route is armed before the scrub");
-            mc.sampleExtractScrubForTest (0.1);
+            HostTestAccess::sampleExtractScrub (mc, 0.1);
             check (SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
                    && ! SelfTestAccess::sampleExtractPreviewActive (mc),
                    "wp7 realtime: a scrub cancels the exclusive extraction route");

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include "SelfTestWP7Shared.h"
 #include "SelfTestAccess.h"
@@ -129,7 +130,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // The ordinary routes claim the same token. A scrub or freeze
             // cancels the extraction request instead of mixing with it.
-            mc.sampleExtractScrubForTest (0.1);
+            HostTestAccess::sampleExtractScrub (mc, 0.1);
             check (SelfTestAccess::sampleExtractPreviewRoute (mc) == SampleExtractRoute::none
                    && SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
                    && SelfTestAccess::audioPreviewRouteGeneration (mc)
@@ -245,7 +246,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // A device/host release cancels every route and clears the
             // ordinary route state, not only the extraction snapshot.
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
                    && SelfTestAccess::scrubPreviewActive (mc)
                    && SelfTestAccess::scrubPreviewRemaining (mc) > 0,
@@ -263,7 +264,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             // The host may release from a non-message thread. The atomic
             // route state must disappear before that call returns; only the
             // panel cancellation is deferred to the message thread.
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                    "wp7 routes: the scrub route is armed before the off-thread release");
             std::thread hostRelease ([&mc] { mc.releaseResources(); });
@@ -276,7 +277,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // Preparation is also a lifecycle boundary, even if the host did
             // not send a separate release first.
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             mc.prepareToPlay (512, sr);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
                    && ! SelfTestAccess::scrubPreviewActive (mc)
@@ -286,7 +287,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // An ordinary request belongs to one piece. Replacing that piece
             // must end the request before the new model can be rendered.
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                    "wp7 routes: the scrub route is armed before the model replacement");
             check (mc.loadFromVar (minimalPiece()),
@@ -308,7 +309,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                    && ! SelfTestAccess::scrubPreviewActive (mc)
                    && ! SelfTestAccess::scrubFreezeActive (mc),
                    "wp7 routes: transport start cancels the ordinary route");
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none,
                    "wp7 routes: a running transport refuses an ordinary preview");
             SelfTestAccess::stopPlayback (mc);
@@ -319,7 +320,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 mc.getNextAudioBlock (info);
             check (! SelfTestAccess::isPlaying (mc),
                    "wp7 routes: the stop fade settles before the next route test");
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                    "wp7 routes: a new ordinary preview is accepted after Stop");
             mc.prepareToPlay (512, sr);
@@ -335,14 +336,14 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             mc.endEdit();
             check (mc.undoDepth() > 0,
                    "wp7 routes: the route-ownership fixture creates an undo step");
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                    "wp7 routes: the scrub route is armed before undo");
             mc.undo();
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
                    && ! SelfTestAccess::scrubPreviewActive (mc),
                    "wp7 routes: undo cancels the ordinary route");
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub,
                    "wp7 routes: the scrub route is armed before redo");
             mc.redo();
@@ -369,7 +370,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                 mc.releaseResources();
                 SelfTestAccess::resumeAudioPreviewRouteClaim (mc);
             });
-            mc.sampleExtractScrubForTest (0.25);
+            HostTestAccess::sampleExtractScrub (mc, 0.25);
             boundary.join();
             check (boundarySawPause.load (std::memory_order_acquire)
                    && SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::none
@@ -432,7 +433,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // The armed scrub preview really renders, so the silence checks
             // below are not vacuous.
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             out.clear();
             mc.getNextAudioBlock (info);
             check (peakOf() > 0.001f,
@@ -450,7 +451,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
 
             // Stop must not revive the ordinary preview either. The block
             // after the stop fade is silent.
-            mc.sampleExtractScrubForTest (0.2);
+            HostTestAccess::sampleExtractScrub (mc, 0.2);
             SelfTestAccess::startPlayback (mc);
             SelfTestAccess::stopPlayback (mc);
             for (int i = 0; i < 200 && SelfTestAccess::isPlaying (mc); ++i)
@@ -517,7 +518,7 @@ inline void runWP7IndependenceChecks (SelfTest& t)
             for (int i = 0; i < 400; ++i)
             {
                 if ((i & 1) == 0)
-                    mc.sampleExtractScrubForTest (0.01 + (double) i * 0.001);
+                    HostTestAccess::sampleExtractScrub (mc, 0.01 + (double) i * 0.001);
                 else
                     SelfTestAccess::sampleExtractFreeze (mc, 0.01 + (double) i * 0.001);
             }
