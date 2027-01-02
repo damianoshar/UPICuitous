@@ -2788,6 +2788,32 @@ public:
             polygonOk = polygonOk && projectedVertex != nullptr && projectedVertex->size() == middleVertexPoints
                 && std::all_of (projectedVertex->begin(), projectedVertex->end(),
                                 [] (const auto& event) { return event.voiceId == 7 && event.materialId == 15; });
+            const auto directHash = projectedVertex ? hashEventList (*projectedVertex) : 0;
+            juce::TemporaryFile routedFile (".station3d");
+            const auto& path = routedFile.getFile();
+            guerrero::station::StationModel savedCloud;
+            std::string readError;
+            bool routingSaved = polygonOk && panel.saveObjectForTest (path)
+                && guerrero::station::loadStationModel (path.loadFileAsString().toStdString(), savedCloud, readError)
+                && savedCloud.points.size() == routedCloud->objectPoints.size();
+            for (size_t i = 0; routingSaved && i < savedCloud.points.size(); ++i)
+            {
+                const auto& point = savedCloud.points[i];
+                const auto& expected = routedCloud->objectPoints[i];
+                routingSaved = point.position.x == expected.x && point.position.y == expected.y
+                    && point.position.z == expected.z && point.voiceId == routedCloud->objectVoices[i]
+                    && point.materialId == routedCloud->objectMaterials[i];
+            }
+            Station3DPanel reopened;
+            routingSaved = routingSaved && reopened.importObjectForTest (path)
+                && reopened.setFilterListsForTest ({"7"}, {"15"}) && reopened.previewEvents()
+                && hashEventList (*reopened.previewEvents()) == directHash
+                && path.replaceWithText ("{invalid") && ! reopened.importObjectForTest (path)
+                && reopened.previewEvents() && hashEventList (*reopened.previewEvents()) == directHash
+                && panel.previewHashForTest() == viewHash;
+            if (! routingSaved)
+                std::cout << "FAIL Chaos polygon Station file routing: " << readError << '\n';
+            polygonOk = polygonOk && routingSaved;
             GeneratorParams polygonRecipe {
                 {"mode", GeneratorParam::makeText ("point-cloud")},
                 {"iterations", GeneratorParam::makeInteger (20000)},
@@ -2934,7 +2960,8 @@ public:
                                 && a.startTime == b.startTime && a.duration == b.duration;
                         });
             }
-            cloudOk = cloudOk && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
+            cloudOk = cloudOk && imagePanel.setParameterList ("imageContourPalette", {"1,12", "2,17"})
+                && imagePanel.setParameterChoice ("imageContourOutput", "point-cloud");
             const auto* cloud = imagePanel.preview();
             cloudOk = cloudOk && cloud != nullptr;
             if (cloudOk)
@@ -2947,13 +2974,24 @@ public:
                         { return p.x >= 0.0 && p.x <= 1.0 && p.z == 0.75 && std::abs (p.y - 5.0 / 12.0) < 1e-10; }) == 8;
             }
             cloudOk = cloudOk && imagePanel.openObjectForTest() && station.basePointCountForTest() == 16;
-            for (const auto* suffix : {".obj", ".ply"})
+            for (const auto* suffix : {".obj", ".ply", ".station3d"})
             {
                 juce::TemporaryFile file (suffix);
                 cloudOk = cloudOk && imagePanel.saveObjectForTest (file.getFile())
                     && station.importObjectForTest (file.getFile()) && station.basePointCountForTest() == 16;
+                if (cloudOk && file.getFile().hasFileExtension ("station3d"))
+                {
+                    guerrero::station::StationModel restored;
+                    std::string readError;
+                    cloudOk = guerrero::station::loadStationModel (file.getFile().loadFileAsString().toStdString(),
+                                                                  restored, readError)
+                        && restored.points.size() == cloud->objectMaterials.size()
+                        && std::equal (restored.points.begin(), restored.points.end(), cloud->objectMaterials.begin(),
+                            [] (const auto& point, auto material) { return point.voiceId == 1 && point.materialId == material; });
+                }
             }
-            cloudOk = cloudOk && imagePanel.setParameterNumber ("imageContourTranspose", 0)
+            cloudOk = cloudOk && imagePanel.setParameterList ("imageContourPalette", {})
+                && imagePanel.setParameterNumber ("imageContourTranspose", 0)
                 && imagePanel.setParameterChoice ("imageContourOutput", "score")
                 && imagePanel.previewHashForTest() == scoreHash;
             for (auto* child : imagePanel.getChildren())

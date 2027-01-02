@@ -229,6 +229,7 @@ private:
     bool writeExpandedGrammar (const juce::File& file, const std::string& text);
     void chooseObjectFile();
     bool saveObject (const juce::File& file);
+    bool saveObject (const juce::File& file, const guerrero::generator::GeneratedMaterial& cloud);
     bool openObject();
     void resetMandelbulbSettings();
     void syncBulbPlanes (int step = 0);

@@ -1,4 +1,5 @@
 #include "Station3DPanel.h"
+#include "StationObject.h"
 #include "PointPathEditor.h"
 
 #include "guerrero/geometry/PointCloudIO.h"
@@ -458,7 +459,7 @@ Station3DPanel::Station3DPanel()
     geometryButton.onClick = [this]
     {
         juce::PopupMenu menu;
-        menu.addItem (1, "Import 3D file (OBJ/PLY)...");
+        menu.addItem (1, "Import 3D file (Station/OBJ/PLY)...");
         menu.addItem (2, "Export 3D file (OBJ/PLY)...");
         menu.addItem (3, "Import Max coll...");
         menu.addItem (4, "Export Max coll...");
@@ -2134,7 +2135,7 @@ void Station3DPanel::importGeometryFile (bool openMusic)
 {
     chooser = std::make_unique<juce::FileChooser> (
         openMusic ? "Import OpenMusic XYZ" : "Import a 3D point cloud",
-        juce::File(), openMusic ? "*.txt;*.xyz" : "*.obj;*.ply");
+        juce::File(), openMusic ? "*.txt;*.xyz" : "*.station3d;*.obj;*.ply");
     chooser->launchAsync (
         juce::FileBrowserComponent::openMode
             | juce::FileBrowserComponent::canSelectFiles,
@@ -2148,6 +2149,8 @@ void Station3DPanel::importGeometryFile (bool openMusic)
 
 bool Station3DPanel::loadGeometryFile (const juce::File& file)
 {
+    if (file.hasFileExtension ("station3d"))
+        return readStationFile (file, false);
     const bool openMusic = file.hasFileExtension ("txt;xyz");
     std::string text;
     if (openMusic)
@@ -2189,13 +2192,7 @@ void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::P
 {
     const bool hadPreview = previewActive;
     previewScheduler.cancel();
-    baseModel = guerrero::station::modelFromPoints (points);
-    if (pointVoices.size() == baseModel.points.size())
-        for (size_t i = 0; i < pointVoices.size(); ++i)
-            baseModel.points[i].voiceId = pointVoices[i];
-    if (pointMaterials.size() == baseModel.points.size())
-        for (size_t i = 0; i < pointMaterials.size(); ++i)
-            baseModel.points[i].materialId = pointMaterials[i];
+    baseModel = compositionlab::stationObject (points, pointVoices, pointMaterials);
     rememberPrimalModel();
     model = baseModel;
     hasModel = true;

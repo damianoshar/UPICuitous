@@ -319,6 +319,7 @@ if (UPIC_BUILD_COMPOSITION_LAB AND GUERRERO_AVAILABLE)
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Station3DPanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Station3DView.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/Station3DView.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/StationObject.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/VoiceDashboardPanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/VoiceDashboardPanel.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/CompositionLab/VoiceStats.cpp"
