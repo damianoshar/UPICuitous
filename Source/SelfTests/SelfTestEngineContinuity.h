@@ -2574,7 +2574,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         auto canonU9 = [&writeU9, &readU9] (double v) { return readU9 (writeU9 (v)); };
         auto ceilU9 = [srU9] (double timeSec) { return (juce::int64) std::ceil (timeSec * srU9); };
         auto crowdU9 = [&writeU9, &upU9] (double v) { const juce::String w = writeU9 (v); int k = 1;
-            while (k < 200000 && writeU9 (upU9 (v, k)) == w) ++k; return k; };
+            while (k < 200000 && writeU9 (upU9 (v, k)) == w) ++k;
+            return k;
+        };
         // The engine's own arithmetic, quoted as a string: an amplitude printed as 1e-28 needs its exponent, and the
         // fixed formatter the series usually uses cannot show it.
         auto magU9 = [] (double v) { return v > 0.0 ? juce::String ("1e") + juce::String (std::log10 (v), 1)
@@ -2601,11 +2603,17 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             }
         };
         auto peakU9 = [] (const std::vector<float>& b) { double m = 0.0;
-            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i])); return m; };
+            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i]));
+            return m;
+        };
         auto diffU9 = [] (const std::vector<float>& x, const std::vector<float>& y) { double m = 0.0;
-            for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i])); return m; };
+            for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i]));
+            return m;
+        };
         auto ndiffU9 = [] (const std::vector<float>& x, const std::vector<float>& y) { int n = 0;
-            for (size_t i = 0; i < x.size(); ++i) if (! upic::exactlyEqual (x[i], y[i])) ++n; return n; };
+            for (size_t i = 0; i < x.size(); ++i) if (! upic::exactlyEqual (x[i], y[i])) ++n;
+            return n;
+        };
 
         // One: the collapse, heard. A start time and the double the file gives back for it.
         const double vU9 = upU9 (6615.0 / srU9, -7);
@@ -2833,11 +2841,17 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             }
         };
         auto peakU0 = [] (const std::vector<float>& b) { double m = 0.0;
-            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i])); return m; };
+            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i]));
+            return m;
+        };
         auto diffU0 = [] (const std::vector<float>& x, const std::vector<float>& y) { double m = 0.0;
-            for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i])); return m; };
+            for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i]));
+            return m;
+        };
         auto ndiffU0 = [] (const std::vector<float>& x, const std::vector<float>& y) { int n = 0;
-            for (size_t i = 0; i < x.size(); ++i) if (! upic::exactlyEqual (x[i], y[i])) ++n; return n; };
+            for (size_t i = 0; i < x.size(); ++i) if (! upic::exactlyEqual (x[i], y[i])) ++n;
+            return n;
+        };
 
         // One: the live grid. The importer's own division, over the whole legal tempo range and the quarter-beat grid
         // to 16 beats, with the exact-sample test done in integers so no floating point decides which times count.
@@ -2966,7 +2980,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                      " in the ledger's THIRD CORRECTION) adding - and the tree's writer says erase: 3 in, 3 after the"
                      " stretch, 0 after the mirror.");
 
-        // Four: why the extra precision in the projection is no rescue, and what a redundant tempo marker costs.
+        // Four: the projection accumulates in long double before narrowing once.
         const double singleU0 = (0.75 * 60.0) / 150.0;       // one region: :99 with previous = 0
         long double elapsedU0 = 0.0L;                        // :81
         {
@@ -3001,23 +3015,22 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                 }
             }
         }
-        check (sizeof (long double) == sizeof (double) && bitsU0 (singleU0) == bitsU0 (0.3)
-                   && ceilU0 (singleU0) == 13230 && bitsU0 (addedU0) != bitsU0 (canonU0 (addedU0))
-                   && ceilU0 (addedU0) == 13231 && ceilU0 (canonU0 (addedU0)) == 13230
+        // MSVC uses binary64 for long double. With a wider significand,
+        // rounding the sum once lands on the same sample as the unsplit beat.
+        constexpr bool widerU0 = std::numeric_limits<long double>::digits
+                               > std::numeric_limits<double>::digits;
+        const double expectedU0 = widerU0 ? 0.3 : std::nextafter (0.3, 1.0);
+        check (bitsU0 (singleU0) == bitsU0 (0.3) && ceilU0 (singleU0) == 13230
+                   && bitsU0 (addedU0) == bitsU0 (expectedU0)
+                   && ceilU0 (addedU0) == (widerU0 ? 13230 : 13231)
+                   && bitsU0 (canonU0 (addedU0)) == bitsU0 (singleU0)
+                   && ceilU0 (canonU0 (addedU0)) == 13230
                    && twoExactU0 == 98914 && twoHitsU0 == 4444,
-               "U40 on this compiler the projection's extended precision is the double's, so nothing rescues the tempo grid",
-               "sizeof (long double) == sizeof (double) == " + juce::String ((int) sizeof (long double))
-                   + ", so the long double accumulation at GuerreroProjection.cpp:81-99 is the double's arithmetic"
-                     " and the narrowing at :100 loses nothing. It still matters which term is divided first: one"
-                     " region gives (0.75 * 60.0) / 150.0 = " + juce::String (singleU0, 17) + " (the nearest double"
-                     " to 0.3, ceil " + juce::String ((int) ceilU0 (singleU0)) + "), while a second marker at beat"
-                     " 0.25 makes it add 0.1 + 0.2 = " + juce::String (addedU0, 17) + " (ceil "
-                   + juce::String ((int) ceilU0 (addedU0)) + ", written \"" + writeU0 (addedU0) + "\" which reads"
-                     " back as ceil " + juce::String ((int) ceilU0 (canonU0 (addedU0))) + "). A redundant tempo"
-                     " marker - same bpm, changes nothing musically - moves the onset by a sample and then a save"
-                     " moves it back. Over two-region maps on the quarter grid the same test finds "
-                   + juce::String (twoHitsU0) + " straddling times among " + juce::String (twoExactU0)
-                   + " that are exact sample counts.");
+               "U40 a redundant tempo marker rounds according to the accumulator precision",
+               "long double bits " + juce::String (std::numeric_limits<long double>::digits)
+                   + ", single " + juce::String (singleU0, 17) + ", split " + juce::String (addedU0, 17)
+                   + ", binary64 grid straddles " + juce::String (twoHitsU0)
+                   + " of " + juce::String (twoExactU0));
 
         // Five: the survivor. A text straddle only matters where the engine's own window moves with it.
         const double vU0 = survVU0;
@@ -3093,11 +3106,17 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             }
         };
         auto peakU1 = [] (const std::vector<float>& b) { double m = 0.0;
-            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i])); return m; };
+            for (size_t i = 0; i < b.size(); ++i) m = juce::jmax (m, (double) std::abs (b[i]));
+            return m;
+        };
         auto diffU1 = [] (const std::vector<float>& a, const std::vector<float>& b) { double m = 0.0;
-            for (size_t i = 0; i < a.size(); ++i) m = juce::jmax (m, (double) std::abs (a[i] - b[i])); return m; };
+            for (size_t i = 0; i < a.size(); ++i) m = juce::jmax (m, (double) std::abs (a[i] - b[i]));
+            return m;
+        };
         auto ndiffU1 = [] (const std::vector<float>& a, const std::vector<float>& b) { int c = 0;
-            for (size_t i = 0; i < a.size(); ++i) if (! upic::exactlyEqual (a[i], b[i])) ++c; return c; };
+            for (size_t i = 0; i < a.size(); ++i) if (! upic::exactlyEqual (a[i], b[i])) ++c;
+            return c;
+        };
 
         ScoreViewBar timeBar;
         int timeWrites = 0;

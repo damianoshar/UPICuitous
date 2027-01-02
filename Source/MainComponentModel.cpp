@@ -386,7 +386,6 @@ bool MainComponent::prepareWaveEdit()
     const auto ids = score.getSelectedArcs();
     if (ids.empty()) return true;
 
-    bool forked = false;
     bool changed = false;
     {
         const juce::ScopedLock l(dataLock);
@@ -445,7 +444,6 @@ bool MainComponent::prepareWaveEdit()
             copy.name = name;
             waveforms.push_back(copy);
             document.selection().wave = newId;
-            forked = true;
             changed = true;
         }
 
@@ -695,8 +693,7 @@ bool MainComponent::convertAs (int op)
                     else
                     {
                         // the space the first selected arc is played in
-                        int spaceIndex = 0;
-                        for (const auto* a : arcs) { spaceIndex = juce::jlimit (0, 3, a->space); break; }
+                        const int spaceIndex = juce::jlimit (0, 3, arcs.front()->space);
                         auto& def = page.spaceDefs[(size_t) spaceIndex];
                         def.editable = true;
                         def.points = std::move (unique);

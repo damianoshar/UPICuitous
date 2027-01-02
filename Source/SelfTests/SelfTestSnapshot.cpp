@@ -6,6 +6,7 @@
 #include "SelfTestAccess.h"
 #include "../AllocCounter.h"
 #include "../PageCodec.h"
+#include "../ScoreChromeTheme.h"
 #include "../EnvelopeCodec.h"
 #include "../WaveformCodec.h"
 #include "../SampleCodec.h"
@@ -417,8 +418,13 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     sc->setStickiness (1.0);
                     me->setText ("12", juce::dontSendNotification); me->onTextChange();
                     re->setText ("0", juce::dontSendNotification); re->onTextChange();
-                    SelfTestAccess::commitLine (*sc, { sc->getWidth() * 0.15f, sc->getHeight() * 0.25f },
-                                            { sc->getWidth() * 0.75f, sc->getHeight() * 0.80f });
+                    const auto drawTestLine = [&]
+                    {
+                        const auto bounds = sc->getLocalBounds().toFloat();
+                        SelfTestAccess::commitLine (*sc, bounds.getRelativePoint (0.15f, 0.25f),
+                                                         bounds.getRelativePoint (0.75f, 0.80f));
+                    };
+                    drawTestLine();
                     const auto sieved = SelfTestAccess::lastArcFreqs (*sc);
                     bool allC = ! sieved.empty();
                     for (double f : sieved)
@@ -436,8 +442,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
 
                     sb->setToggleState (false, juce::dontSendNotification); sb->onClick();
                     check (! sc->getSieveOn(), "unchecking the Sieve box turns the sieve off");
-                    SelfTestAccess::commitLine (*sc, { sc->getWidth() * 0.15f, sc->getHeight() * 0.25f },
-                                            { sc->getWidth() * 0.75f, sc->getHeight() * 0.80f });
+                    drawTestLine();
                     const auto freeFreqs = SelfTestAccess::lastArcFreqs (*sc);
                     bool anyNonC = false;
                     for (double f : freeFreqs)
@@ -1972,12 +1977,28 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                   && zonePx.getGreen() >= 52 && zonePx.getGreen() <= 64
                   && zonePx.getBlue() >= 66 && zonePx.getBlue() <= 84,
                   "v1.2 sieve zone painted (translucent)", zonePx.toString());
-            // centre scrub line (inside the zone's time range)
-            const auto stripPx = img.getPixelAt((int) (px + pw * 0.30f),
-                                                 (int) (py + phh * 0.5f - 7.0f));
-            check(stripPx.getRed() >= 42 && stripPx.getRed() <= 56
-                  && stripPx.getBlue() >= 76 && stripPx.getBlue() <= 92,
-                  "centre scrub line painted", stripPx.toString());
+            // The centre line can coincide with a sieve guide. Sample on
+            // plain canvas beyond the zone, away from the guide and labels.
+            // A half-pixel origin splits the grip across two raster rows.
+            const int gripY = (int) (py + phh * 0.5f - 7.0f);
+            const auto gripInk = juce::Colour (upic::score_chrome_theme::look().scrubGrip);
+            int gripSamples = 0;
+            for (int i = 0; i < 21; ++i)
+            {
+                const int x = (int) (px + pw * (0.62f + 0.007f * (float) i));
+                const auto base = img.getPixelAt (x, gripY - 1);
+                const auto expected = base.overlaidWith (gripInk);
+                const auto a = img.getPixelAt (x, gripY);
+                const auto b = img.getPixelAt (x, gripY + 1);
+                if (base == img.getPixelAt (x, gripY + 2)
+                    && expected.getBlue() > base.getBlue() + 10
+                    && std::abs (a.getRed() + b.getRed() - base.getRed() - expected.getRed()) <= 3
+                    && std::abs (a.getGreen() + b.getGreen() - base.getGreen() - expected.getGreen()) <= 3
+                    && std::abs (a.getBlue() + b.getBlue() - base.getBlue() - expected.getBlue()) <= 3)
+                    ++gripSamples;
+            }
+            check (gripSamples >= 11, "centre scrub line painted",
+                   juce::String (gripSamples) + " of 21 samples");
             // v1.33.3: the whole window uses one dark surface. Pure
             // black sections made the cards look like they left holes
             // and shadows wherever the background showed through.

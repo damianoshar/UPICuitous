@@ -188,7 +188,7 @@ public:
         juce::Path p; bool first = true;
         for (int i = 0; i < n; ++i)
         {
-            float x = plot.getX() + (float)i / n * plot.getWidth();
+            float x = plot.getX() + (float)i / (float)n * plot.getWidth();
             float y = plot.getCentreY() - w->samples[(size_t)i] * plot.getHeight() * 0.48f;
             if (first) { p.startNewSubPath(x, y); first = false; } else p.lineTo(x, y);
         }
@@ -365,14 +365,14 @@ private:
         const int n = (int) w->samples.size();
         if (n <= 0) return;
         // brush: set samples around x with cosine falloff, y from mouse
-        float fx = (pos.x - plot.getX()) / plot.getWidth() * n;
+        float fx = (pos.x - plot.getX()) / plot.getWidth() * (float) n;
         float v = -(pos.y - plot.getCentreY()) / (plot.getHeight() * 0.48f);
         v = juce::jlimit(-1.0f, 1.0f, v);
         int c = (int) fx;
         int rad = juce::jmax(1, n / 128);
         for (int d = -rad; d <= rad; ++d)
         {
-            float fall = 0.5f * (1.0f + std::cos(juce::MathConstants<float>::pi * d / (rad + 1)));
+            float fall = 0.5f * (1.0f + std::cos(juce::MathConstants<float>::pi * (float) d / (float) (rad + 1)));
             int idx = (c + d + n * 4) % n;
             w->samples[(size_t)idx] = w->samples[(size_t)idx] * (1.0f - fall) + v * fall;
         }

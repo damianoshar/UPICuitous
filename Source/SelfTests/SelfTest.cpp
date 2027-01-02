@@ -24,6 +24,12 @@ void* operator new[] (std::size_t n)
 
 void operator delete (void* p) noexcept { std::free (p); }
 void operator delete[] (void* p) noexcept { std::free (p); }
+// Some Clang configurations omit these declarations from <new> even
+// though other objects linked into this executable may use sized delete.
+#if ! defined (__cpp_sized_deallocation)
+void operator delete (void*, std::size_t) noexcept;
+void operator delete[] (void*, std::size_t) noexcept;
+#endif
 void operator delete (void* p, std::size_t) noexcept { std::free (p); }
 void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
 

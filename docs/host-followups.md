@@ -8,14 +8,14 @@ M33 moves rendering, preparation, voice storage, input and transport state into 
 
 The first window requests editor content from the processor, which supplies the presentation factory. The editor adopts the existing piece and playhead. After this handoff the processor keeps the editor content alive across window closures, so future edits, state loads and the latency callback reach the same model. The adapter in `PluginPresentation.cpp` is the production plugin file that includes the desktop shell. The host still defaults to internal transport. The headless rendering test starts that transport through a fixture.
 
-M34 moves the host fixtures to `SelfTests/HostTestAccess.h`. The screenshot harness can open a piece, inspect a page, seek and request a preview in shipping builds. Development fixtures also exercise the production projection functions. The standalone shell keeps its controls and editor layout. Integration tests that construct the shell still rebuild when its header changes.
+M34 moves the host fixtures to `SelfTests/HostTestAccess.h`. The screenshot harness can open a piece, inspect a page, seek and request a preview in shipping builds. Development fixtures also exercise the production projection functions. The standalone shell keeps its controls and editor layout. The visual suites construct real windows through `SelfTests/TestWindow.h`. Tests that access shell internals still rebuild when its header changes.
 
 | Measure | Branch base 4bdfa4f | After extraction |
 | --- | ---: | ---: |
 | Lines in MainComponent.h | 2850 | 2270 |
 | Public or private methods with a ForTest suffix | 48 | 0 |
-| Files directly including MainComponent.h in Source and Plugin | 84 | 78 |
-| Direct includes from Source/SelfTests | 68 | 62 |
+| Files directly including MainComponent.h in Source and Plugin | 84 | 71 |
+| Direct includes from Source/SelfTests | 68 | 55 |
 
 The header forward-declares the runtime. Changes to callback implementation stay in `ApplicationAudio.cpp`. DSP, cursor, pitch and tuning checks compile in `SelfTestEngineCore.cpp` without the desktop header. Boundary rules B13 and B14 check the plugin and shell includes and prevent fixture methods from returning to the shell.
 
@@ -74,3 +74,32 @@ PowerShell 7 and Windows PowerShell. The Windows workflow's packaging steps
 passed locally. The verifier rejected eight invalid cases, including an
 unsigned archive presented for signed verification. Trusted signing, native
 macOS and physical two-device validation remain outstanding.
+
+## Cross-platform host checks
+
+The window fixture moved six visual suites and the test runner off
+`MainComponent.h`. Following local includes through Source and Plugin, 61 of
+117 translation units now depend on the shell, down from 68 at 470e2fa.
+The plugin audio check drives preparation and release through JUCE's
+`AudioSource` interface and observes the session's own runtime.
+
+The GCC Release build without the optional Guerrero engine passed 6,414 checks
+under Xvfb on Ubuntu 24.04. It used the real bank-sheet renderer, counted
+each of 42 chip colours on one sheet and found zero pixels of the last chip
+on the first sheet. The scrub probe measures the theme colour across adjacent
+rows outside the sieve zone. U40 checks both the platform's accumulator
+precision and the original binary64 grid of 98,914 exact sample times.
+
+The Linux warning checks covered the host with the optional engine enabled
+using GCC and Clang. Composition Lab and generated headers remain outside the
+host cleanup. GCC reported serial link-time optimization. The container had
+no physical ALSA sequencer. A separate multicast run used two Linux containers
+on a bridge with no default routes. Both endpoints started at 3.002 seconds
+and handled one seek and one stop. This leaves physical device latency untested.
+
+Windows Release passed 7,226 checks on repeat. The first run of this binary
+measured a 13.69x ratio for 4,000 versus 400 simultaneous 20-point arcs,
+above the 13x threshold. The repeat measured 11.13x with no threshold changes.
+With 1,000 points per arc the repeat measured 99.24 ms per 10.67 ms block.
+The plugin passed 67 smoke checks, the independent session test and pluginval
+at strictness 5. The Windows ZIP remains unsigned.

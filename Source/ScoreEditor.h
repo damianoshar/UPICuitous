@@ -102,7 +102,7 @@ public:
 
     // R5.4: the editing tools are held by pointer, so the destructor is
     // defined in the .cpp (where the tools' bodies are).
-    ~ScoreEditor();
+    ~ScoreEditor() override;
 
     // v1.33: dragging a zone - moving it, or resizing it by an edge or a
     // corner. The Zone tool used to let you draw a zone and delete it, but

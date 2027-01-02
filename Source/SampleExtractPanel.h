@@ -402,9 +402,10 @@ public:
                 lo = juce::jmin (lo, signal[i]);
                 hi = juce::jmax (hi, signal[i]);
             }
-            const float y0 = mid - hi * amp;
-            const float y1 = mid - lo * amp;
-            g.drawLine ((float) wave.getX() + px, y0, (float) wave.getX() + px, y1, 1.0f);
+            const float x = (float) wave.getX() + (float) px;
+            const float y0 = (float) mid - hi * amp;
+            const float y1 = (float) mid - lo * amp;
+            g.drawLine (x, y0, x, y1, 1.0f);
         }
     }
 

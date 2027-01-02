@@ -61,8 +61,7 @@ namespace compositionlab::ui
 
         void setText (const juce::String& text, bool sendNotification = false)
         {
-            editor.setText (text, sendNotification ? juce::sendNotificationSync
-                                                   : juce::dontSendNotification);
+            editor.setText (text, sendNotification);
         }
 
         juce::String getText() const { return editor.getText().trim(); }

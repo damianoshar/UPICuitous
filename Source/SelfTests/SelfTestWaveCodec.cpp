@@ -70,14 +70,6 @@ namespace
     {
         return decode (juce::JSON::parse (json), fallbackId);
     }
-
-    // An object with one property - for the values JSON cannot carry (a NaN).
-    juce::var objectWith (const char* key, const juce::var& value)
-    {
-        auto* o = new juce::DynamicObject();
-        o->setProperty (key, value);
-        return juce::var (o);
-    }
 }
 
 void upic::runWaveCodecChecks (upic::SelfTest& t)

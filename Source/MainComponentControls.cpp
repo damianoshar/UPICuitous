@@ -3749,7 +3749,7 @@ void MainComponent::showReferenceLayers()
                 view.onionEnabled = true;
             }
             else if (item >= firstOnionOpacity && item < firstOnionOpacity + (int) percentages.size())
-                view.opacity = percentages[(size_t) (item - firstOnionOpacity)] / 100.0f;
+                view.opacity = (float) percentages[(size_t) (item - firstOnionOpacity)] / 100.0f;
             else if (item >= firstImageOpacity && item < firstImageOpacity + (int) percentages.size())
                 safe->score.setUnderlayOpacity (percentages[(size_t) (item - firstImageOpacity)] / 100.0);
             else if (item == loadImage) safe->chooseReferenceImage();

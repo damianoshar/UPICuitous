@@ -2181,7 +2181,7 @@ void MainComponent::resized()
     // sidebar can buy a whole card.
     const int sidebarW = (hintsOn && sidebarRoom)
                            ? juce::jlimit (resp::hintsMinWidth, resp::hintsMaxWidth,
-                                           (int) std::lround (getWidth()
+                                           (int) std::lround ((float) getWidth()
                                                * (float) resp::hintsWidthPercent
                                                / 100.0f))
                            : 0;
@@ -3296,7 +3296,6 @@ void MainComponent::layoutOverlays (float s)
     // M40: the workbench is a right sidebar, not a full-window cover. When it
     // is visible the shell surfaces take the left area and the workbench gets
     // the right column; when it is closed everything uses the full window.
-    const int sidebarW = workbenchSidebarWidth();
     auto shellArea = shellContentBounds();
     freqTableEd.setBounds (shellArea);
     ampTableEd.setBounds (shellArea);
@@ -3334,6 +3333,7 @@ void MainComponent::layoutOverlays (float s)
 
     // P2/H9 M1: the Guerrero workbench sidebar.
 #if GUERRERO_INTEGRATION
+    const int sidebarW = workbenchSidebarWidth();
     workbenchSplitter.setVisible (sidebarW > 0);
     if (sidebarW > 0)
     {

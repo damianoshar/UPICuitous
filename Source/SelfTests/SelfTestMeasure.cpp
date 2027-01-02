@@ -326,8 +326,8 @@ void upic::runMeasureChecks (upic::SelfTest& t)
         Rig rig;
         rig.ed.setTool (ScoreEditor::Measure);
         const auto pA = screenAt (rig.ed, 1.0, 220.0);
-        const auto pOut = juce::Point<float> (rig.ed.getWidth() + 500.0f,
-                                              rig.ed.getHeight() + 500.0f);
+        const auto pOut = juce::Point<float> ((float) rig.ed.getWidth() + 500.0f,
+                                              (float) rig.ed.getHeight() + 500.0f);
         down (rig.ed, pA);
         drag (rig.ed, pOut, pA);
         const auto b = ScoreTestAccess::measureB (rig.ed);

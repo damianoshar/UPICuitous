@@ -2215,15 +2215,8 @@ void upic::runScoreRenderChecks (SelfTest& t)
         std::vector<upic::Waveform> many;
         std::vector<juce::Colour> manyPalette;
         {
-            // The lead sheet is counted by the loose scan that reads the rest of the page,
-            // and that scan stops at the first palette colour within 24 of a pixel's bytes -
-            // so colours that sit near one another, or near the white paper, report one chip
-            // twice and lose another. The first palette here (red over the bytes of the index)
-            // put three chips near the paper, the second spread hues nine degrees apart and
-            // lost twenty-three items to its own neighbours. So walk a grid at 48-byte steps
-            // and take a colour only when it is 24 clear, in at least one channel, of every
-            // colour the sheet already spends pixels on: the paper, the type, the two rules,
-            // the ink, and the two envelope chips.
+            // Keep the 40 chips distinct from the paper, rules, ink
+            // and the two envelope colours.
             const std::vector<juce::Colour> structural {
                 juce::Colour (0xffffffff), juce::Colour (0xff000000),
                 juce::Colour (0xffb7b7b7), juce::Colour (0xffcccccc),
@@ -2240,7 +2233,9 @@ void upic::runScoreRenderChecks (SelfTest& t)
                     (juce::uint8) (40 + 48 * (i % 5)),
                     (juce::uint8) (40 + 48 * ((i / 5) % 5)),
                     (juce::uint8) (40 + 48 * (i / 25)));
-                bool taken = false;
+                // Antialiased black ink can produce any grey, including
+                // exact #585858 on Linux. Only chromatic chips identify items.
+                bool taken = c.getRed() == c.getGreen() && c.getGreen() == c.getBlue();
                 for (const juce::Colour& p : structural)
                     taken = taken || near (c, p);
                 for (const juce::Colour& p : manyPalette)
@@ -2252,29 +2247,9 @@ void upic::runScoreRenderChecks (SelfTest& t)
                 manyPalette.push_back (c);
             }
         }
-        juce::Image over = MainComponent::bankSheetImage (many, envs);
-        const Stats stOver = scan (over, manyPalette);
-        int seen = 0;
-        for (const int n : stOver.chips) if (n > 8) ++seen;
-        check (over.getWidth() == bankW && over.getHeight() == bankH
-                   && seen >= 6 && seen < (int) many.size(),
-               "U12 an overfull bank leads with one sheet of the grid",
-               juce::String (seen) + " of " + juce::String ((int) many.size()) + " drawn");
-        check (stOver.chips.back() <= 2 && stOver.bottom < over.getHeight() - 100,
-               "U12 the bank sheet stops above its footer",
-               juce::String (stOver.chips.back()) + " chips of the last wave, ink to row "
-                   + juce::String (stOver.bottom));
-
-        // U12c: the rest of the bank is on paper, not in a footnote. Every item is
-        // looked for across the whole run by its own chip, so a sheet that carried
-        // an item twice (the reused paper showing through) or lost one fails here.
-        // Telling the sheets apart cannot use the tolerant scan: a chip is a rounded
-        // thirteen-pixel square, so its rim is a blend of the item's colour with the
-        // paper, and a blend of one chip can fall inside 24 bytes of a different
-        // chip that is not on that sheet - which reported three items on two sheets
-        // each while losing none. The sheet is a lossless image held in memory here,
-        // so the honest count is the byte-exact one: an item's own colour appears on
-        // one sheet and nowhere else on the page.
+        // A rounded chip's rim can blend into another chip's tolerance
+        // range. Use exact interior colours for both the lead sheet and
+        // the complete run, which are lossless images in memory.
         const auto exactChips = [] (const juce::Image& img,
                                     const std::vector<juce::Colour>& colours)
         {
@@ -2288,6 +2263,20 @@ void upic::runScoreRenderChecks (SelfTest& t)
                 }
             return hits;
         };
+        juce::Image over = MainComponent::bankSheetImage (many, envs);
+        const Stats stOver = scan (over, {});
+        const auto leadHits = exactChips (over, manyPalette);
+        int seen = 0;
+        for (const int n : leadHits) if (n > 8) ++seen;
+        check (over.getWidth() == bankW && over.getHeight() == bankH
+                   && seen >= 6 && seen < (int) many.size(),
+               "U12 an overfull bank leads with one sheet of the grid",
+               juce::String (seen) + " of " + juce::String ((int) many.size()) + " drawn");
+        check (leadHits.back() == 0 && stOver.bottom < over.getHeight() - 100,
+               "U12 the bank sheet stops above its footer",
+               juce::String (leadHits.back()) + " chips of the last wave, ink to row "
+                   + juce::String (stOver.bottom));
+
         const int need = MainComponent::bankSheetCount (many, envs);
         check (need >= 2 && MainComponent::bankSheetCount (waves, envs) == 1
                    && MainComponent::bankSheetCount ({}, {}) == 1,
@@ -2347,7 +2336,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "U12c the bank run paints the sheets it counted",
                juce::String (painted) + " painted of " + juce::String (need)
                    + " counted, " + juce::String (sized) + " of them A4");
-        check (once == (int) allPalette.size() && twice == 0 && missed == 0,
+        check (once == 42 && allPalette.size() == 42 && twice == 0 && missed == 0,
                "U12c every bank item is drawn on exactly one sheet",
                juce::String (once) + " once, " + juce::String (twice) + " twice, "
                    + juce::String (missed) + " missing"

@@ -301,7 +301,7 @@ public:
             return;
         }
 
-        if (e.position.y < m.listTop) return;
+        if (e.position.y < (float) m.listTop) return;
         pressedInList = true;
         dragContent = false;
         scrollDragStartY = pos.y;
@@ -314,7 +314,7 @@ public:
         {
             if (r.kind == Row::group) { y += m.headH; continue; }
 
-            if (y <= localY && localY < y + m.rowH)
+            if ((float) y <= localY && localY < (float) (y + m.rowH))
             {
                 // the controls first (they are on the right)
                 int x = viewWidth() - m.pad;
@@ -322,14 +322,14 @@ public:
                 {
                     const int w = (int) std::lround (96.0f * m.s);
                     x -= w;
-                    if (e.position.x >= x) { chooseMode (r); return; }
+                    if (e.position.x >= (float) x) { chooseMode (r); return; }
                     x -= (int) std::lround (6.0f * m.s);
                 }
                 if (r.showReverse)
                 {
                     const int w = (int) std::lround (18.0f * m.s);
                     x -= w;
-                    if (e.position.x >= x)
+                    if (e.position.x >= (float) x)
                     {
                         if (onReverseToggled) onReverseToggled (r.page, r.arcId, ! r.reversed);
                         return;
@@ -350,13 +350,13 @@ public:
     {
         // a double click on the page chip jumps to that page
         const auto m = metrics();
-        if (e.position.y < m.listTop) return;
+        if (e.position.y < (float) m.listTop) return;
         const float localY = e.position.y + (float) scrollOffset;
         int y = m.listTop;
         for (const auto& r : rows)
         {
             if (r.kind == Row::group) { y += m.headH; continue; }
-            if (y <= localY && localY < y + m.rowH)
+            if ((float) y <= localY && localY < (float) (y + m.rowH))
             {
                 if (onPageClicked) onPageClicked (r.page);
                 return;
@@ -472,7 +472,7 @@ private:
         const auto r = getLocalBounds();
         // v1.33: the floor is 0.8 - the list lives beside the canvas, which is
         // short in landscape, and a smaller scale clipped the column text
-        return juce::jlimit (0.8f, 2.0f, r.getHeight() / 620.0f);
+        return juce::jlimit (0.8f, 2.0f, (float) r.getHeight() / 620.0f);
     }
 
     int controlWidth (float s) const

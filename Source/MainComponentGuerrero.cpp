@@ -62,22 +62,6 @@ namespace
         }
         return upic::projectCompositionThreads (c, pageSeconds);
     }
-
-    juce::String projectionLabel (upic::GuerreroProjectionKind kind)
-    {
-        switch (kind)
-        {
-            case upic::GuerreroProjectionKind::form:
-                return "Project the Guerrero form";
-            case upic::GuerreroProjectionKind::events:
-                return "Project the Guerrero events (approximate)";
-            case upic::GuerreroProjectionKind::none:
-            case upic::GuerreroProjectionKind::adopted:
-            case upic::GuerreroProjectionKind::threads:
-                break;
-        }
-        return "Project the Guerrero composition";
-    }
 }
 
 upic::GuerreroHostMaterial MainComponent::currentGuerreroMaterial() const

@@ -651,7 +651,7 @@ namespace upic
             if (const auto* icon = upic::buttonIcons::toolDrawable (box))
             {
                 const float sz = (float) juce::jlimit (10, 17, height - 8);
-                icon->drawWithin (g, { 6.0f, (height - sz) * 0.5f, sz, sz },
+                icon->drawWithin (g, { 6.0f, ((float) height - sz) * 0.5f, sz, sz },
                                   juce::RectanglePlacement::centred, box.isEnabled() ? 1.0f : 0.4f);
             }
         }
@@ -802,7 +802,7 @@ namespace upic
                 {
                     // the group's chevron: down when the group is open,
                     // right when it is closed.
-                    const float top = ((float) button.getHeight() - indicatorW) * 0.5f;
+                    const float top = ((float) button.getHeight() - (float) indicatorW) * 0.5f;
                     const float x = 3.0f;
                     const float w = (float) indicatorW;
                     juce::Path p;

@@ -40,7 +40,7 @@ public:
         int uses = 0;
         // WP7: the user library's assets carry the file they live in (the
         // piece's own assets have none - they are the piece's).
-        juce::String fileName;
+        juce::String fileName {};
     };
 
     // WP7: where the list comes from. The piece's bank is the working set;

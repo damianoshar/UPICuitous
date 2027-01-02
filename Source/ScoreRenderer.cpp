@@ -71,7 +71,7 @@ namespace upic
         //
         // Returns nothing when the page has no grain, which is every page
         // written before v1.32, and the canvas paints the plain polyline.
-        std::vector<ArcPoint> grainStaircase (const std::vector<ArcPoint>& pts,
+        static std::vector<ArcPoint> grainStaircase (const std::vector<ArcPoint>& pts,
                                               int divisions, double onePixelOfTime)
         {
             std::vector<ArcPoint> out;
@@ -150,7 +150,7 @@ namespace upic
         // crossings closer than this because the raster cannot show them. Both
         // the arc body and the overlays that mark an arc need the same number,
         // so it is read from the mapper here rather than written out twice.
-        double onePixelOfTime (const State& s)
+        static double onePixelOfTime (const State& s)
         {
             return s.mapper.durationSec / juce::jmax (0.001, s.mapper.timeZoom)
                                     / juce::jmax (1.0, (double) s.mapper.plot.getWidth());
@@ -167,7 +167,7 @@ namespace upic
         // The grain is an argument because the onion skin needs a different page's:
         // a ghost is shown so a composer can hear the next page against this one,
         // and the divisions that make it are that page's own.
-        std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts, int grain)
+        static std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts, int grain)
         {
             if (grain <= 0 || pts.empty ()) return pts;
 
@@ -179,7 +179,7 @@ namespace upic
             return steps;
         }
 
-        std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts)
+        static std::vector<ArcPoint> paintedArc (const State& s, const std::vector<ArcPoint>& pts)
         {
             return paintedArc (s, pts, s.page != nullptr ? s.page->pitchGrain : 0);
         }

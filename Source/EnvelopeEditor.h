@@ -254,7 +254,7 @@ public:
         p.startNewSubPath(plot.getX(), plot.getBottom());
         for (int i = 0; i <= 200; ++i)
         {
-            float t = i / 200.0f;
+            float t = (float) i / 200.0f;
             float v = e->valueAt(t);
             p.lineTo(toPixel({ t, v }, plot));
         }
@@ -266,7 +266,7 @@ public:
         juce::Path l; bool f = true;
         for (int i = 0; i <= 200; ++i)
         {
-            float t = i / 200.0f;
+            float t = (float) i / 200.0f;
             float v = e->valueAt(t);
             juce::Point<float> q = toPixel({ t, v }, plot);
             if (f) { l.startNewSubPath(q); f = false; } else l.lineTo(q);

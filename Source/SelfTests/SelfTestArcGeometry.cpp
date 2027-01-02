@@ -80,7 +80,7 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         const double slope = std::log (3.0);
         std::vector<float> sweep ((size_t) rate);
         for (size_t i = 0; i < sweep.size(); ++i)
-            sweep[i] = (float) (0.5 * std::sin (2.0 * kPi * startHz / slope * std::expm1 (slope * i / rate)));
+            sweep[i] = (float) (0.5 * std::sin (2.0 * kPi * startHz / slope * std::expm1 (slope * (double) i / rate)));
 
         Options options { 150.0, 900.0, -50.0, 0 };
         const auto go = [] (int) { return true; };

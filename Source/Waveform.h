@@ -25,7 +25,7 @@ namespace upic
         // applied - the preset IS 1024 samples, so leaving the rest of the
         // old table behind would be a half-replaced wave.
         void makeSine()      { samples.assign((size_t) kWaveSize, 0.0f); for (int i = 0; i < kWaveSize; ++i) samples[(size_t)i] = (float) std::sin(2.0 * juce::MathConstants<double>::pi * i / kWaveSize); }
-        void makeSaw()       { samples.assign((size_t) kWaveSize, 0.0f); for (int i = 0; i < kWaveSize; ++i) samples[(size_t)i] = 2.0f * i / kWaveSize - 1.0f; }
+        void makeSaw()       { samples.assign((size_t) kWaveSize, 0.0f); for (int i = 0; i < kWaveSize; ++i) samples[(size_t)i] = 2.0f * (float) i / kWaveSize - 1.0f; }
         void makeSquare()    { samples.assign((size_t) kWaveSize, 0.0f); for (int i = 0; i < kWaveSize; ++i) samples[(size_t)i] = (i < kWaveSize/2) ? 1.0f : -1.0f; }
         void makeTriangle()  { samples.assign((size_t) kWaveSize, 0.0f); for (int i = 0; i < kWaveSize; ++i) { float p = (float)i / kWaveSize; samples[(size_t)i] = p < 0.25f ? p*4.0f : (p < 0.75f ? 2.0f - p*4.0f : p*4.0f - 4.0f); } }
         void makeNoise(unsigned seed = 22222) { samples.assign((size_t) kWaveSize, 0.0f); juce::Random r((int)seed + id*101); for (auto& s : samples) s = r.nextFloat() * 2.0f - 1.0f; }
@@ -35,7 +35,7 @@ namespace upic
             juce::Random r((int)seed + id*77);
             constexpr int kParts = 12;
             float v[kParts+1]; for (int i=0;i<=kParts;++i) v[i]=r.nextFloat()*2-1;
-            for (int i=0;i<kWaveSize;++i){ float p=(float)i/kWaveSize*kParts; int k=(int)p; float f=p-k; float a=v[k],b=v[(k+1)%(kParts+1)]; samples[(size_t)i]=a+(b-a)*(f*f*(3-2*f)); }
+            for (int i=0;i<kWaveSize;++i){ float p=(float)i/kWaveSize*kParts; int k=(int)p; float f=p-(float)k; float a=v[k],b=v[(k+1)%(kParts+1)]; samples[(size_t)i]=a+(b-a)*(f*f*(3-2*f)); }
         }
         void normalize()
         {

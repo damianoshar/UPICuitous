@@ -4785,7 +4785,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                                 && attack.pitch == original.pitch && attack.sourceCurveId == threadId
                                 && attack.voiceId == original.voiceId && ! attack.rhythmicProvenance.has_value();
                         }
-                    const auto schedule = upic::buildGuerreroSchedule (rhythmDoc.composition(), {48000.0});
+                    upic::GuerreroScheduleOptions rhythmOptions;
+                    rhythmOptions.sampleRate = 48000.0;
+                    const auto schedule = upic::buildGuerreroSchedule (rhythmDoc.composition(), rhythmOptions);
                     t.check (exact && materialPreview.contains ("6 event(s)") && schedule.success
                                  && schedule.commands.size() == 12 && rhythmDoc.identity() != initialIdentity,
                              "Assigned rhythm: reopening C produces the previewed six exact attacks in the schedule", status);

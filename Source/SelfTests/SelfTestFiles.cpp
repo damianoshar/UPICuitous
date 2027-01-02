@@ -1004,6 +1004,7 @@ void upic::runExportChecks (upic::SelfTest& t)
         constexpr double kDataBound = 4294967295.0 - 65536.0; // the byte clause, UpicEngine.h:634
         constexpr double kFrameClause = 2147483647.0;         // the frame clause, :633
         const double stereoBound = (double) (juce::int64) (kDataBound / 4.0); // 16-bit stereo -> 4 bytes/frame
+        const auto stereoBytes = (juce::int64) stereoBound * 4;
         const double monoBound = (double) (juce::int64) (kDataBound / 2.0);
         check (wavLengthFits (stereoBound, 2, 16) && ! wavLengthFits (stereoBound + 1.0, 2, 16)
                    && wavLengthFits (monoBound, 1, 16) && ! wavLengthFits (monoBound + 1.0, 1, 16)
@@ -1011,7 +1012,7 @@ void upic::runExportChecks (upic::SelfTest& t)
                    && ! wavLengthFits (kFrameClause + 1.0, 1, 8) && wavLengthFits (kFrameClause, 1, 8),
               "U34 the WAV ceiling that decides is the byte one, not the frame one the cast needs",
               "16-bit " + juce::String ((juce::int64) stereoBound) + " frames is the last stereo file the guard "
-                  + "accepts (" + juce::String ((juce::int64) (stereoBound * 4.0)) + " of "
+                  + "accepts (" + juce::String (stereoBytes) + " of "
                   + juce::String ((juce::int64) kDataBound) + " bytes) and mono " + juce::String ((juce::int64) monoBound)
                   + ", both under the frame clause's " + juce::String ((juce::int64) kFrameClause) + " by "
                   + juce::String ((juce::int64) (kFrameClause - stereoBound)) + " and "
@@ -1086,14 +1087,16 @@ void upic::runExportChecks (upic::SelfTest& t)
         const juce::int64 data = 1000 * 2 * 2;
         const juce::int64 overhead = wroteHdr ? (hdrTarget.getSize() - data) : -1;
         hdrTarget.deleteFile();
-        check (wroteHdr && overhead >= 44 && overhead < 4096 && stereoBound * 4.0 + overhead < 4294967296.0
-                   && 4294967296.0 - (stereoBound * 4.0 + overhead) < 65536.0 + 4096.0,
+        const auto fileBytes = stereoBytes + overhead;
+        const auto remainingBytes = (juce::int64 { 1 } << 32) - fileBytes;
+        check (wroteHdr && overhead >= 44 && overhead < 4096
+                   && remainingBytes > 0 && remainingBytes < 65536 + 4096,
               "U34 the 64 KiB the guard keeps back is the header the RIFF size field has to share its 32 bits with",
               "a 1,000 frame stereo file the app's own writer made is " + juce::String (data) + " bytes of samples "
                   + "under " + juce::String (hdrTarget.getFileName()) + " at " + juce::String (overhead)
-                  + " bytes of chunks; the guard allows " + juce::String ((juce::int64) (stereoBound * 4.0))
-                  + " data bytes, which with that header is " + juce::String ((juce::int64) (stereoBound * 4.0 + overhead))
-                  + " of file against the 4,294,967,295 the RIFF field can name - " + juce::String ((juce::int64) (4294967296.0 - (stereoBound * 4.0 + overhead)))
+                  + " bytes of chunks; the guard allows " + juce::String (stereoBytes)
+                  + " data bytes, which with that header is " + juce::String (fileBytes)
+                  + " of file against the 4,294,967,295 the RIFF field can name - " + juce::String (remainingBytes)
                   + " left, so the 65,536 at UpicEngine.h:634 is not a rounding, it is what keeps the size field from "
                   + "wrapping on the file the data field still says fits.");
 

@@ -4,6 +4,7 @@
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "../StandaloneAudioHost.h"
+#include "../ApplicationAudio.h"
 #include "../DeviceSettings.h"
 
 //==============================================================================
@@ -138,7 +139,8 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
 
     // --- the plugin opens no device ----------------------------------------
     {
-        auto mcHolder = std::make_unique<MainComponent> (true);   // plugin mode: no device
+        auto sessionAudio = std::make_shared<ApplicationAudio> (true);
+        auto mcHolder = std::make_unique<MainComponent> (true, sessionAudio);
         auto& mc = *mcHolder;
 
         auto* manager = SelfTestAccess::deviceManager (mc);
@@ -150,8 +152,15 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
 
         check (noDevice, "R7.2 the plugin opens no audio device");
         check (noChannels, "R7.2 the plugin asks the device manager for no channels");
-        check (dynamic_cast<juce::AudioSource*> (&mc) != nullptr,
-               "R7.2 the plugin drives the same audio source as the device");
+        // Exercise the AudioSource interface against the session-owned runtime.
+        // Constructing a second runtime in the editor would leave this one idle.
+        juce::AudioSource& source = mc;
+        source.prepareToPlay (256, 48000.0);
+        const bool prepared = sessionAudio->audioRuntime.audioIsPrepared()
+                           && upic::exactlyEqual (sessionAudio->audioSampleRate(), 48000.0);
+        source.releaseResources();
+        check (prepared && ! sessionAudio->audioRuntime.audioIsPrepared(),
+               "R7.2 the plugin editor prepares and releases the session audio runtime");
     }
 
     // --- the adapter's own contract ---------------------------------------
@@ -230,7 +239,8 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
 
     // --- the edge and the app ----------------------------------------------
     {
-        auto mcHolder = std::make_unique<MainComponent> (true);   // plugin mode: no device
+        auto sessionAudio = std::make_shared<ApplicationAudio> (true);
+        auto mcHolder = std::make_unique<MainComponent> (true, sessionAudio);
         auto& mc = *mcHolder;
         auto* host = SelfTestAccess::standaloneAudioHost (mc);
 
@@ -316,7 +326,8 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         check (! MainComponent::sessionSettingsArePersistent(),
                "UPIC-278 the selftest does not persist the session settings");
 
-        auto mcHolder = std::make_unique<MainComponent> (true);   // plugin mode: no device
+        auto sessionAudio = std::make_shared<ApplicationAudio> (true);
+        auto mcHolder = std::make_unique<MainComponent> (true, sessionAudio);
         auto& mc = *mcHolder;
 
         juce::Array<juce::MidiDeviceInfo> fakeDevices;
