@@ -7,20 +7,27 @@ name: PR Validation
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos_only:
+        description: Run only the macOS Release build and standalone tests
+        type: boolean
+        default: false
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: pr-${{ github.workflow }}-${{ github.ref }}
+  group: pr-${{ github.workflow }}-${{ github.ref }}-${{ inputs.macos_only && 'macos' || 'all' }}
   cancel-in-progress: true
 
 jobs:
   windows:
+    if: github.event_name != 'workflow_dispatch' || !inputs.macos_only
     uses: ./.github/workflows/windows.yml
 
   boundaries:
+    if: github.event_name != 'workflow_dispatch' || !inputs.macos_only
     # The dependency-boundary check (scripts/check-boundaries.ps1) needs no
     # build and no JUCE tree: it reads the project files and answers in two
     # seconds whether every source file is in every build. It used to run
@@ -42,6 +49,7 @@ jobs:
         run: ./scripts/check-boundaries.ps1
 
   android:
+    if: github.event_name != 'workflow_dispatch' || !inputs.macos_only
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -154,6 +162,7 @@ jobs:
           retention-days: 7
 
   linux:
+    if: github.event_name != 'workflow_dispatch' || !inputs.macos_only
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -314,9 +323,11 @@ jobs:
             tail -40 "$LOG"
             exit 1
           fi
+          grep -E '^SELFTEST SUMMARY: [0-9]+ checks, [0-9]+ passed, 0 failed$' "$LOG"
           echo "the selftest passed"
 
   security:
+    if: github.event_name != 'workflow_dispatch' || !inputs.macos_only
     runs-on: ubuntu-latest
     permissions:
       actions: read
