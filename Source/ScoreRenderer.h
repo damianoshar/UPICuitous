@@ -44,6 +44,9 @@ namespace upic
 {
     namespace score_render
     {
+        juce::Colour paletteColour (int index);
+        juce::Colour arcColour (const Page&, const Arc&, const std::vector<Waveform>*);
+
         struct ReferenceLayer
         {
             enum class Source { previous, next, page };

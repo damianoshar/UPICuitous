@@ -59,6 +59,8 @@ namespace upic
         auto* o = new juce::DynamicObject();
         if (p.id > 0 && p.id != positionalId) o->setProperty ("id", p.id);
         o->setProperty("duration", p.durationSec);
+        if (p.arcColourMode) o->setProperty ("arcColourMode", p.arcColourMode);
+        if (p.paletteShift) o->setProperty ("paletteShift", p.paletteShift);
         if (! upic::exactlyEqual (p.tempoBpm, 120.0)) o->setProperty("tempo", p.tempoBpm);
         o->setProperty("nextArcId", p.nextArcId);
         juce::Array<juce::var> arr;
@@ -163,6 +165,8 @@ namespace upic
         }
         p.durationSec = limits::clampFinite((double) v.getProperty("duration", 30.0),
                                           kMinPageSeconds, kMaxPageSeconds);
+        p.arcColourMode = juce::jlimit (0, 3, (int) v.getProperty ("arcColourMode", 0));
+        p.paletteShift = juce::jlimit (0, 11, (int) v.getProperty ("paletteShift", 0));
         p.tempoBpm    = limits::clampFinite((double) v.getProperty("tempo", 120.0), 20.0, 400.0);
         // v1.33.4 (L13): the file's own "next id" is only a suggestion -
         // it is checked against the arcs that are there (and against the

@@ -177,6 +177,8 @@ public:
                                                                (float) (viewWidth() - 2 * pad + 4), (float) rowH), 3.0f);
             }
 
+            g.setColour (r.colour);
+            g.fillRect (juce::jmax (0, pad - 5), y + 3, 3, rowH - 6);
             g.setFont (body);
             g.setColour (selected ? juce::Colour (upic::arc_list_theme::look().rowTitleSelected)
                                   : juce::Colour (upic::arc_list_theme::look().rowTitle));

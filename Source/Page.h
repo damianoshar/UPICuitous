@@ -90,6 +90,8 @@ namespace upic
         int id = 0;
 
         double durationSec = 30.0;
+        int arcColourMode = 0; // 0 waveform, 1 single, 2 sample slot, 3 arc ID
+        int paletteShift = 0;
         double tempoBpm    = 120.0; // musical time: beats per minute
         std::vector<Arc> arcs;
         int nextArcId = 1;
@@ -151,6 +153,7 @@ namespace upic
         bool operator== (const Page& other) const
         {
             return id == other.id && upic::exactlyEqual (durationSec, other.durationSec)
+                && arcColourMode == other.arcColourMode && paletteShift == other.paletteShift
                 && upic::exactlyEqual (tempoBpm, other.tempoBpm) && arcs == other.arcs
                 && nextArcId == other.nextArcId && zones == other.zones
                 && nextZoneId == other.nextZoneId && upic::exactlyEqual (pitchLo, other.pitchLo)

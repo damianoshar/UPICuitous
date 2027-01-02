@@ -3304,6 +3304,7 @@ void MainComponent::rebuildArcList()
             ArcListPanel::Row r;
             r.kind = ArcListPanel::Row::arc;
             r.arcId = a.id;
+            r.colour = upic::score_render::arcColour (pages[(size_t) f.first], a, &waveforms);
             r.page = f.first;
             r.mode = a.pitchMode;
             r.live = (a.mode == 2);

@@ -202,6 +202,7 @@ namespace upic
         // v1.31 (U1): the polyagogy settings travel with the piece
         o->setProperty("waveUse", a.waveUse);
         o->setProperty("modRate", a.modRate);
+        if (a.colour) o->setProperty ("colour", (juce::int64) *a.colour);
         o->setProperty("modDepth", a.modDepth);
         // v1.32: the discrete frequency space travels with the piece
         if (a.stepDivisions > 0) o->setProperty("sd", a.stepDivisions);
@@ -284,6 +285,10 @@ namespace upic
         // v1.31 (U1): the polyagogy settings (absent in older pieces ->
         // the classic oscillator)
         a.waveUse = juce::jlimit (0, 2, (int) v.getProperty ("waveUse", 0));
+        const auto colour = v.getProperty ("colour", juce::var {});
+        if ((colour.isInt() || colour.isInt64()) && (juce::int64) colour >= 0
+            && (juce::int64) colour <= std::numeric_limits<std::uint32_t>::max())
+            a.colour = (std::uint32_t) (juce::int64) colour;
         a.modRate  = limits::clampFinite ((double) v.getProperty ("modRate", 1.0), 0.01, 100.0);
         a.modDepth = limits::clampFinite ((double) v.getProperty ("modDepth", 0.0), 0.0, 1.0);
         // v1.32: the discrete frequency space (absent in older pieces ->

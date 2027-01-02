@@ -1351,6 +1351,49 @@ void MainComponent::showFileMenu (juce::Component* target)
         {
             const auto selectedId = score.getSelectedArc();
             const auto& arcs = curPage().arcs;
+            const auto changeColour = [safe = juce::Component::SafePointer<MainComponent> (this),
+                                       pageId = curPage().id, selectedId] (int mode, int chip)
+            {
+                if (! safe || safe->curPage().id != pageId) return;
+                auto& page = safe->curPage();
+                const auto found = std::find_if (page.arcs.begin(), page.arcs.end(),
+                    [selectedId] (const upic::Arc& a) { return a.id == selectedId; });
+                if (mode < 0 && found == page.arcs.end()) return;
+                safe->beginEdit ("Change arc colours");
+                {
+                    const juce::ScopedLock lock (safe->dataLock);
+                    if (mode < 0)
+                    {
+                        if (chip < 0) found->colour.reset();
+                        else found->colour = upic::score_render::paletteColour (chip).getARGB();
+                    }
+                    else if (mode == 4)
+                        page.paletteShift = (page.paletteShift + 1) % 12;
+                    else
+                        page.arcColourMode = mode;
+                }
+                safe->markModelChanged();
+                safe->endEdit();
+                safe->rebuildArcList();
+                safe->score.repaint();
+            };
+            juce::PopupMenu colours;
+            const char* const names[] { "Follow waveform", "Single colour", "By sample slot", "By arc" };
+            for (int mode = 0; mode < 4; ++mode)
+                colours.addItem (names[mode], true, curPage().arcColourMode == mode,
+                                 [changeColour, mode] { changeColour (mode, 0); });
+            colours.addItem ("Regenerate colours", curPage().arcColourMode != 0, false,
+                             [changeColour] { changeColour (4, 0); });
+            juce::PopupMenu chips;
+            chips.addItem ("Use page colour", [changeColour] { changeColour (-1, -1); });
+            for (int chip = 0; chip < 12; ++chip)
+            {
+                auto colour = upic::score_render::paletteColour (chip);
+                chips.addItem (juce::PopupMenu::Item ("#" + colour.toDisplayString (false))
+                                   .setColour (colour).setAction ([changeColour, chip] { changeColour (-1, chip); }));
+            }
+            colours.addSubMenu ("Selected arc", chips, selectedId > 0);
+            m.addSubMenu ("Arc colours", colours);
             const auto selected = std::find_if (arcs.begin(), arcs.end(), [selectedId] (const upic::Arc& arc)
             {
                 return arc.id == selectedId && arc.mode == 3;

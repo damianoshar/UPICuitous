@@ -37,6 +37,7 @@ namespace upic
     struct Arc
     {
         int id = 0;
+        std::optional<std::uint32_t> colour;
         int waveformId = 0;
         int envelopeId = 0;
         float intensity = 0.8f; // 0..1
@@ -186,7 +187,7 @@ namespace upic
 
         bool operator== (const Arc& other) const
         {
-            return id == other.id && waveformId == other.waveformId
+            return id == other.id && colour == other.colour && waveformId == other.waveformId
                 && envelopeId == other.envelopeId && upic::exactlyEqual (intensity, other.intensity)
                 && muted == other.muted && mode == other.mode
                 && sampleId == other.sampleId && upic::exactlyEqual (refFreq, other.refFreq)

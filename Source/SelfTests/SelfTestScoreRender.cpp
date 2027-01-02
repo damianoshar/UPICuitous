@@ -3,6 +3,7 @@
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
 #include "../ScoreEditor.h"
+#include "../PageCodec.h"
 #include "../FreqSpace.h"   // U9b: the grain the canvas paints is this rule
 #include "../ReferenceImage.h"
 #include "../ScoreGridTheme.h"
@@ -201,6 +202,41 @@ namespace
 
 void upic::runScoreRenderChecks (SelfTest& t)
 {
+    {
+        Page page;
+        Arc a;
+        a.id = 7;
+        a.mode = 1;
+        a.sampleId = 2;
+        a.points = { {0, 440}, {1, 330} };
+        page.arcs.push_back (a);
+        const auto legacy = pageToVar (page);
+        const auto colourOf = [] (const Page& p) { return score_render::arcColour (p, p.arcs.front(), nullptr); };
+        t.check (! legacy.hasProperty ("arcColourMode") && ! arcToVar (a).hasProperty ("colour")
+                 && colourOf (page) == juce::Colours::cyan, "F7 default colour leaves legacy pieces unchanged");
+        page.arcColourMode = 2;
+        a.id = 8;
+        t.check (colourOf (page) == score_render::arcColour (page, a, nullptr),
+                 "F7 two arcs sharing a slot share a colour");
+        page.arcColourMode = 3;
+        const auto initial = colourOf (page);
+        t.check (initial != score_render::arcColour (page, a, nullptr), "F7 neighbouring IDs use different colours");
+        ++page.paletteShift;
+        auto round = pageFromVar (juce::JSON::parse (juce::JSON::toString (pageToVar (page))));
+        t.check (! round.arcs.empty() && initial != colourOf (page) && colourOf (round) == colourOf (page),
+                 "F7 regenerated colours persist");
+        page.arcs.front().mode = 2;
+        const auto neutral = colourOf (page);
+        ++page.paletteShift;
+        t.check (neutral == colourOf (page), "F7 live arcs keep their neutral colour");
+        page.arcs.front().colour = juce::Colours::orange.getARGB();
+        round = pageFromVar (juce::JSON::parse (juce::JSON::toString (pageToVar (page))));
+        t.check (! round.arcs.empty() && colourOf (round) == juce::Colours::orange,
+                 "F7 a live arc keeps an explicit colour across reload");
+        page.arcs.front().colour.reset();
+        t.check (colourOf (page) == neutral && ! arcToVar (page.arcs.front()).hasProperty ("colour"),
+                 "F7 clearing an override restores the automatic colour");
+    }
     auto check = [&t] (bool ok, const juce::String& name, const juce::String& detail = {})
     {
         t.check (ok, name, detail);

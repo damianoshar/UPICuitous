@@ -21,6 +21,27 @@ namespace upic
 {
     namespace score_render
     {
+        juce::Colour paletteColour (int index)
+        {
+            return juce::Colour::fromHSV ((float) ((index * 5) % 12) / 12.0f, 0.62f, 0.94f, 1.0f);
+        }
+
+        juce::Colour arcColour (const Page& page, const Arc& arc, const std::vector<Waveform>* waves)
+        {
+            if (arc.colour) return juce::Colour (*arc.colour);
+            if (arc.mode == 2) return juce::Colour (0xffeceff4);
+            if (page.arcColourMode == 1) return paletteColour (page.paletteShift);
+            if (page.arcColourMode == 3 || (page.arcColourMode == 2 && arc.mode == 1))
+            {
+                const auto key = (std::uint32_t) (page.arcColourMode == 3 ? arc.id : arc.sampleId);
+                return paletteColour ((int) (key % 12) + page.paletteShift);
+            }
+            if (waves)
+                for (const auto& w : *waves)
+                    if (w.id == arc.waveformId) return w.colour;
+            return juce::Colours::cyan;
+        }
+
         // The grid's step: a round number the time lines fall on.
         static double niceStep (double raw)
         {
@@ -487,12 +508,7 @@ namespace upic
                 {
                     if (arc.mode != s.layer) continue;
                     const bool isLive = (arc.mode == 2);
-                    juce::Colour c = juce::Colours::cyan;
-                    if (s.waves)
-                    {
-                        for (const auto& w : *s.waves) if (w.id == arc.waveformId) { c = w.colour; break; }
-                    }
-                    if (isLive) c = juce::Colour(0xffeceff4); // live input: neutral white
+                    juce::Colour c = arcColour (*s.page, arc, s.waves);
                     const bool sel = isSel (arc.id);
                     if (sel) c = c.brighter(0.6f);
                     if (arc.muted) c = c.withAlpha(0.25f);
