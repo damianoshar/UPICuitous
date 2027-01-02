@@ -18,6 +18,7 @@ constexpr int kVerticalStaffHeading = 24;
 constexpr int kVerticalStaffRow = 156;
 constexpr int kVerticalStaffLowestLine = 2;
 constexpr int kVerticalStaffHighestLine = 54;
+constexpr float kTempoRulerHeight = 20.0f;
 constexpr float kDynamicsRulerHeight = 18.0f;
 constexpr int kDynamicLabelHeight = 13;
 constexpr float kMinLabelLane = kDynamicLabelHeight + 8.0f;
@@ -273,9 +274,12 @@ void ScoreView::cachePlaybackTempi()
         auto& previous = playbackTempi.back();
         // Match secondsAtBeat in OfflineRender, including duplicate tempo markers.
         if (beat <= previous.beat)
+        {
             previous.bpm = marker.bpm;
+            previous.explicitMarker = true;
+        }
         else
-            playbackTempi.push_back ({beat, previous.seconds + (beat - previous.beat) * 60.0 / previous.bpm, marker.bpm});
+            playbackTempi.push_back ({beat, previous.seconds + (beat - previous.beat) * 60.0 / previous.bpm, marker.bpm, true});
     }
 }
 
@@ -1392,7 +1396,7 @@ juce::Rectangle<float> ScoreView::timelineArea() const
     auto r = getLocalBounds().toFloat().reduced (8.0f);
     r.removeFromBottom (38.0f);
     if (showTempi)
-        r.removeFromTop (20.0f);
+        r.removeFromTop (kTempoRulerHeight);
     if (showDynamics && ! dynamicsBesideNotes)
         r.removeFromTop (kDynamicsRulerHeight);
     const auto staff = verticalStaffArea();
@@ -1991,15 +1995,85 @@ ScoreView::TupletGuides ScoreView::visibleTupletGuides() const
     return guides;
 }
 
+juce::Rectangle<float> ScoreView::tempoRulerArea() const
+{
+    if (! showTempi)
+        return {};
+    const auto bottom = timelineArea().getY() - (showDynamics && ! dynamicsBesideNotes ? kDynamicsRulerHeight : 0.0f);
+    return plotArea().withY (bottom - kTempoRulerHeight).withHeight (kTempoRulerHeight);
+}
+
+void ScoreView::drawTempoRuler (juce::Graphics& g) const
+{
+    const auto ruler = tempoRulerArea().toNearestInt();
+    juce::Graphics::ScopedSaveState clip (g);
+    if (! g.reduceClipRegion (ruler))
+        return;
+    const juce::Font font (juce::FontOptions (12.0f));
+    g.setFont (font);
+    const juce::Colour ink (0xffd0d4de);
+    int freeLeft = ruler.getX();
+    const auto labelFor = [] (double bpm)
+    {
+        return juce::String::fromUTF8 ("\xe2\x99\xa9") + " = " + juce::String (bpm, 1);
+    };
+    const auto first = std::lower_bound (playbackTempi.begin(), playbackTempi.end(), ruler.getX(),
+        [this] (const PlaybackTempo& tempo, int x) { return xForTime (tempo.beat) < x; });
+    // Show the tempo carried in from the left without inventing a change tick.
+    if (first != playbackTempi.begin() && std::prev (first)->explicitMarker)
+    {
+        const auto label = labelFor (std::prev (first)->bpm);
+        const int width = juce::GlyphArrangement::getStringWidthInt (font, label) + 4;
+        if (width <= ruler.getWidth()
+            && (first == playbackTempi.end() || freeLeft + width + 6 <= xForTime (first->beat)))
+        {
+            g.setColour (ink.withAlpha (0.7f));
+            g.drawText (label, freeLeft, ruler.getY(), width, 15, juce::Justification::centredLeft, false);
+            freeLeft += width + 3;
+        }
+    }
+    g.setColour (ink);
+    for (auto it = first; it != playbackTempi.end(); ++it)
+    {
+        if (! it->explicitMarker)
+            continue;
+        const auto position = xForTime (it->beat);
+        if (position >= ruler.getRight())
+            break;
+        const int x = (int) position;
+        g.drawVerticalLine (x, (float) ruler.getBottom() - 5, (float) ruler.getBottom());
+        const auto label = labelFor (it->bpm);
+        const int width = juce::GlyphArrangement::getStringWidthInt (font, label) + 4;
+        const int left = x + 3 + width <= ruler.getRight() ? x + 3 : x - width - 3;
+        if (left < freeLeft)
+            continue;
+        g.drawText (label, left, ruler.getY(), width, 15, juce::Justification::centredLeft, false);
+        freeLeft = left + width + 3;
+    }
+}
+
 juce::String ScoreView::pointerTimeText() const
 {
     if (! showPointerTime || composition == nullptr || ! plotPointer || playbackTempi.empty())
         return {};
     const auto plot = plotArea();
     if (! plot.contains (*plotPointer) && ! durationOverviewArea().contains (*plotPointer)
-        && ! bottomMeasureBarArea().contains (*plotPointer))
+        && ! bottomMeasureBarArea().contains (*plotPointer) && ! tempoRulerArea().contains (*plotPointer))
         return {};
-    const auto x = plotPointer->x;
+    auto x = plotPointer->x;
+    if (tempoRulerArea().contains (*plotPointer))
+    {
+        // A tick occupies the pixel containing its fractional beat position.
+        const auto nextPixel = std::floor (x) + 1.0f;
+        const auto after = std::lower_bound (playbackTempi.begin(), playbackTempi.end(), nextPixel,
+            [this] (const PlaybackTempo& tempo, float edge) { return xForTime (tempo.beat) < edge; });
+        if (after != playbackTempi.begin() && std::prev (after)->explicitMarker)
+        {
+            const auto tick = xForTime (std::prev (after)->beat);
+            if (tick >= nextPixel - 1.0f)
+                x = tick;
+        }
+    }
     const auto nextMeasure = std::upper_bound (measureStarts.begin(), measureStarts.end(), x,
         [this] (float pointerX, double start) { return pointerX < xForTime (start); });
     if (nextMeasure == measureStarts.begin() || plot.getWidth() <= 0.0f)
@@ -3508,27 +3582,7 @@ void ScoreView::paint (juce::Graphics& g)
         drawDynamicMarks (g, plot.withY (headerBottom).withHeight (kDynamicsRulerHeight), DynamicPlacement::Ruler);
 
     if (showTempi)
-    {
-        const auto ruler = plot.withY (headerBottom - 20.0f).withHeight (20.0f);
-        juce::Graphics::ScopedSaveState clipState (g);
-        g.reduceClipRegion (ruler.toNearestInt());
-        g.setColour (juce::Colour (0xffd0d4de));
-        g.setFont (juce::Font (juce::FontOptions (12.0f)));
-        for (const auto& tempo : composition->tempoMap)
-        {
-            const float x = xForTime (tempo.beatPosition.toDouble());
-            if (x < ruler.getX() || x >= ruler.getRight())
-                continue;
-
-            const auto label = juce::String::fromUTF8 ("\xe2\x99\xa9") + " = "
-                               + juce::String (tempo.bpm, 1);
-            g.drawVerticalLine ((int) x, ruler.getBottom() - 5.0f, ruler.getBottom());
-            const int labelLeft = x + 84.0f <= ruler.getRight()
-                ? (int) x + 3 : (int) x - 84;
-            g.drawText (label, labelLeft, (int) ruler.getY(), 81, 16,
-                        juce::Justification::centredLeft, false);
-        }
-    }
+        drawTempoRuler (g);
 
     auto readout = getLocalBounds().removeFromBottom (34).reduced (8, 3).toFloat();
     g.setColour (juce::Colour (0xff101014));
@@ -3639,7 +3693,8 @@ void ScoreView::mouseMove (const juce::MouseEvent& e)
     {
         verticalStaffHeldBeat.reset();
     }
-    const bool overRuler = showPointerTime && bottomMeasureBarArea().contains (e.position);
+    const bool overRuler = showPointerTime && (bottomMeasureBarArea().contains (e.position)
+                                              || tempoRulerArea().contains (e.position));
     plotPointer = overTime || overRuler ? std::optional {e.position} : std::nullopt;
     hoveredEvent = -1;
     if (overTime)

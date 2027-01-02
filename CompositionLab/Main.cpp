@@ -13390,6 +13390,39 @@ public:
                        "the tempo ruler does not follow the tempo-map beat and toggle");
             }
 
+            {
+                auto dense = rulerComposition;
+                dense.tempoMap.insert (dense.tempoMap.begin(), {{2, 1}, 66.0});
+                dense.tempoMap.push_back ({{211, 100}, 77.25});
+                ruler.setComposition (&dense);
+                ruler.setShowTempi (true);
+                ruler.setShowPointerTime (true);
+                const auto crowded = ruler.createComponentSnapshot (ruler.getLocalBounds());
+                bool labelsMatch = true;
+                for (int y = 8; y < 23; ++y)
+                    for (int x = 8; x < 408; ++x)
+                        labelsMatch = labelsMatch && crowded.getPixelAt (x, y) == withTempi.getPixelAt (x, y);
+                check (labelsMatch && crowded.getPixelAt (113, 25) == juce::Colour (0xffd0d4de),
+                       "dense tempo labels overlap or omit the nearby tick");
+                ruler.setPlotPointerForTest ({112, 25});
+                check (ruler.pointerTimeText().endsWith ("  120 BPM"), "duplicate tempo entry won over playback");
+                ruler.setPlotPointerForTest ({113, 25});
+                check (ruler.pointerTimeText().endsWith ("  77.25 BPM"), "fractional tempo tick did not read its BPM");
+                ruler.zoomTime (0.25);
+                ruler.panTime (1.25);
+                const auto carried = ruler.createComponentSnapshot (ruler.getLocalBounds());
+                bool hasLabel = false;
+                for (int y = 8; y < 23; ++y)
+                    for (int x = 8; x < 90; ++x)
+                        if (carried.getPixelAt (x, y).getBrightness() > 0.4f)
+                            hasLabel = true;
+                check (hasLabel && carried.getPixelAt (8, 25) != juce::Colour (0xffd0d4de),
+                       "panned tempo ruler lost its active BPM or invented a marker");
+                ruler.setShowTempi (false);
+                ruler.setShowPointerTime (false);
+                ruler.setComposition (&rulerComposition);
+            }
+
             ruler.setShowTuplets (true);
             const auto countsOnly = ruler.createComponentSnapshot (ruler.getLocalBounds());
             ruler.setShowTuplets (false);

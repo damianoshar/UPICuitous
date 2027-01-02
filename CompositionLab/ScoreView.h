@@ -276,6 +276,8 @@ private:
     juce::Rectangle<float> plotArea() const;
     juce::Rectangle<float> timelineArea() const;
     juce::Rectangle<float> bottomMeasureBarArea() const;
+    juce::Rectangle<float> tempoRulerArea() const;
+    void drawTempoRuler (juce::Graphics&) const;
     void drawBottomMeasureBar (juce::Graphics&, juce::Rectangle<float>) const;
     juce::Rectangle<float> durationOverviewArea() const;
     juce::Rectangle<float> durationGraceRing (const guerrero::MusicalEvent&, juce::Rectangle<float>) const;
@@ -418,6 +420,7 @@ private:
     struct PlaybackTempo
     {
         double beat, seconds, bpm;
+        bool explicitMarker = false;
     };
     std::vector<PlaybackTempo> playbackTempi;
     void cachePlaybackTempi();
