@@ -53,6 +53,13 @@ jobs:
       - name: Build VST3 plugin (Release)
         run: cmake --build Builds/Plugin --config Release --parallel
 
+      - name: Build and run the session without the desktop shell
+        run: |
+          cmake --build Builds/Plugin --config Release --target UPICuitousSessionTest --parallel
+          if ($LASTEXITCODE -ne 0) { throw "the session build failed" }
+          & .\Builds\Plugin\UPICuitousSessionTest_artefacts\Release\UPICuitousSessionTest.exe
+          if ($LASTEXITCODE -ne 0) { throw "the headless session test failed" }
+
       - name: Build plugin smoke test
         run: cmake --build Builds/Plugin --config Release --target UPICuitousPluginSmokeTest --parallel
 

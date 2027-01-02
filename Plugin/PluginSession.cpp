@@ -207,11 +207,11 @@ namespace upic
         latencyCallback_ = std::move (callback);
     }
 
-    std::unique_ptr<PluginPresentation> PluginSession::attachPresentation()
+    std::unique_ptr<PluginPresentation> PluginSession::attachPresentation (decltype (&makePresentation) create)
     {
         const juce::ScopedLock lock (lifecycle_);
         if (presentation_) return {};
-        auto view = makePresentation (audio_, state_->piece, latencyCallback_);
+        auto view = create (audio_, state_->piece, latencyCallback_);
         presentation_ = view.get();
         state_.reset();
         return view;

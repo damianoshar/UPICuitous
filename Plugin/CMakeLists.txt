@@ -243,3 +243,21 @@ target_link_libraries(UPICuitousPluginSmokeTest
         juce::juce_recommended_warning_flags)
 
 juce_generate_juce_header(UPICuitousPluginSmokeTest)
+
+# A separate executable proves the production session links independently of
+# the desktop shell. It runs without a message loop, editor or audio device.
+juce_add_console_app(UPICuitousSessionTest PRODUCT_NAME "UPICuitous session")
+set_target_properties(UPICuitousSessionTest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(UPICuitousSessionTest PRIVATE
+    PluginSessionTest.cpp
+    PluginSession.cpp
+    ../Source/ApplicationAudio.cpp
+    ../Source/UpicEngine.cpp)
+target_include_directories(UPICuitousSessionTest PRIVATE ../Source)
+target_compile_definitions(UPICuitousSessionTest PRIVATE
+    GUERRERO_INTEGRATION=0 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+    JUCE_STRICT_REFCOUNTEDPOINTER=1)
+target_link_libraries(UPICuitousSessionTest PRIVATE
+    juce::juce_audio_devices juce::juce_dsp juce::juce_osc juce::juce_gui_basics
+    juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+juce_generate_juce_header(UPICuitousSessionTest)

@@ -119,7 +119,7 @@ namespace upic
     private:
         friend class ::UpicuitousAudioProcessor;
         friend struct PluginSessionTestAccess;
-        std::unique_ptr<PluginPresentation> attachPresentation();
+        std::unique_ptr<PluginPresentation> attachPresentation (decltype (&makePresentation) create);
         struct HeadlessState;
         std::shared_ptr<ApplicationAudio> audio_;
         std::unique_ptr<HeadlessState> state_;

@@ -124,6 +124,6 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 
 juce::Component& UpicuitousAudioProcessor::editorContent()
 {
-    if (! presentation) presentation = session->attachPresentation();
+    if (! presentation) presentation = session->attachPresentation (&upic::makePresentation);
     return presentation->content();
 }
