@@ -10540,6 +10540,35 @@ public:
                     std::cout << "FAIL sealed note display, cross-layer fit or undo\n";
                 ok &= guidesOk;
 
+                // The saved attack and guide release coincide at 1/2.
+                // The working mesh shifts them to 5/16 and 5/8 respectively.
+                auto meshed = score;
+                meshed.rhythmGrids = {{1, {{0, {8, 4, 4, 4}}}}, {2, {{0, {4, 8, 4, 4}}}}};
+                meshed.secondLayer.front().duration = {1, 2};
+                meshed.secondLayer.front().notationFlags |= guerrero::MusicalEvent::kFlagSealed;
+                meshed.scoreSystems = {{1, "Group", {1, 2}}};
+                doc.setComposition (meshed);
+                lab->setDocument (&doc);
+                const auto meshId = doc.identity();
+                const auto meshHistory = doc.undoCount();
+                bool meshFit = lab->selectEventInScoreForTest (false, 0)
+                    && ! lab->fitHarmonyForTest ("0") && doc.identity() == meshId
+                    && lab->toggleWorkingTupletMeshForTest()
+                    && view.scoreMatrix().count ({5, 16}) == 1
+                    && lab->fitHarmonyForTest ("0", "", true, "", "", false, false, true)
+                    && doc.undoCount() == meshHistory + 1
+                    && doc.composition().events.front().pitch->value == 72
+                    && doc.composition().events.front().startTime == guerrero::RationalBeatTime (1, 2)
+                    && doc.composition().events.front().duration == guerrero::RationalBeatTime (1, 2)
+                    && doc.composition().secondLayer.front().duration == guerrero::RationalBeatTime (1, 2)
+                    && view.scoreMatrix().count ({5, 16}) == 1;
+                lab->undoDocument();
+                meshFit = meshFit && doc.identity() == meshId && lab->toggleWorkingTupletMeshForTest()
+                    && view.scoreMatrix().count ({1, 2}) == 1;
+                if (! meshFit)
+                    std::cout << "FAIL harmonic guides under working mesh or stored timing after undo\n";
+                ok &= meshFit;
+
                 // Capture an unordered two-layer scale, including a unison
                 // and octave equivalents. Change the target after copying.
                 auto source = score;

@@ -5962,6 +5962,8 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale, const juce::Strin
         : "Enter quarter-tone classes 0 to 23, separated by spaces. Separate shapes with |.";
     instructions << " All transpositions are tried. Sounding sealed notes in both layers stay fixed. "
                     "A material ID limits both guides and changes. Leave blank for all.";
+    if (workingTupletMesh)
+        instructions << " Matching uses the working tuplet mesh.";
     auto* window = new juce::AlertWindow (fromScale ? "Fit from scale" : "Fit selection to harmony",
         instructions, juce::MessageBoxIconType::NoIcon, this);
     window->addTextEditor ("shapes", fromScale ? initialScale.joinIntoString (" ") : juce::String ("0 8 14 | 0 6 14"),
@@ -6002,10 +6004,11 @@ void CompositionLabComponent::showHarmonicFit (bool fromScale, const juce::Strin
     window->enterModalState (true, juce::ModalCallbackFunction::create (
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
          dialog = juce::Component::SafePointer<juce::AlertWindow> (window), owner = document,
-         revision = document->revision(), selection = scoreView.selectedEvents(), fromScale] (int result)
+         revision = document->revision(), selection = scoreView.selectedEvents(), fromScale, mesh = workingTupletMesh] (int result)
         {
             if (result != 1 || safe == nullptr || dialog == nullptr || safe->document != owner
-                || owner->revision() != revision || safe->scoreView.selectedEvents() != selection)
+                || owner->revision() != revision || safe->scoreView.selectedEvents() != selection
+                || mesh != safe->workingTupletMesh)
                 return;
             std::optional<std::pair<juce::String, juce::String>> settings;
             if (fromScale)
@@ -6085,10 +6088,20 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
         (ref.secondLayer ? secondIds : firstIds).insert (ref.id);
     std::vector<guerrero::MusicalEvent*> refs;
     std::vector<guerrero::MusicalEvent> work;
-    const auto collect = [&] (auto& layer, const auto& ids)
+    auto& score = document->composition();
+    const auto& timing = ! seal && workingTupletMesh && tupletMeshPreview ? *tupletMeshPreview : score;
+    const auto collect = [&] (auto& layer, const auto& displayed, const auto& ids)
     {
-        for (auto& event : layer)
+        // The working mesh remaps boundaries in place on a score copy.
+        // Keep the original instrument constraints even when remapping
+        // has detached rhythmic provenance in that copy.
+        if (layer.size() != displayed.size())
+            return false;
+        for (size_t i = 0; i < layer.size(); ++i)
         {
+            auto& event = layer[i];
+            if (event.id != displayed[i].id)
+                return false;
             if (event.isGraceNote() || (restricted && event.materialId != materialId))
                 continue;
             const bool selected = ids.count (event.id) != 0;
@@ -6097,13 +6110,19 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
             if (seal ? (selected && event.isSealed() != *seal) : (selected || event.isSealed()))
             {
                 refs.push_back (&event);
-                work.push_back (event);
+                auto& input = work.emplace_back (event);
+                input.startTime = displayed[i].startTime;
+                input.duration = displayed[i].duration;
             }
         }
+        return true;
     };
-    auto& score = document->composition();
-    collect (score.events, firstIds);
-    collect (score.secondLayer, secondIds);
+    if (! collect (score.events, timing.events, firstIds)
+        || ! collect (score.secondLayer, timing.secondLayer, secondIds))
+    {
+        status.setText ("The mesh no longer matches the score. Reopen the working mesh.", juce::dontSendNotification);
+        return false;
+    }
     if (seal)
     {
         for (auto& event : work)
@@ -6199,7 +6218,11 @@ bool CompositionLabComponent::editHarmonicGuides (std::optional<bool> seal, cons
         if (refs[i]->notationFlags != work[i].notationFlags || refs[i]->pitch != work[i].pitch
             || refs[i]->chord != work[i].chord)
         {
-            *refs[i] = std::move (work[i]);
+            // The fitted times belong to the display. Only pitches and
+            // seal flags are part of this score edit.
+            refs[i]->notationFlags = work[i].notationFlags;
+            refs[i]->pitch = work[i].pitch;
+            refs[i]->chord = std::move (work[i].chord);
             ++changed;
         }
     if (! changed)
