@@ -5520,6 +5520,16 @@ public:
             ok = ok && document.identity() == priorIdentity && document.undoCount() == priorUndoCount;
             panel.flushPreviewForTest();
             ok = ok && panel.previewHashForTest() == grammarHash
+                 && panel.setParameterList ("graftD", {"score:broken"})
+                 && panel.seeGraftForTest (1) && panel.previewHashForTest() == frozen
+                 && ! panel.seeGraftForTest (3) && panel.preview() == nullptr
+                 && panel.statusTextForTest().contains ("Graft D")
+                 && panel.getParameterListForTest ("graftB") == captured
+                 && panel.seeGraftForTest (1) && panel.previewHashForTest() == frozen
+                 && panel.setParameterText ("axiom", "D") && panel.preview() == nullptr
+                 && panel.setParameterList ("graftD", {})
+                 && panel.setParameterText ("axiom", "bF")
+                 && panel.previewHashForTest() == grammarHash
                  && panel.setParameterChoice ("lsystemOutput", "point-cloud")
                  && panel.seeGraftForTest (1)
                  && panel.preview() != nullptr && panel.preview()->objectPoints.size() == 6

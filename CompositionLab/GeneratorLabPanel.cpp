@@ -7969,13 +7969,23 @@ void GeneratorLabPanel::showGraftSlots (bool capture)
             label << "    " << graftLabel (body);
         menu.addItem ((int) slot + 1, label, capture || occupied);
     }
+    static constexpr int fullGrammar = (int) graftKeys.size() + 1;
+    if (! capture)
+    {
+        menu.addSeparator();
+        menu.addItem (fullGrammar, "Full grammar");
+    }
     auto& button = capture ? captureGraftButton : seeGraftButton;
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button),
         [safe, capture, sourceScore, selection = std::move (selection)] (int item)
         {
             if (safe == nullptr || item <= 0 || safe->composition != sourceScore)
                 return;
-            if (capture)
+            if (safe->selectedId() != "l-system")
+                return;
+            if (item == fullGrammar)
+                safe->refreshPreviewNow();
+            else if (capture)
                 safe->storeCapturedGraft ((size_t) item - 1, selection);
             else
                 safe->seeGraft ((size_t) item - 1);
@@ -8660,11 +8670,21 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
     if (id.empty())
         return;
 
+    const auto failPreview = [this, graftSlot] (const juce::String& error, bool emptyTransfer)
+    {
+        // Keep ordinary edits visible, but never show a previous slot as the requested one.
+        if (emptyTransfer || graftSlot || previewGraftSlot)
+            clearPreview();
+        else
+            previewValid = false;
+        auto message = juce::String ("Preview failed: ");
+        if (graftSlot)
+            message << "Graft " << juce::String::charToString ('A' + (int) *graftSlot) << " - ";
+        status.setText (message + error, juce::dontSendNotification);
+    };
     if (! seedField.commit())
     {
-        previewValid = false;
-        status.setText ("Preview failed: " + seedField.getValidationError(),
-                        juce::dontSendNotification);
+        failPreview (seedField.getValidationError(), false);
         return;
     }
 
@@ -8692,18 +8712,7 @@ void GeneratorLabPanel::refreshPreviewNow (guerrero::generator::FractalWorkMatri
 
     if (! result.success)
     {
-        // A valid grid with no matching cells should also show an empty score
-        // preview. Invalid parameters keep the last valid preview visible.
-        previewValid = false;
-        if (emptyFractalTransfer)
-        {
-            previewResult = {};
-            storedReplayEvents.clear();
-            previewActive = false;
-            notifyPreviewChanged();
-        }
-        status.setText ("Preview failed: " + juce::String (result.error),
-                        juce::dontSendNotification);
+        failPreview (juce::String (result.error), emptyFractalTransfer);
         return;
     }
 
@@ -10186,6 +10195,7 @@ void GeneratorLabPanel::cancelPreview()
 void GeneratorLabPanel::clearPreview()
 {
     previewScheduler.cancel();
+    previewGraftSlot.reset();
     previewActive = false;
     showingMosaic = false;
     previewValid = false;
