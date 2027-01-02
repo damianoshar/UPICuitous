@@ -10087,6 +10087,53 @@ public:
             ok = ok && voices.size() == 2 && voices.count (1) == 1 && voices.count (2) == 1
                 && voices.at (1).count ({73, true}) == 1 && voices.at (2).count ({64, false}) == 1;
 
+            {
+                auto stepping = score;
+                auto extra = stepping.events[1];
+                extra.id = 5;
+                extra.startTime = {1, 6};
+                extra.pitch.reset();
+                stepping.events.push_back (extra);
+                extra.id = 6;
+                extra.startTime = {2, 3};
+                extra.pitch = QuarterTonePitch {56};
+                extra.notationFlags = guerrero::MusicalEvent::kFlagPreferFlats;
+                stepping.secondLayer.push_back (extra);
+                extra.id = 7;
+                extra.startTime = {1, 2};
+                extra.pitch = QuarterTonePitch {60};
+                extra.notationFlags = guerrero::MusicalEvent::kFlagGraceNote;
+                extra.duration = {0};
+                stepping.events.push_back (extra);
+                ScoreView combined;
+                combined.setSize (640, 380);
+                combined.setComposition (&stepping);
+                combined.setShowVerticalStaff (true);
+                combined.setCombineStaffVoices (true);
+                const auto step = [&] (float x)
+                {
+                    combined.pointerDown (0, {x, 20.0f}, {});
+                    return combined.verticalStaffBeat();
+                };
+                const auto before = combined.verticalStaffVoicesAt (time);
+                bool groups = before.size() == 1 && before.begin()->second.size() == 5
+                    && step (590) == time && step (590) == RationalBeatTime (1, 2)
+                    && step (590) == RationalBeatTime (2, 3) && step (590) == RationalBeatTime (2, 3)
+                    && combined.verticalStaffNotesAt ({2, 3}).size() == 4;
+                combined.setShowGraceNotes (false);
+                groups = groups && step (510) == time;
+                combined.setShowSecondLayer (false);
+                groups = groups && step (590) == time && step (510) == RationalBeatTime {};
+                combined.setVoiceFilter (1);
+                groups = groups && step (590) == RationalBeatTime {};
+                combined.setVoiceFilter (-1);
+                combined.setCombineStaffVoices (false);
+                groups = groups && combined.verticalStaffVoicesAt (time).size() == 2 && ! combined.hasSelection();
+                if (! groups)
+                    std::cout << "FAIL combined staff onset navigation or visibility\n";
+                ok = ok && groups;
+            }
+
             guerrero::Composition registerScore;
             guerrero::MusicalEvent chordAcrossRegisters;
             chordAcrossRegisters.id = 1;
@@ -10287,6 +10334,41 @@ public:
                 const juce::Point<float> pin {(float) guide->getWidth() - 12.0f, 12.0f};
                 guide->mouseDown ({mouse, pin, juce::ModifierKeys::leftButtonModifier,
                     1, 0, 0, 0, 0, guide, guide, now, pin, now, 1, false});
+                view.setCombineStaffVoices (true);
+                const auto together = snapshot();
+                const auto clickHeading = [&] (float x)
+                {
+                    const juce::Point<float> pos {x, 12};
+                    guide->mouseDown ({mouse, pos, juce::ModifierKeys::leftButtonModifier,
+                        1, 0, 0, 0, 0, guide, guide, now, pos, now, 1, false});
+                    return view.verticalStaffBeat();
+                };
+                // The sharp needs its own column beside the lower head.
+                // Match the solid centres to the individual voice colours.
+                const auto headCentre = [&] (int y, juce::Colour ink)
+                {
+                    int run = 0;
+                    for (int x = 25; x < together.getWidth(); ++x)
+                    {
+                        run = together.getPixelAt (x, y - 1) == ink && together.getPixelAt (x, y) == ink
+                            && together.getPixelAt (x, y + 1) == ink ? run + 1 : 0;
+                        if (run == 5)
+                            return x - 2;
+                    }
+                    return -1;
+                };
+                const auto lower = headCentre (335, firstVoice.getPixelAt (headX, 335));
+                const auto upper = headCentre (325, nextVoice.getPixelAt (headX, 325));
+                const auto previous = clickHeading (12);
+                const auto following = clickHeading ((float) guide->getWidth() - 48);
+                const bool combinedOk = lower > 0 && upper >= lower + 20
+                    && previous == RationalBeatTime {} && following == floatingBeat;
+                if (! combinedOk)
+                    std::cout << "FAIL floating combined staff heads " << lower << "/" << upper
+                              << " pinned beats " << previous.toDouble() << "/" << following.toDouble()
+                              << " expected 0/" << floatingBeat.toDouble() << '\n';
+                floatingOk = floatingOk && combinedOk;
+                view.setCombineStaffVoices (false);
                 const auto pinned = snapshot();
                 hover (view.eventBounds (0).getCentre());
                 floatingOk = floatingOk && view.verticalStaffBeat() == floatingBeat

@@ -170,11 +170,8 @@ class ScoreView::VerticalStaffWindow final : public juce::DocumentWindow
 
         void mouseDown (const juce::MouseEvent& event) override
         {
-            if (score.staffPinBounds (getLocalBounds().toFloat()).contains (event.position))
-            {
-                score.toggleStaffPin();
+            if (score.handleStaffHeading (getLocalBounds().toFloat(), event.position))
                 repaint();
-            }
         }
 
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override
@@ -1418,6 +1415,20 @@ void ScoreView::setShowVerticalStaff (bool on)
     repaint();
 }
 
+void ScoreView::resetStaffRows()
+{
+    verticalStaffFirstRow = 0;
+    if (verticalStaffWindow)
+        static_cast<VerticalStaffWindow*> (verticalStaffWindow.get())->resetScroll();
+    repaint();
+}
+
+void ScoreView::setCombineStaffVoices (bool on)
+{
+    combineStaffVoices = on;
+    resetStaffRows();
+}
+
 void ScoreView::showVerticalStaffWindow()
 {
     if (composition == nullptr)
@@ -1512,7 +1523,9 @@ std::map<guerrero::VoiceId, ScoreView::StaffNoteColours> ScoreView::verticalStaf
         {
             if (! eventIsVisible (event, secondLayer) || (event.isGraceNote() && ! showGraceNotes))
                 continue;
-            auto& notes = guideVoices[event.voiceId];
+            // Voice zero is reserved for the combined snapshot. Collect both
+            // layers in display order so a unison keeps its first colour.
+            auto& notes = guideVoices[combineStaffVoices ? 0 : event.voiceId];
             if (! event.pitch || beat < event.startTime)
                 continue;
             const bool active = event.isGraceNote() ? event.startTime == beat
@@ -1614,6 +1627,61 @@ juce::Rectangle<float> ScoreView::staffPinBounds (juce::Rectangle<float> area) c
                .removeFromRight (verticalStaffPinnedBeat ? 36 : 24).toFloat();
 }
 
+juce::Rectangle<int> ScoreView::staffStepBounds (juce::Rectangle<float> area, bool forward) const
+{
+    const auto pin = staffPinBounds (area).toNearestInt();
+    return {forward ? pin.getX() - 18 : juce::roundToInt (area.getX()) + 3, pin.getY(), 18, pin.getHeight()};
+}
+
+bool ScoreView::handleStaffHeading (juce::Rectangle<float> area, juce::Point<float> pos)
+{
+    if (area.isEmpty())
+        return false;
+    if (staffPinBounds (area).contains (pos))
+    {
+        toggleStaffPin();
+        return true;
+    }
+    if (combineStaffVoices)
+        for (const bool forward : {false, true})
+            if (staffStepBounds (area, forward).toFloat().contains (pos))
+            {
+                stepStaff (forward);
+                return true;
+            }
+    return false;
+}
+
+void ScoreView::stepStaff (bool forward)
+{
+    if (! composition)
+        return;
+    const auto current = verticalStaffBeat();
+    std::optional<guerrero::RationalBeatTime> next;
+    const auto scan = [&] (const auto& events, bool secondLayer)
+    {
+        for (const auto& event : events)
+        {
+            const auto time = event.startTime;
+            if (! event.pitch || (event.isGraceNote() && ! showGraceNotes)
+                || ! eventIsVisible (event, secondLayer))
+                continue;
+            if (forward ? current < time && (! next || time < *next)
+                        : time < current && (! next || *next < time))
+                next = time;
+        }
+    };
+    scan (composition->events, false);
+    if (showSecondLayer)
+        scan (composition->secondLayer, true);
+    if (! next)
+        return;
+    verticalStaffHeldBeat = next;
+    if (verticalStaffPinnedBeat)
+        verticalStaffPinnedBeat = next;
+    resetStaffRows();
+}
+
 void ScoreView::toggleStaffPin()
 {
     if (composition == nullptr)
@@ -1677,7 +1745,7 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
                 const auto pitch = guerrero::spellQuarterTonePitch (target, event.prefersFlats());
                 const auto match = std::find_if (staves.begin(), staves.end(), [&] (const auto& row)
                 {
-                    if (row.voice != event.voiceId)
+                    if (! combineStaffVoices && row.voice != event.voiceId)
                         return false;
                     return std::any_of (row.heads.begin(), row.heads.end(), [&] (const auto& head)
                     {
@@ -1695,7 +1763,21 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
     auto heading = area.withHeight ((float) kVerticalStaffHeading).toNearestInt().reduced (3, 3);
     const auto pin = staffPinBounds (area).toNearestInt();
     heading.setRight (pin.getX());
-    g.drawFittedText ("Beat " + juce::String (beat.toDouble() + 1.0, 3),
+    if (combineStaffVoices)
+    {
+        for (const bool forward : {false, true})
+        {
+            const auto button = staffStepBounds (area, forward);
+            const auto x = (float) button.getCentreX();
+            const auto y = (float) button.getCentreY();
+            const float dx = forward ? 2.5f : -2.5f;
+            g.drawLine (x - dx, y - 4, x + dx, y, 1.5f);
+            g.drawLine (x + dx, y, x - dx, y + 4, 1.5f);
+        }
+        heading.reduce (18, 0);
+    }
+    const auto prefix = combineStaffVoices ? "" : "Beat ";
+    g.drawFittedText (prefix + juce::String (beat.toDouble() + 1.0, 3),
                       heading, juce::Justification::centred, 1);
     g.setColour (juce::Colour (0xff414756));
     g.fillRoundedRectangle (pin.toFloat(), 3.0f);
@@ -1725,7 +1807,8 @@ void ScoreView::drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> are
         g.setColour (juce::Colour (0xff414756));
         g.drawHorizontalLine (juce::roundToInt (lane.getY()), lane.getX(), lane.getRight());
         g.setColour (juce::Colour (0xffd0d4de));
-        juce::String label = "Voice " + juce::String ((int) staff.voice);
+        juce::String label = combineStaffVoices ? juce::String ("Combined")
+                                                : "Voice " + juce::String ((int) staff.voice);
         if (staff.octaveOffset != 0)
             label << "  " << (staff.octaveOffset > 0 ? "+" : "") << staff.octaveOffset << " oct";
         if (staff.parts > 1)
@@ -3597,11 +3680,8 @@ void ScoreView::pointerDown (int pointerIndex, juce::Point<float> pos,
     if (composition == nullptr)
         return;
     const auto staff = verticalStaffArea();
-    if (! staff.isEmpty() && staffPinBounds (staff).contains (pos))
-    {
-        toggleStaffPin();
+    if (handleStaffHeading (staff, pos))
         return;
-    }
     const auto plot = plotArea();
     if (durationOverviewArea().contains (pos))
     {

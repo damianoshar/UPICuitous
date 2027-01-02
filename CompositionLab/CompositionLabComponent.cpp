@@ -1002,6 +1002,7 @@ CompositionLabComponent::CompositionLabComponent()
         staff.shortcutKeyDescription = "Ctrl+P";
         staff.isEnabled = hasComposition();
         menu.addItem (staff);
+        menu.addItem (41, "Combine voices in vertical staff", hasComposition(), scoreView.combinesStaffVoices());
         juce::PopupMenu::Item transpose ("Transpose selection...");
         transpose.itemID = 10;
         transpose.shortcutKeyDescription = "Ctrl+T";
@@ -1079,6 +1080,8 @@ CompositionLabComponent::CompositionLabComponent()
             }
             else if (item == 3)
                 safe->scoreView.showVerticalStaffWindow();
+            else if (item == 41)
+                safe->scoreView.setCombineStaffVoices (! safe->scoreView.combinesStaffVoices());
             else if (item == 4)
                 safe->showScoreFilterEditor();
             else if (item == 5)

@@ -69,6 +69,8 @@ public:
     void setShowTuplets (bool on)     { showTuplets = on; repaint(); }
     void setShowStaff (bool on)       { showStaff = on; refreshHoveredEvent(); }
     void setShowVerticalStaff (bool on);
+    void setCombineStaffVoices (bool on);
+    bool combinesStaffVoices() const noexcept { return combineStaffVoices; }
     void showVerticalStaffWindow();
     void setPlotTint (std::optional<juce::Colour> tint);
     std::optional<juce::Colour> getPlotTint() const noexcept { return plotTint; }
@@ -345,6 +347,10 @@ private:
     class VerticalStaffWindow;
     void drawVerticalStaff (juce::Graphics& g, juce::Rectangle<float> area, int& firstRow, bool compact = false) const;
     juce::Rectangle<float> staffPinBounds (juce::Rectangle<float> area) const;
+    juce::Rectangle<int> staffStepBounds (juce::Rectangle<float> area, bool forward) const;
+    bool handleStaffHeading (juce::Rectangle<float> area, juce::Point<float> pos);
+    void resetStaffRows();
+    void stepStaff (bool forward);
     void toggleStaffPin();
     void scrollStaff (juce::Rectangle<float> area, int& firstRow, double amount, bool compact = false) const;
     enum class DynamicPlacement { Ruler, Notes, Duration, Overview };
@@ -385,6 +391,7 @@ private:
     bool showTupletMesh = false;
     bool showStaff = false;
     bool showVerticalStaff = false;
+    bool combineStaffVoices = false;
     bool showSegments = true;
     bool showTempi = false;
     bool showSecondLayer = true;
