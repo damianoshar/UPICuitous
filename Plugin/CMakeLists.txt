@@ -110,6 +110,7 @@ target_sources(UPICuitousPlugin PRIVATE
     PluginProcessor.cpp
     PluginEditor.cpp
     PluginSession.cpp
+    PluginPresentation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentControls.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentLayout.cpp
@@ -117,6 +118,7 @@ target_sources(UPICuitousPlugin PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/BottomLayoutEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/OverlayLayoutEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/ApplicationAudio.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentAudio.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentInput.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentMidi.cpp
@@ -180,6 +182,7 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     PluginProcessor.cpp
     PluginEditor.cpp
     PluginSession.cpp
+    PluginPresentation.cpp
     PluginSmokeTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentControls.cpp
@@ -188,6 +191,7 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/BottomLayoutEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/OverlayLayoutEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentModel.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../Source/ApplicationAudio.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentAudio.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentInput.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../Source/MainComponentMidi.cpp

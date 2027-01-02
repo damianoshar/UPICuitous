@@ -113,7 +113,8 @@ bool MainComponent::loadFromVar(const juce::var& v)
 // and the messages the user is told. The document's *format* is the codec's
 // (Source/PieceCodec.h); this is where the format becomes the app.
 void MainComponent::commitPieceModel (const upic::PieceModel& m,
-                                      const upic::PieceDiagnostics& diag)
+                                      const upic::PieceDiagnostics& diag,
+                                      bool attachingEditor)
 {
     // --- the piece is good: swap it in ---
     // An ordinary scrub/freeze request belongs to the piece that is about
@@ -127,11 +128,13 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
     if (workspaceOpen) setWorkspaceOpen (false);
     {
         juce::ScopedLock l(dataLock);
-        stopPlayback();
-        // stopPlayback only starts a fade while playing: make the stop immediate
-        // here, since the piece (and possibly its pages) is about to be replaced
-        // R6.1: the piece-replaced edge is the machine's.
-        transportMachine.reset();
+        // A newly opened editor adopts the running session, including its
+        // transport and playhead. Only a replacement document resets them.
+        if (! attachingEditor)
+        {
+            stopPlayback();
+            transportMachine.reset();
+        }
         waveforms = m.waveforms;
         envelopes = m.envelopes;
         ampTables = m.amplitudeTables;
@@ -257,8 +260,11 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
     syncMaterialTabs();
     drawRef = upic::kDefaultRefFreq;
     refSlider.setValue(drawRef, juce::dontSendNotification);
-    seekPlayhead(0.0);
-    bumpPageEpoch();
+    if (! attachingEditor)
+    {
+        seekPlayhead (0.0);
+        bumpPageEpoch();
+    }
     masterSlider.setValue(masterGain.load(), juce::dontSendNotification);
     } // the settings scope
 
@@ -271,7 +277,7 @@ void MainComponent::commitPieceModel (const upic::PieceModel& m,
         setWorkspaceOpen (true, m.workspacePages, m.workspaceSplit);
     // v1.18: the next audio block must already render the loaded piece (the
     // timer alone would be up to 33 ms late - and a host may not run it).
-    publishModelSnapshot();
+    publishModelSnapshot (attachingEditor);
 #if GUERRERO_INTEGRATION
     publishGuerreroSchedule();
 #if UPIC_LAB_WORKSPACE

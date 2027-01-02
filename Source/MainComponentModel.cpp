@@ -67,20 +67,6 @@ void MainComponent::ensurePageIdsLocked()
             p.id = nextPageIdLocked();
 }
 
-int MainComponent::pageIdForTest (int index) const
-{
-    if (index < 0 || index >= (int) pages.size()) return -1;
-    return pages[(size_t) index].id;
-}
-
-int MainComponent::pageCountWithIdsForTest() const
-{
-    int n = 0;
-    for (const auto& p : pages)
-        if (p.id > 0) ++n;
-    return n;
-}
-
 //==============================================================================
 // F2/F3 (2026-11-17): the library helpers. The banks are small and the
 // operations are message-thread only, so a linear scan is the clearest way
@@ -3588,61 +3574,3 @@ void MainComponent::removeAllGuides()
 //==============================================================================
 // Guerrero test hooks. These only read Arc fields, so they exist whether or
 // not the engine was compiled in.
-#if UPIC_ALLOW_TEST_HOOKS
-bool MainComponent::guerreroArcGeometryEditedForTest (int arcId) const
-{
-    const juce::ScopedLock l (dataLock);
-    for (const auto& a : curPage().arcs)
-        if (a.id == arcId) return a.hasGuerrero && a.guerrero.geometryEdited;
-    return false;
-}
-
-uint64_t MainComponent::guerreroArcHashForTest (int arcId) const
-{
-    const juce::ScopedLock l (dataLock);
-    for (const auto& a : curPage().arcs)
-        if (a.id == arcId) return a.guerrero.geometryHash;
-    return 0;
-}
-
-uint64_t MainComponent::guerreroArcLiveHashForTest (int arcId) const
-{
-    const juce::ScopedLock l (dataLock);
-    for (const auto& a : curPage().arcs)
-        if (a.id == arcId) return upic::Arc::geometryFingerprint (a.points);
-    return 0;
-}
-
-bool MainComponent::guerreroArcHasProvenanceForTest (int arcId) const
-{
-    const juce::ScopedLock l (dataLock);
-    for (const auto& a : curPage().arcs)
-        if (a.id == arcId) return a.hasGuerrero;
-    return false;
-}
-
-
-bool MainComponent::setGuerreroRecipeForTest (int arcId, const upic::GuerreroRecipe& recipe)
-{
-    const juce::ScopedLock l (dataLock);
-    for (auto& a : curPage().arcs)
-        if (a.id == arcId && a.hasGuerrero)
-        {
-            a.guerrero.recipe = recipe;
-            return true;
-        }
-    return false;
-}
-
-int MainComponent::addPageCopyForTest()
-{
-    const juce::ScopedLock l (dataLock);
-    // P0.1f: the copy is a page of its own, so it gets its own id.
-    upic::Page copy = curPage();
-    copy.id = nextPageIdLocked();
-    pages.insert (pages.begin() + currentPage + 1, copy);
-    currentPage++;
-    return currentPage;
-}
-#endif
-

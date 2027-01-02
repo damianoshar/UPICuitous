@@ -22,6 +22,7 @@
       B11 the lab UI module includes only its own headers, the shared
           presentation headers, the engine and JUCE
       B12 the Lab check command table matches the standalone entry point
+      B13 only the plugin presentation adapter may depend on the desktop shell
 
     B3 and B5 catch the silent omission: a new .cpp that the Projucer does
     not know about is not compiled by the app project, so the gate would pass
@@ -796,6 +797,13 @@ function Find-LabIncludeViolations([string[]] $files, [hashtable] $contents, $ru
     return $violations
 }
 
+function Find-DesktopDependency([string] $file, [string] $source) {
+    $includes = @(Get-Includes $source | Where-Object { $_.Path -match '(^|[\\/])MainComponent\.h$' })
+    if ($includes.Count -or (Remove-CodeComments $source) -match '\bMainComponent\b') {
+        "B13 $file depends on MainComponent. Keep the desktop adapter in PluginPresentation.cpp."
+    }
+}
+
 function Find-TestHookCallViolations([hashtable] $contents, [string[]] $allowed) {
     # B7: production behaviour must not reach a test hook. A call is a member
     # access by a receiver ('.' or '->') to a name ending in ForTest; a
@@ -1052,6 +1060,13 @@ target_sources(UPICuitousPluginSmokeTest PRIVATE
     $v = @(Get-VisualStudioSourceFilesFromText $vcxSub)
     $results += @{ Name = "the Visual Studio reader finds a file in a subdirectory"
                    Ok = ($v.Count -eq 1 -and $v -contains "SelfTest.cpp") }
+
+    $results += @{ Name = "the plugin session cannot include the desktop shell"
+                   Ok = (@(Find-DesktopDependency 'session' '#include "../Source/MainComponent.h"').Count -eq 1) }
+    $results += @{ Name = "the audio runtime cannot own a forward-declared desktop shell"
+                   Ok = (@(Find-DesktopDependency 'audio' 'class MainComponent;').Count -eq 1) }
+    $results += @{ Name = "a comment about the desktop shell is harmless"
+                   Ok = (@(Find-DesktopDependency 'session' '// MainComponent').Count -eq 0) }
 
     # B7: production behaviour must not reach a test hook
     $hookClean = @{ "Source/Engine.cpp" = "void run() { mc.go(); }`n" }
@@ -1412,6 +1427,14 @@ if ($labChecks.Count -eq 0 -or !(Test-Path $labCheckDoc) -or
     $violations += 'B12 docs/compositionlab-checks.md is out of date. Run scripts/check-boundaries.ps1 -UpdateLabChecks.'
 }
 
+foreach ($file in @('Plugin/PluginProcessor', 'Plugin/PluginEditor', 'Plugin/PluginSession', 'Source/ApplicationAudio')) {
+    foreach ($extension in @('.h', '.cpp')) {
+        $path = $file + $extension
+        $code = [IO.File]::ReadAllText((Join-Path $root $path))
+        $violations += @(Find-DesktopDependency $path $code)
+    }
+}
+
 if ($violations.Count -gt 0) {
     Write-Host "dependency-boundary violations:" -ForegroundColor Red
     foreach ($v in $violations) { Write-Host "  $v" -ForegroundColor Red }
@@ -1460,6 +1483,9 @@ $ruleLines += , @{ Ids = @("B11")
                    Text = "B11 the lab UI module includes only its own headers, the shared presentation headers, the engine and JUCE" }
 $ruleLines += , @{ Ids = @("B12")
                    Text = "B12 the Lab command table lists all $($labChecks.Count) headless checks and their required arguments" }
+
+$ruleLines += , @{ Ids = @("B13")
+                   Text = "B13 the plugin session, processor, editor and audio runtime are independent of MainComponent" }
 
 foreach ($r in $ruleLines) { Write-Host "    $($r.Text)" }
 

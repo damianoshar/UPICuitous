@@ -257,31 +257,12 @@ bool MainComponent::publishGuerreroSchedule()
     return usesLiveInput;
 }
 
-#if UPIC_ALLOW_TEST_HOOKS
-void MainComponent::setGuerreroCompositionForTest (guerrero::Composition value)
-{
-    guerreroDocument.setComposition (std::move (value));
-    publishGuerreroSchedule();
-    refreshGuerreroWorkbench();
-    refreshLabWorkspaceFromDocument();
-}
-#endif
-
-#if UPIC_ALLOW_TEST_HOOKS
-void MainComponent::setGuerreroVoiceMaterialForTest (
-    std::int64_t voiceId, const upic::GuerreroHostMaterial& material)
-{
-    guerreroVoiceMaterials[voiceId] = material;
-    publishGuerreroSchedule();
-}
-#endif
-
-void MainComponent::projectGuerreroComposition()
+int MainComponent::projectGuerreroComposition()
 {
     if (! guerreroDocument.hasDocument())
     {
         flash ("Load a Guerrero composition first");
-        return;
+        return -1;
     }
 
     auto projected = upic::projectCompositionThreads (
@@ -290,7 +271,7 @@ void MainComponent::projectGuerreroComposition()
     if (! projected.success)
     {
         flash ("Guerrero projection: " + juce::String (projected.error));
-        return;
+        return -1;
     }
 
     bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads, curPage());
@@ -302,33 +283,15 @@ void MainComponent::projectGuerreroComposition()
         flash ("Projected " + juce::String (added) + " Guerrero threads; "
                + juce::String ((int) projected.skipped)
                + " did not fit the page");
+    return added;
 }
 
-#if UPIC_ALLOW_TEST_HOOKS
-int MainComponent::projectGuerreroCompositionForTest()
-{
-    if (! guerreroDocument.hasDocument())
-        return -1;
-
-    auto projected = upic::projectCompositionThreads (
-        guerreroDocument.composition(), curPage().durationSec);
-
-    if (! projected.success)
-        return -1;
-
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::threads, curPage());
-
-    return insertGuerreroArcs (projected.arcs,
-                               "Project the Guerrero composition");
-}
-#endif
-
-void MainComponent::projectGuerreroForm()
+int MainComponent::projectGuerreroForm()
 {
     if (! guerreroDocument.hasDocument())
     {
         flash ("Load a Guerrero composition first");
-        return;
+        return -1;
     }
 
     auto projected = upic::projectCompositionForm (
@@ -337,7 +300,7 @@ void MainComponent::projectGuerreroForm()
     if (! projected.success)
     {
         flash ("Guerrero form projection: " + juce::String (projected.error));
-        return;
+        return -1;
     }
 
     bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form, curPage());
@@ -349,33 +312,15 @@ void MainComponent::projectGuerreroForm()
         flash ("Projected " + juce::String (added) + " realized parts; "
                + juce::String ((int) projected.skipped)
                + " did not fit the page");
+    return added;
 }
 
-#if UPIC_ALLOW_TEST_HOOKS
-int MainComponent::projectGuerreroFormForTest()
-{
-    if (! guerreroDocument.hasDocument())
-        return -1;
-
-    auto projected = upic::projectCompositionForm (
-        guerreroDocument.composition(), curPage().durationSec);
-
-    if (! projected.success)
-        return -1;
-
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::form, curPage());
-
-    return insertGuerreroArcs (projected.arcs,
-                               "Project the Guerrero form");
-}
-#endif
-
-void MainComponent::projectGuerreroEvents()
+int MainComponent::projectGuerreroEvents()
 {
     if (! guerreroDocument.hasDocument())
     {
         flash ("Load a Guerrero composition first");
-        return;
+        return -1;
     }
 
     auto projected = upic::projectCompositionEvents (
@@ -385,7 +330,7 @@ void MainComponent::projectGuerreroEvents()
     if (! projected.success)
     {
         flash ("Guerrero event projection: " + juce::String (projected.error));
-        return;
+        return -1;
     }
 
     bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events, curPage());
@@ -407,27 +352,8 @@ void MainComponent::projectGuerreroEvents()
         message += " (arcs cannot represent note-off/rest semantics)";
         flash (message);
     }
+    return added;
 }
-
-#if UPIC_ALLOW_TEST_HOOKS
-int MainComponent::projectGuerreroEventsForTest()
-{
-    if (! guerreroDocument.hasDocument())
-        return -1;
-
-    auto projected = upic::projectCompositionEvents (
-        guerreroDocument.composition(), curPage().durationSec, std::nullopt,
-        remainingPageArcs (curPage().arcs.size()));
-
-    if (! projected.success)
-        return -1;
-
-    bindGuerreroProjection (projected.arcs, upic::GuerreroProjectionKind::events, curPage());
-
-    return insertGuerreroArcs (
-        projected.arcs, "Project the Guerrero events (approximate)");
-}
-#endif
 
 //==============================================================================
 // P0.1g: the stale state of a projection.

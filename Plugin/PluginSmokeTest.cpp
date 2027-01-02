@@ -8,7 +8,19 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "MainComponent.h"
+#include "ApplicationAudio.h"
 #include "../Source/SelfTests/SelfTestAccess.h"
+
+namespace upic
+{
+    struct PluginSessionTestAccess
+    {
+        static void play (PluginSession& session)
+        {
+            session.audio_->transportMachine.play ([] (TransportOutcome) {});
+        }
+    };
+}
 
 namespace
 {
@@ -38,9 +50,9 @@ int main()
 
     {
         UpicuitousAudioProcessor proc;
-        auto& main = SelfTestAccess::mainComponent (proc.getSession());
-        check (&proc.getSession().component() == &main,
-              "the session's editor face is the app component");
+        auto& main = static_cast<MainComponent&> (proc.editorContent());
+        check (&proc.editorContent() == &main,
+              "repeated editor requests reuse one presentation");
         check(main.isPluginMode(), "MainComponent runs in plugin mode (no device)");
 
         const double sr = 44100.0;
@@ -67,6 +79,27 @@ int main()
             return pk;
         };
 
+        {
+            UpicuitousAudioProcessor headless;
+            auto& session = headless.getSession();
+            headless.setStateInformation (renderPiece.toRawUTF8(), (int) renderPiece.getNumBytesAsUTF8());
+            headless.prepareToPlay (sr, blockSize);
+            juce::MemoryBlock before;
+            headless.getStateInformation (before);
+            headless.setStateInformation ("{}", 2);
+            juce::MemoryBlock after;
+            headless.getStateInformation (after);
+            check (before == after && before.getSize() > 0, "invalid state preserves the headless piece");
+            upic::PluginSessionTestAccess::play (session);
+            check (renderPeak (headless, 32, blockSize) > 0.001f, "headless playback renders the restored piece");
+            check (! session.hasPresentation(), "host lifecycle and state need no editor");
+            auto& opened = static_cast<MainComponent&> (headless.editorContent());
+            check (session.hasPresentation() && upic::exactlyEqual (opened.pageForTest().durationSec, 4.0)
+                   && opened.pageForTest().arcs.size() == 1, "first editor inherits the host piece");
+            check (renderPeak (headless, 8, blockSize) > 0.001f, "opening the first editor preserves playback");
+            headless.releaseResources();
+        }
+
         proc.prepareToPlay(sr, blockSize);
         check(proc.getTotalNumInputChannels() == 2 && proc.getTotalNumOutputChannels() == 2,
               "stereo in / stereo out layout");
@@ -78,10 +111,10 @@ int main()
         check(proc.getBusBuffer(buf, false, 0).getWritePointer(0) == buf.getWritePointer(0),
               "host buffer is in-place (output bus starts at channel 0)");
 
-        // the transport and monitor buttons keep their captions as names
+        // The transport uses captions and the monitor has a stable control name.
         auto* playBtn = dynamic_cast<juce::Button*>(findIn(main, "Play"));
         auto* stopBtn = dynamic_cast<juce::Button*>(findIn(main, "Stop"));
-        auto* monBtn  = dynamic_cast<juce::Button*>(findIn(main, "Mon"));
+        auto* monBtn  = dynamic_cast<juce::Button*>(findIn(main, "monBtn"));
         check(playBtn != nullptr && stopBtn != nullptr && monBtn != nullptr,
               "transport + monitor controls found in the UI");
 
@@ -143,7 +176,17 @@ int main()
             other.setStateInformation(mb.getData(), (int) mb.getSize());
             juce::MemoryBlock mb2;
             other.getStateInformation(mb2);
-            check(mb2.toString() == text, "state round-trips through host save/load");
+            const auto restored = mb2.toString();
+            if (restored != text)
+            {
+                int i = 0;
+                auto a = text.getCharPointer(), b = restored.getCharPointer();
+                while (! a.isEmpty() && a.getAndAdvance() == b.getAndAdvance()) ++i;
+                std::cout << "First state difference at " << i << " "
+                          << text.substring (i - 40, i + 65) << " -> "
+                          << restored.substring (i - 40, i + 65) << std::endl;
+            }
+            check(restored == text, "state round-trips through host save/load");
         }
 
         // v1.33.4 (M23): the exports use the host's rate - in a plugin there
@@ -226,7 +269,7 @@ int main()
             {
                 UpicuitousAudioProcessor tmp;
                 tmp.prepareToPlay (sr, blockSize);
-                safe = &SelfTestAccess::mainComponent (tmp.getSession());
+                safe = &static_cast<MainComponent&> (tmp.editorContent());
                 check (safe != nullptr, "the state handle follows the component");
             }
             check (safe == nullptr, "the state handle is cleared when the component dies");
@@ -266,7 +309,7 @@ int main()
             layout.outputBuses.add (juce::AudioChannelSet::mono());
             proc2.setBusesLayout (layout);
             proc2.prepareToPlay (sr, blockSize);
-            auto& main2 = SelfTestAccess::mainComponent (proc2.getSession());
+            auto& main2 = static_cast<MainComponent&> (proc2.editorContent());
 
             juce::AudioBuffer<float> buf2 (2, blockSize);
             buf2.clear();
@@ -320,16 +363,16 @@ int main()
                 }
                 const juce::String piece = "{\"master\":1,\"channels\":[" + channelJson
                     + "],\"pages\":[{\"duration\":4,\"nextArcId\":5,\"arcs\":[" + arcJson + "]}]}";
-                auto& m = SelfTestAccess::mainComponent (p.getSession());
+                auto& m = static_cast<MainComponent&> (p.editorContent());
                 p.prepareToPlay (sr, blockSize);
                 m.loadFromVar (juce::JSON::parse (piece));
                 SelfTestAccess::startPlayback (m);
-                juce::MidiBuffer midi;
+                juce::MidiBuffer mixerMidi;
                 juce::AudioBuffer<float> buffer (4, blockSize);
                 for (int block = 0; block < 12; ++block)
                 {
                     buffer.clear();
-                    p.processBlock (buffer, midi);
+                    p.processBlock (buffer, mixerMidi);
                 }
                 for (int output = 0; output < 4; ++output)
                 {
@@ -359,7 +402,7 @@ int main()
         //     released processor is silent; a re-prepared one renders again.
         {
             UpicuitousAudioProcessor p;
-            auto& m = SelfTestAccess::mainComponent (p.getSession());
+            auto& m = static_cast<MainComponent&> (p.editorContent());
             check (p.getActiveEditor() == nullptr,
                    "a second processor also starts with no editor");
             p.prepareToPlay (sr, blockSize);
@@ -379,7 +422,7 @@ int main()
         // 12) R7.1: the host's rate and block size change with no editor.
         {
             UpicuitousAudioProcessor p;
-            auto& m = SelfTestAccess::mainComponent (p.getSession());
+            auto& m = static_cast<MainComponent&> (p.editorContent());
             m.loadFromVar (juce::JSON::parse (renderPiece));
             p.prepareToPlay (48000.0, 1024);
             check (m.exportSampleRate() == 48000.0,
@@ -408,8 +451,8 @@ int main()
                 "{\"id\":1,\"mode\":0,\"waveformId\":1,\"envelopeId\":0,\"intensity\":0.8,"
                 "\"points\":[{\"t\":0,\"f\":330},{\"t\":4,\"f\":550}]}]}]}";
             UpicuitousAudioProcessor p1, p2;
-            SelfTestAccess::mainComponent (p1.getSession()).loadFromVar (juce::JSON::parse (pieceA));
-            SelfTestAccess::mainComponent (p2.getSession()).loadFromVar (juce::JSON::parse (pieceB));
+            static_cast<MainComponent&> (p1.editorContent()).loadFromVar (juce::JSON::parse (pieceA));
+            static_cast<MainComponent&> (p2.editorContent()).loadFromVar (juce::JSON::parse (pieceB));
             juce::MemoryBlock s1, s2;
             p1.getStateInformation (s1);
             p2.getStateInformation (s2);
@@ -417,13 +460,13 @@ int main()
                    "two processors keep separate pieces");
             p1.prepareToPlay (sr, blockSize);
             p2.prepareToPlay (sr, blockSize);
-            SelfTestAccess::startPlayback (SelfTestAccess::mainComponent (p1.getSession()));
-            SelfTestAccess::startPlayback (SelfTestAccess::mainComponent (p2.getSession()));
+            SelfTestAccess::startPlayback (static_cast<MainComponent&> (p1.editorContent()));
+            SelfTestAccess::startPlayback (static_cast<MainComponent&> (p2.editorContent()));
             check (renderPeak (p1, 3, blockSize) > 0.01f
                    && renderPeak (p2, 3, blockSize) > 0.01f,
                    "both processors render their own piece");
-            SelfTestAccess::stopPlayback (SelfTestAccess::mainComponent (p1.getSession()));
-            SelfTestAccess::stopPlayback (SelfTestAccess::mainComponent (p2.getSession()));
+            SelfTestAccess::stopPlayback (static_cast<MainComponent&> (p1.editorContent()));
+            SelfTestAccess::stopPlayback (static_cast<MainComponent&> (p2.editorContent()));
         }
     }
 

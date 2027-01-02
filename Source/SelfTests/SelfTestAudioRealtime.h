@@ -246,7 +246,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
         }
     }
 
-    // U23: the master fader's own ramp. mixMasterGain (MainComponentAudio.cpp:1075) chases the slider one
+    // U23: the master fader's own ramp. ApplicationAudio::mixMasterGain chases the slider one
     // sample at a time (kGainSmooth = 0.001f, MainComponent.h:1487). Fed a channel of ones and a zeroed
     // destination, :1086 makes sample i of the output equal the gain the audio thread is holding at that
     // sample - so the ramp is read out of the plugin rather than re-implemented here. Each stage leaves the
@@ -271,7 +271,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
         auto run = [&] (int start, int n)
         {
             juce::AudioSourceChannelInfo info (&out, start, n);
-            mc.mixMasterGain (info, chans, 1);
+            SelfTestAccess::audio (mc).mixMasterGain (info, chans, 1);
         };
 
         // 1. One block does not carry one gain.
@@ -434,7 +434,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
                 float* chans[1] = { ones.data() };
                 juce::AudioBuffer<float> dest (1, walkSamples);
                 juce::AudioSourceChannelInfo di (&dest, 0, walkSamples);
-                mc.mixMasterGain (di, chans, 1);     // walks the ramp U23 read
+                SelfTestAccess::audio (mc).mixMasterGain (di, chans, 1);     // walks the ramp U23 read
             }
 
             if (auto* sp = dynamic_cast<juce::ComboBox*> (findByName (mc, "samplePitchBox")))
@@ -538,7 +538,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
             SelfTestAccess::fillInScratch (mc, 512, 1.0f);
             SelfTestAccess::setInputTarget (mc, 0.2f);  // the move, after the snap
             std::vector<float> L (512, 0.0f), R (512, 0.0f);
-            mc.mixMonitorInput (L.data(), R.data(), 512);
+            SelfTestAccess::audio (mc).mixMonitorInput (L.data(), R.data(), 512);
             const bool okFirst = std::abs ((double) L[0] - 0.799400) < 2.0e-6;
             const bool okLast = std::abs ((double) L[511] - 0.559485) < 2.0e-6;
             const bool okState = upic::exactlyEqual (SelfTestAccess::inGainSmoothed (mc), L[511]);

@@ -3,17 +3,8 @@
 
 #include "PluginSession.h"
 
-//==============================================================================
-// VST3 wrapper (v1.11). The whole app UI + engine lives in the session's
-// component, constructed in plugin mode: it never opens an audio device, the
-// host's processBlock drives prepareToPlay / getNextAudioBlock, and the
-// Live-tab input tap reads the host's input bus instead of the device callback
-// buffer. Piece state is the same JSON text as a saved .upic.json file.
-//
-// R7.1 (the review's R075): the processor owns a PluginSession, not the
-// desktop shell. The host-facing wrapper and the editor no longer include
-// MainComponent; the session's implementation is the one place that does.
-//==============================================================================
+// Host processing starts without an editor. The first editor creates a
+// reusable presentation that stays attached across window closures.
 class UpicuitousAudioProcessor : public juce::AudioProcessor
 {
 public:
@@ -48,8 +39,7 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    // R7.1: the processor's session. The editor attaches the component it
-    // exposes; the processor's host-facing code no longer names the shell.
+    juce::Component& editorContent();
     upic::PluginSession& getSession() noexcept { return *session; }
     const upic::PluginSession& getSession() const noexcept { return *session; }
 
@@ -59,6 +49,7 @@ private:
     // down, and the callback reads this flag.
     std::atomic<bool> alive { true };
     std::unique_ptr<upic::PluginSession> session;
+    std::unique_ptr<upic::PluginPresentation> presentation;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UpicuitousAudioProcessor)
 };

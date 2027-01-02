@@ -166,6 +166,8 @@
             file="Source/UiMetrics.h"/>
       <FILE id="mMod4" name="MainComponentModel.cpp" compile="1" resource="0"
             file="Source/MainComponentModel.cpp"/>
+      <FILE id="aAud6" name="ApplicationAudio.cpp" compile="1" resource="0"
+            file="Source/ApplicationAudio.cpp"/>
       <FILE id="mAud5" name="MainComponentAudio.cpp" compile="1" resource="0"
             file="Source/MainComponentAudio.cpp"/>
       <FILE id="mInp14" name="MainComponentInput.cpp" compile="1" resource="0"

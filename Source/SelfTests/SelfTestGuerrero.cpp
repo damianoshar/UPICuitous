@@ -301,22 +301,22 @@ void upic::runGuerreroChecks (SelfTest& t)
         mce.insertGuerreroArcs ({ importArc }, "edit test", &eids);
         const int eid = eids.empty() ? -1 : eids.front();
 
-        t.check (! mce.guerreroArcGeometryEditedForTest (eid),
+        t.check (! HostTestAccess::guerreroArcGeometryEdited (mce, eid),
                  "Guerrero: the generated geometry is unedited after insertion");
 
         // 105 = invert pitch. The transform codes are 101-108, not 0-3, and an
         // unknown code returns without touching anything.
-        mce.transformPageForTest (105);
+        HostTestAccess::transformPage (mce, 105);
 
-        t.check (mce.guerreroArcGeometryEditedForTest (eid),
+        t.check (HostTestAccess::guerreroArcGeometryEdited (mce, eid),
                  "Guerrero: editing the geometry marks it edited");
 
         mce.undo();
-        t.check (! mce.guerreroArcGeometryEditedForTest (eid),
+        t.check (! HostTestAccess::guerreroArcGeometryEdited (mce, eid),
                  "Guerrero: undoing the edit restores the unedited state");
 
         mce.redo();
-        t.check (mce.guerreroArcGeometryEditedForTest (eid),
+        t.check (HostTestAccess::guerreroArcGeometryEdited (mce, eid),
                  "Guerrero: redoing the edit marks it edited again");
     }
     // --- 5. save and reload (in memory) ----------------------------------
@@ -395,7 +395,7 @@ void upic::runGuerreroChecks (SelfTest& t)
                 && rb.revision == prov.revision
                 // The arc was edited in section 4b, so the on-disk copy must
                 // agree with the CURRENT state, not with the unedited record.
-                && rb.geometryEdited == mc.guerreroArcGeometryEditedForTest (insertedId);
+                && rb.geometryEdited == HostTestAccess::guerreroArcGeometryEdited (mc, insertedId);
 
             t.check (diskMatch, "Guerrero: provenance survives a real file round-trip",
                      hm ? upic::guerreroio::u64ToString (rb.sourceSeedId)
@@ -581,7 +581,7 @@ void upic::runGuerreroChecks (SelfTest& t)
         }
 
         // An edited arc must refuse: regenerating over an edit destroys work.
-        mcr.transformPageForTest (105);
+        HostTestAccess::transformPage (mcr, 105);
         t.check (! mcr.regenerateGuerreroArc (id0),
                  "Guerrero: an edited arc refuses regeneration");
 
@@ -721,7 +721,7 @@ void upic::runGuerreroChecks (SelfTest& t)
         fromTampered.setSize (1280, 800);
         fromTampered.loadFromVar (tampered);
 
-        t.check (fromTampered.guerreroArcGeometryEditedForTest (tamperedId),
+        t.check (HostTestAccess::guerreroArcGeometryEdited (fromTampered, tamperedId),
                  "Guerrero: geometry changed outside an edit is flagged at load");
 
         t.check (! fromTampered.regenerateGuerreroArc (tamperedId),
@@ -1119,8 +1119,8 @@ void upic::runGuerreroChecks (SelfTest& t)
         // --- a user-edited arc refuses a recipe change ---------------------
         // Transform the page so endEdit() marks the geometry as edited, then
         // confirm the recipe path refuses rather than overwriting that work.
-        mcR.transformPageForTest (105);   // invert pitch
-        t.check (mcR.guerreroArcGeometryEditedForTest (rid),
+        HostTestAccess::transformPage (mcR, 105);   // invert pitch
+        t.check (HostTestAccess::guerreroArcGeometryEdited (mcR, rid),
                  "Guerrero: the transform marked the arc as edited");
 
         err.clear();
@@ -1564,7 +1564,7 @@ void upic::runGuerreroChecks (SelfTest& t)
                             { rid = (int) arcs->getReference (i).getProperty ("id", -1); break; }
 
             t.check (rid > 0, "Guerrero: the 127 BPM arc is found after reload");
-            t.check (! r127.guerreroArcGeometryEditedForTest (rid),
+            t.check (! HostTestAccess::guerreroArcGeometryEdited (r127, rid),
                      "Guerrero: an untouched arc is NOT flagged edited after a 127 BPM round-trip");
             t.check (r127.regenerateGuerreroArc (rid),
                      "Guerrero: a 127 BPM arc reloaded from disk still regenerates");
@@ -1669,7 +1669,7 @@ void upic::runGuerreroChecks (SelfTest& t)
             mig.setSize (1280, 800);
             mig.loadFromVar (piece);
 
-            t.check (! mig.guerreroArcGeometryEditedForTest (mid),
+            t.check (! HostTestAccess::guerreroArcGeometryEdited (mig, mid),
                      "Guerrero: an old exact-bits fingerprint is verified, not assumed edited");
 
             // After verification the record is upgraded, so a later save uses
@@ -2068,7 +2068,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         tooLong.upper.timeEnd = 16.0;
         tooLong.pointsPolicy = upic::GuerreroPointPolicy::Downsample;
 
-        t.check (mcO.setGuerreroRecipeForTest (id, tooLong),
+        t.check (HostTestAccess::setGuerreroRecipe (mcO, id, tooLong),
                  "Guerrero: the stored recipe was overridden for the ordering test");
 
         err.clear();
@@ -2120,7 +2120,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         const uint64_t hashOnFirstPage = p.geometryHash;
 
         mcG.openGuerreroDialog (id);
-        mcG.addPageCopyForTest();   // same arc ids, different page
+        HostTestAccess::addPageCopy (mcG);   // same arc ids, different page
 
         auto* overlay = dynamic_cast<GuerreroParamOverlay*> (mcG.guerreroOverlay.get());
         t.check (overlay != nullptr,
@@ -2140,7 +2140,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
                      "Guerrero: the refusal names the page", applyError);
         }
 
-        t.check (mcG.guerreroArcHashForTest (id) == hashOnFirstPage,
+        t.check (HostTestAccess::guerreroArcHash (mcG, id) == hashOnFirstPage,
                  "Guerrero: the other page's arc was not modified");
 
         mcG.closeGuerreroDialog();
@@ -2231,12 +2231,12 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
                  juce::String (originalArcs) + "/" + juce::String (originalDur, 3)
                      + " vs " + juce::String (replacementArcs) + "/" + juce::String (replacementDur, 3));
 
-        const uint64_t liveHashBefore = mcR.guerreroArcLiveHashForTest (id);
+        const uint64_t liveHashBefore = HostTestAccess::guerreroArcLiveHash (mcR, id);
 
         t.check (mcR.loadFromVar (other),
                  "Guerrero: the replacement piece loads");
 
-        const uint64_t liveHashAfterLoad = mcR.guerreroArcLiveHashForTest (id);
+        const uint64_t liveHashAfterLoad = HostTestAccess::guerreroArcLiveHash (mcR, id);
         t.check (liveHashAfterLoad != liveHashBefore,
                  "Guerrero: the loaded piece really has different geometry");
         t.check (liveHashAfterLoad == otherProv.geometryHash,
@@ -2245,7 +2245,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         // Isolation evidence: the pre-existing fingerprint guard must NOT be
         // what refuses the apply, or this test would prove nothing about the
         // epoch.
-        t.check (! mcR.guerreroArcGeometryEditedForTest (id),
+        t.check (! HostTestAccess::guerreroArcGeometryEdited (mcR, id),
                  "Guerrero: the replacement arc is not flagged edited");
 
         auto* overlay = dynamic_cast<GuerreroParamOverlay*> (mcR.guerreroOverlay.get());
@@ -2266,7 +2266,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
                      "Guerrero: the replacement refusal names the page", applyError);
         }
 
-        t.check (mcR.guerreroArcLiveHashForTest (id) == liveHashAfterLoad,
+        t.check (HostTestAccess::guerreroArcLiveHash (mcR, id) == liveHashAfterLoad,
                  "Guerrero: the replacement piece's points were not modified");
     }
 #else
@@ -3207,7 +3207,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
             sc->setLayer (3);
 
         SelfTestAccess::selectArcsAndSync (mc, { 1 });
-        const auto material = mc.guerreroMaterialForTest();
+        const auto material = HostTestAccess::guerreroMaterial (mc);
 
         t.check (material.mode == 3 && material.pmOps == 4,
                  "Guerrero material: the selected 4-op arc is the draw voice",
@@ -3246,7 +3246,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         SelfTestAccess::selectArcsAndSync (mc, { 1 });
         auto* bankDial = dynamic_cast<juce::Slider*> (
             SelfTestAccess::materialControl (mc, (int) upic::material_inspector::Control::BankCount));
-        const auto host = mc.guerreroMaterialForTest();
+        const auto host = HostTestAccess::guerreroMaterial (mc);
         t.check (host.mode == 0 && SelfTestAccess::arcOnPage (mc, 1).mode == 5
                      && bankDial != nullptr && std::abs (bankDial->getValue() - 8.0) < 1.0e-9,
                  "Guerrero material: the bank layer names the host a stored material",
@@ -3339,7 +3339,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         auto mcOwner = std::make_unique<MainComponent>();
         auto& mc = *mcOwner;
         mc.prepareToPlay (256, 1000.0);
-        mc.setGuerreroCompositionForTest (crossing);
+        HostTestAccess::setGuerreroComposition (mc, crossing);
         SelfTestAccess::clickPlay (mc);
 
         juce::AudioBuffer<float> audio (2, 256);
@@ -3481,7 +3481,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     auto mcOwner = std::make_unique<MainComponent>();
     auto& mc = *mcOwner;
     mc.setSize (1280, 800);
-    mc.setGuerreroCompositionForTest (c);
+    HostTestAccess::setGuerreroComposition (mc, c);
 
     // The composition has two events, one of them a rest; the score overlay
     // shows the one sounded event.
@@ -3502,7 +3502,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     };
 
     const int before = arcCount();
-    const int added = mc.projectGuerreroCompositionForTest();
+    const int added = HostTestAccess::projectGuerreroComposition (mc);
     t.check (added == 1,
              "Guerrero projection: the host inserts the thread arc");
     t.check (arcCount() == before + 1,
@@ -3513,7 +3513,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
              "Guerrero projection: undo removes the projected arc");
 
     const int formBase = arcCount();
-    const int formAdded = mc.projectGuerreroFormForTest();
+    const int formAdded = HostTestAccess::projectGuerreroForm (mc);
     t.check (formAdded == 1,
              "Guerrero projection: the host inserts the realized form");
     t.check (arcCount() == formBase + 1,
@@ -3524,7 +3524,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
              "Guerrero projection: undo removes the projected form");
 
     const int eventBase = arcCount();
-    const int eventAdded = mc.projectGuerreroEventsForTest();
+    const int eventAdded = HostTestAccess::projectGuerreroEvents (mc);
     t.check (eventAdded == 1,
              "Guerrero projection: the host inserts the note arc");
     t.check (arcCount() == eventBase + 1,
@@ -3846,9 +3846,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto staleMcOwner = std::make_unique<MainComponent>();
         auto& staleMc = *staleMcOwner;
         staleMc.setSize (1280, 800);
-        staleMc.setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (staleMc, c);
 
-        t.check (staleMc.projectGuerreroCompositionForTest() == 1,
+        t.check (HostTestAccess::projectGuerreroComposition (staleMc) == 1,
                  "Guerrero stale: the projection is inserted");
 
         upic::GuerreroDocumentBinding binding;
@@ -3868,7 +3868,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         // a changed document makes the projection stale
         guerrero::Composition changed = c;
         changed.name = "changed";
-        staleMc.setGuerreroCompositionForTest (changed);
+        HostTestAccess::setGuerreroComposition (staleMc, changed);
 
         t.check (staleMc.staleGuerreroArcCount() == 1,
                  "Guerrero stale: a changed document makes the projection stale",
@@ -3912,7 +3912,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     {
         auto host = std::make_unique<MainComponent> (true);
         host->setSize (1280, 800);
-        host->setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (*host, c);
         std::function<juce::Component* (juce::Component&, const char*)> find = [&find] (auto& root, const char* name)
             -> juce::Component*
         {
@@ -3931,7 +3931,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero multi-page re-bake: page and duration controls are available");
         if (addPage != nullptr && duplicatePage != nullptr && duration != nullptr && pageBox != nullptr)
         {
-            const bool first = host->projectGuerreroCompositionForTest() == 1;
+            const bool first = HostTestAccess::projectGuerreroComposition (*host) == 1;
             duplicatePage->onClick();
             t.check (first && host->pageForTest (0).id != host->pageForTest (1).id
                          && host->staleGuerreroArcCount() == 1,
@@ -3947,7 +3947,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             const auto blankPageId = host->pageForTest().id;
             auto changed = c;
             changed.name = "two pages stale";
-            host->setGuerreroCompositionForTest (changed);
+            HostTestAccess::setGuerreroComposition (*host, changed);
             t.check (host->staleGuerreroArcCount() == 2 && host->pageForTest().arcs.empty(),
                      "Guerrero multi-page re-bake: both stale projections are counted from a blank page");
             host->rebakeGuerreroDocument();
@@ -3998,9 +3998,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             const auto copy = root.getChildFile ("copy.upic.json");
             const auto renamed = root.getChildFile ("renamed.upic.json");
             const auto legacy = root.getChildFile ("legacy.upic.json");
-            host->setGuerreroCompositionForTest (c);
+            HostTestAccess::setGuerreroComposition (*host, c);
             const auto identityA = HostTestAccess::guerreroDocument (*host).identity();
-            const bool projectedA = host->projectGuerreroCompositionForTest() == 1;
+            const bool projectedA = HostTestAccess::projectGuerreroComposition (*host) == 1;
             const bool savedA = host->savePieceToFile (a);
             const auto nameA = sidecarName (a);
             const auto sidecarA = root.getChildFile (nameA);
@@ -4015,7 +4015,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                      "Guerrero piece file: Save As gives the duplicate its own sidecar");
             auto other = c;
             other.name = "piece B score";
-            host->setGuerreroCompositionForTest (other);
+            HostTestAccess::setGuerreroComposition (*host, other);
             const auto identityB = HostTestAccess::guerreroDocument (*host).identity();
             const bool dirtyScore = host->pieceHasUnsavedChanges();
             host->rebakeGuerreroDocument();
@@ -4079,7 +4079,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         event.id = 2;
         event.voiceId = 2;
         score.events.push_back (event);
-        host->setGuerreroCompositionForTest (score);
+        HostTestAccess::setGuerreroComposition (*host, score);
 
         auto findButton = [] (juce::Component& parent, const juce::String& text) -> juce::Button*
         {
@@ -4104,7 +4104,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         {
             pm->onClick();
             host->showLabWorkspace();
-            auto& lab = host->labWorkspaceForTest()->labComponent();
+            auto& lab = HostTestAccess::labWorkspace (*host)->labComponent();
             lab.setTabsView (true);
             lab.selectTab (5); // Voices
             auto* assign = findButton (lab, "Use draw material");
@@ -4216,8 +4216,8 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto labMcOwner = std::make_unique<MainComponent>();
         auto& labMc = *labMcOwner;
         labMc.setSize (1280, 800);
-        labMc.setGuerreroCompositionForTest (c);
-        t.check (labMc.projectGuerreroCompositionForTest() == 1,
+        HostTestAccess::setGuerreroComposition (labMc, c);
+        t.check (HostTestAccess::projectGuerreroComposition (labMc) == 1,
                  "Guerrero shared document: the projection is inserted");
         t.check (labMc.staleGuerreroArcCount() == 0,
                  "Guerrero shared document: a fresh projection is not stale",
@@ -4262,13 +4262,13 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto mcHolder = std::make_unique<MainComponent>();
         auto& testHost = *mcHolder;
         testHost.setSize (1280, 800);
-        testHost.setGuerreroCompositionForTest (c);
-        t.check (testHost.projectGuerreroCompositionForTest() == 1,
+        HostTestAccess::setGuerreroComposition (testHost, c);
+        t.check (HostTestAccess::projectGuerreroComposition (testHost) == 1,
                  "Guerrero freeze: the projection is inserted");
 
         guerrero::Composition changed = c;
         changed.name = "freeze-changed";
-        testHost.setGuerreroCompositionForTest (changed);
+        HostTestAccess::setGuerreroComposition (testHost, changed);
         t.check (testHost.staleGuerreroArcCount() == 1,
                  "Guerrero freeze: the changed document makes it stale");
 
@@ -4298,11 +4298,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto mc2Holder = std::make_unique<MainComponent>();
         auto& mc2 = *mc2Holder;
         mc2.setSize (1280, 800);
-        mc2.setGuerreroCompositionForTest (changed);
+        HostTestAccess::setGuerreroComposition (mc2, changed);
         t.check (mc2.loadFromVar (frozenPiece), "Guerrero freeze: the piece reloads");
         guerrero::Composition other = c;
         other.name = "freeze-other";
-        mc2.setGuerreroCompositionForTest (other);
+        HostTestAccess::setGuerreroComposition (mc2, other);
         t.check (mc2.staleGuerreroArcCount() == 0,
                  "Guerrero freeze: the frozen binding survives the save",
                  juce::String (mc2.staleGuerreroArcCount()));
@@ -4315,7 +4315,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Guerrero migration: the unbound arc is adopted");
         guerrero::Composition adopted = c;
         adopted.name = "adopt-changed";
-        testHost.setGuerreroCompositionForTest (adopted);
+        HostTestAccess::setGuerreroComposition (testHost, adopted);
         t.check (testHost.staleGuerreroArcCount() == 0,
                  "Guerrero migration: an adopted arc is never stale",
                  juce::String (testHost.staleGuerreroArcCount()));
@@ -4480,7 +4480,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         // The A4 realisation requires a voice assignment on the thread.
         c.threads[0].voiceId = 1;
-        wb.setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (wb, c);
         wb.showGuerreroWorkbench();
         t.check (workbench.statusText().contains ("revision 1")
                      && workbench.statusText().contains ("identity"),
@@ -5123,7 +5123,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto& first = *firstOwner;
         first.setSize (1280, 800);
         HostTestAccess::setGuerreroAutosaveFile (first, autosaveFile);
-        first.setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (first, c);
         first.showGuerreroWorkbench();
         auto& workbench = HostTestAccess::guerreroWorkbench (first);
         auto& document = HostTestAccess::guerreroDocument (first);
@@ -5215,7 +5215,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto w6Owner = std::make_unique<MainComponent> (true);
         auto& w6 = *w6Owner;
         w6.setSize (1280, 800);
-        w6.setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (w6, c);
         w6.showGuerreroWorkbench();
         auto& wb = HostTestAccess::guerreroWorkbench (w6);
         auto& doc = HostTestAccess::guerreroDocument (w6);
@@ -5576,15 +5576,15 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto wsOwner = std::make_unique<MainComponent> (true);
         auto& ws = *wsOwner;
         ws.setSize (1280, 800);
-        ws.setGuerreroCompositionForTest (c);
-        t.check (ws.projectGuerreroCompositionForTest() == 1
+        HostTestAccess::setGuerreroComposition (ws, c);
+        t.check (HostTestAccess::projectGuerreroComposition (ws) == 1
                      && ws.staleGuerreroArcCount() == 0,
                  "Lab workspace: the shared document projects fresh",
                  juce::String (ws.staleGuerreroArcCount()));
 
-        t.check (! ws.isLabWorkspaceActiveForTest()
-                     && ws.labWorkspaceForTest() == nullptr
-                     && ws.labWorkspaceCreatedCountForTest() == 0,
+        t.check (! HostTestAccess::isLabWorkspaceActive (ws)
+                     && HostTestAccess::labWorkspace (ws) == nullptr
+                     && HostTestAccess::labWorkspaceCreatedCount (ws) == 0,
                  "Lab workspace: Performance starts active and the lab is not built yet");
 
         // The host transport is playing when the workspace switch is pressed.
@@ -5594,9 +5594,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  "Lab workspace: the host transport plays before the switch");
 
         ws.showLabWorkspace();
-        LabWorkspace* labWs = ws.labWorkspaceForTest();
-        t.check (ws.isLabWorkspaceActiveForTest() && labWs != nullptr
-                     && ws.labWorkspaceCreatedCountForTest() == 1
+        LabWorkspace* labWs = HostTestAccess::labWorkspace (ws);
+        t.check (HostTestAccess::isLabWorkspaceActive (ws) && labWs != nullptr
+                     && HostTestAccess::labWorkspaceCreatedCount (ws) == 1
                      && labWs->isVisible() && labWs->getParentComponent() == &ws,
                  "Lab workspace: first entry creates the lab once and shows it");
         auto& lab = labWs->labComponent();
@@ -5616,19 +5616,19 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         // Without a host audio adapter the lab's Play must never construct its
         // own audio device; with the Phase 4 adapter it uses the host's audio.
         lab.togglePlayback();
-        t.check (! lab.isStandalonePlayback() && ws.labPlaybackActiveForTest(),
+        t.check (! lab.isStandalonePlayback() && HostTestAccess::labPlaybackActive (ws),
                  "Lab workspace: lab Play uses the shared host audio adapter, not a second device",
-                 ws.labPlaybackErrorForTest());
+                 HostTestAccess::labPlaybackError (ws));
 
         // Leaving and re-entering reuses the same instance.
         ws.showPerformanceWorkspace();
-        t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible(),
+        t.check (! HostTestAccess::isLabWorkspaceActive (ws) && ! labWs->isVisible(),
                  "Lab workspace: Performance hides the lab");
-        t.check (! ws.labPlaybackActiveForTest(),
+        t.check (! HostTestAccess::labPlaybackActive (ws),
                  "Lab workspace: leaving the lab releases the lab audition");
         ws.showLabWorkspace();
-        t.check (ws.isLabWorkspaceActiveForTest() && ws.labWorkspaceForTest() == labWs
-                     && ws.labWorkspaceCreatedCountForTest() == 1,
+        t.check (HostTestAccess::isLabWorkspaceActive (ws) && HostTestAccess::labWorkspace (ws) == labWs
+                     && HostTestAccess::labWorkspaceCreatedCount (ws) == 1,
                  "Lab workspace: re-entry reuses the same instance");
 
         // The workbench and the lab read the same document and revision; the
@@ -5701,7 +5701,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         const juce::KeyPress undoKey ('z', juce::ModifierKeys (juce::ModifierKeys::commandModifier), 0);
         const juce::KeyPress redoKey ('Z', juce::ModifierKeys (juce::ModifierKeys::commandModifier
                                                            | juce::ModifierKeys::shiftModifier), 0);
-        t.check (! ws.isLabWorkspaceActiveForTest() && workbench.isVisible()
+        t.check (! HostTestAccess::isLabWorkspaceActive (ws) && workbench.isVisible()
                      && workbench.keyPressed (undoKey) && sharedDoc.revision() == revision0
                      && sharedDoc.identity() == identity0 && ws.staleGuerreroArcCount() == 0,
                  "Workbench shortcut: Command/Ctrl+Z undoes a shared revision in Performance");
@@ -5756,32 +5756,32 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         ws.showLabWorkspace();
         ws.bringLabToWorkbench();
         t.check (workbench.isVisible()
-                     && ws.isLabWorkspaceActiveForTest()
-                     && ws.labWorkspaceForTest() == labWs
+                     && HostTestAccess::isLabWorkspaceActive (ws)
+                     && HostTestAccess::labWorkspace (ws) == labWs
                      && sharedDoc.revision() == handoffRevision
                      && sharedDoc.identity() == handoffIdentity,
                  "Lab workspace: Bring Lab to workbench keeps the same document and history");
         ws.showPerformanceWorkspace();
-        t.check (! ws.isLabWorkspaceActiveForTest() && workbench.isVisible()
+        t.check (! HostTestAccess::isLabWorkspaceActive (ws) && workbench.isVisible()
                      && sharedDoc.revision() == handoffRevision
                      && sharedDoc.identity() == handoffIdentity,
                  "Lab workspace: switching to Performance keeps the workbench open on the same document");
         ws.showLabWorkspace();
-        t.check (ws.isLabWorkspaceActiveForTest() && workbench.isVisible()
-                     && ws.labWorkspaceForTest() == labWs
+        t.check (HostTestAccess::isLabWorkspaceActive (ws) && workbench.isVisible()
+                     && HostTestAccess::labWorkspace (ws) == labWs
                      && sharedDoc.revision() == handoffRevision,
                  "Lab workspace: returning to the lab keeps the workbench open");
         ws.openLabFromWorkbench();
         t.check (! workbench.isVisible()
-                     && ws.isLabWorkspaceActiveForTest()
-                     && ws.labWorkspaceForTest() == labWs
+                     && HostTestAccess::isLabWorkspaceActive (ws)
+                     && HostTestAccess::labWorkspace (ws) == labWs
                      && sharedDoc.revision() == handoffRevision
                      && sharedDoc.identity() == handoffIdentity,
                  "Lab workspace: Open in Lab returns to the same document without a file round-trip");
 
         ws.showPerformanceWorkspace();
-        t.check (! ws.isLabWorkspaceActiveForTest() && ! labWs->isVisible()
-                     && ws.labWorkspaceCreatedCountForTest() == 1,
+        t.check (! HostTestAccess::isLabWorkspaceActive (ws) && ! labWs->isVisible()
+                     && HostTestAccess::labWorkspaceCreatedCount (ws) == 1,
                  "Lab workspace: returning to Performance hides the lab without rebuilding it");
 
         // --- lab layout: the Tabs/Grid switch, wrapping and scrolling ------
@@ -5792,15 +5792,15 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         SelfTestAccess::setSnapUi (ws, true);
         ws.setSize (560, 420);
         ws.resized();
-        t.check (ws.hostOverflowVisibleForTest(),
+        t.check (HostTestAccess::hostOverflowVisible (ws),
                  "Lab layout: a narrow snapped Performance layout raises its 3-dot overflow");
         ws.showLabWorkspace();
-        t.check (! ws.hostOverflowVisibleForTest(),
+        t.check (! HostTestAccess::hostOverflowVisible (ws),
                  "Lab layout: entering the lab hides the host's 3-dot overflow");
         ws.setSize (540, 400);
         ws.resized();
-        t.check (ws.isLabWorkspaceActiveForTest()
-                     && ! ws.hostOverflowVisibleForTest(),
+        t.check (HostTestAccess::isLabWorkspaceActive (ws)
+                     && ! HostTestAccess::hostOverflowVisible (ws),
                  "Lab layout: resizing while the lab is active never raises the host's 3-dot overflow above it");
         SelfTestAccess::setSnapUi (ws, false);
 
@@ -5886,8 +5886,8 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         SelfTestAccess::setSnapUi (ws, true);
         ws.setSize (560, 420);
         ws.showPerformanceWorkspace();
-        t.check (! ws.isLabWorkspaceActiveForTest()
-                     && ws.hostOverflowVisibleForTest(),
+        t.check (! HostTestAccess::isLabWorkspaceActive (ws)
+                     && HostTestAccess::hostOverflowVisible (ws),
                  "Lab layout: returning to Performance restores the host's 3-dot overflow");
     }
 
@@ -6340,10 +6340,10 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto wsOwner = std::make_unique<MainComponent> (true);
         auto& ws = *wsOwner;
         ws.setSize (1280, 800);
-        ws.setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (ws, c);
         ws.prepareToPlay (256, 44100.0);
         ws.showLabWorkspace();
-        LabWorkspace* labWs = ws.labWorkspaceForTest();
+        LabWorkspace* labWs = HostTestAccess::labWorkspace (ws);
         t.check (labWs != nullptr, "Lab audio: the host workspace owns the lab");
         if (labWs != nullptr)
         {
@@ -6354,11 +6354,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             // The lab's Play renders the shared composition and the host's
             // audio callback streams it; no second audio device exists.
             lab.togglePlayback();
-            t.check (ws.labPlaybackActiveForTest()
-                         && ws.labPlaybackLengthForTest() > 0.0
-                         && ws.labPlaybackErrorForTest().isEmpty(),
+            t.check (HostTestAccess::labPlaybackActive (ws)
+                         && HostTestAccess::labPlaybackLength (ws) > 0.0
+                         && HostTestAccess::labPlaybackError (ws).isEmpty(),
                      "Lab audio: Play starts the host audio adapter",
-                     ws.labPlaybackErrorForTest());
+                     HostTestAccess::labPlaybackError (ws));
 
             float magnitude = 0.0f;
             for (int block = 0; block < 8; ++block)
@@ -6371,15 +6371,15 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             t.check (magnitude > 0.0f,
                      "Lab audio: the host callback plays the rendered lab buffer",
                      juce::String (magnitude));
-            t.check (ws.labPlaybackPositionForTest() > 0.0,
+            t.check (HostTestAccess::labPlaybackPosition (ws) > 0.0,
                      "Lab audio: the host playhead advances",
-                     juce::String (ws.labPlaybackPositionForTest()));
+                     juce::String (HostTestAccess::labPlaybackPosition (ws)));
 
             // Play/Stop toggles the host buffer off and the callback goes back
             // to silence.
             lab.togglePlayback();
-            t.check (! ws.labPlaybackActiveForTest()
-                         && upic::exactlyEqual (ws.labPlaybackPositionForTest(), 0.0),
+            t.check (! HostTestAccess::labPlaybackActive (ws)
+                         && upic::exactlyEqual (HostTestAccess::labPlaybackPosition (ws), 0.0),
                      "Lab audio: Stop releases the lab buffer");
             audio.clear();
             ws.getNextAudioBlock (info);
@@ -6390,10 +6390,10 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             // Starting the host transport ends lab playback (one playing
             // surface), and stopping it lets the lab start again.
             lab.togglePlayback();
-            t.check (ws.labPlaybackActiveForTest(),
+            t.check (HostTestAccess::labPlaybackActive (ws),
                      "Lab audio: the lab starts again after a stop");
             SelfTestAccess::clickPlay (ws);
-            t.check (! ws.labPlaybackActiveForTest()
+            t.check (! HostTestAccess::labPlaybackActive (ws)
                          && SelfTestAccess::isPlaying (ws),
                      "Lab audio: starting the host transport ends lab playback");
             SelfTestAccess::clickStop (ws);
@@ -6409,22 +6409,22 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
             // Entering Performance stops the lab audition.
             lab.togglePlayback();
-            t.check (ws.labPlaybackActiveForTest(),
+            t.check (HostTestAccess::labPlaybackActive (ws),
                      "Lab audio: the lab plays before leaving");
             ws.showPerformanceWorkspace();
-            t.check (! ws.labPlaybackActiveForTest(),
+            t.check (! HostTestAccess::labPlaybackActive (ws),
                      "Lab audio: leaving the lab stops lab playback");
             ws.showLabWorkspace();
 
             // Seeking moves the host playback cursor.
             lab.togglePlayback();
-            t.check (ws.labPlaybackActiveForTest(),
+            t.check (HostTestAccess::labPlaybackActive (ws),
                      "Lab audio: the lab plays before seeking");
-            ws.labSeekForTest (0.5);
+            HostTestAccess::labSeek (ws, 0.5);
             audio.clear();
             ws.getNextAudioBlock (info);
-            const double length = ws.labPlaybackLengthForTest();
-            const double position = ws.labPlaybackPositionForTest();
+            const double length = HostTestAccess::labPlaybackLength (ws);
+            const double position = HostTestAccess::labPlaybackPosition (ws);
             t.check (length > 0.0 && position > 0.4 * length,
                      "Lab audio: seeking moves the host playback cursor",
                      juce::String (position) + " / " + juce::String (length));
@@ -6433,7 +6433,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             compositionlab::StarterOptions starter;
             starter.name = "Lab audio edit";
             lab.createStarter (starter);
-            t.check (! ws.labPlaybackActiveForTest(),
+            t.check (! HostTestAccess::labPlaybackActive (ws),
                      "Lab audio: a document edit stops the lab audition");
         }
 
@@ -6442,17 +6442,17 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto idleOwner = std::make_unique<MainComponent> (true);
         auto& idle = *idleOwner;
         idle.setSize (1280, 800);
-        idle.setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (idle, c);
         idle.showLabWorkspace();
-        LabWorkspace* idleLabWs = idle.labWorkspaceForTest();
+        LabWorkspace* idleLabWs = HostTestAccess::labWorkspace (idle);
         if (idleLabWs != nullptr)
         {
             idleLabWs->labComponent().togglePlayback();
-            t.check (! idle.labPlaybackActiveForTest()
-                         && idle.labPlaybackErrorForTest().contains ("audio")
+            t.check (! HostTestAccess::labPlaybackActive (idle)
+                         && HostTestAccess::labPlaybackError (idle).contains ("audio")
                          && ! idleLabWs->labComponent().isStandalonePlayback(),
                      "Lab audio: Play without prepared audio reports the host device error",
-                     idle.labPlaybackErrorForTest());
+                     HostTestAccess::labPlaybackError (idle));
         }
     }
 
@@ -6900,14 +6900,14 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     const int beforeSwitchWidth = HostTestAccess::generatorSidebarWidth (mc);
     const auto revisionBeforeSwitch = SelfTestAccess::documentRevision (mc);
     mc.showLabWorkspace();
-    t.check (mc.isLabWorkspaceActiveForTest()
+    t.check (HostTestAccess::isLabWorkspaceActive (mc)
                  && HostTestAccess::generatorSidebarOpen (mc)
                  && ! SelfTestAccess::generatorSidebarVisible (mc)
                  && HostTestAccess::generatorSidebarWidth (mc) == 0
                  && SelfTestAccess::documentRevision (mc) == revisionBeforeSwitch,
              "Generator sidebar: entering the lab hides it without losing its open state");
     mc.showPerformanceWorkspace();
-    t.check (! mc.isLabWorkspaceActiveForTest()
+    t.check (! HostTestAccess::isLabWorkspaceActive (mc)
                  && SelfTestAccess::generatorSidebarVisible (mc)
                  && HostTestAccess::generatorSidebarOpen (mc)
                  && HostTestAccess::generatorSidebarWidth (mc) == beforeSwitchWidth
@@ -8490,9 +8490,9 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         lateNote.id = 2;
         lateNote.startTime = { (std::int64_t) std::ceil (2.0 * host->pageForTest().durationSec) + 1, 1 };
         projectedScore.secondLayer.push_back (lateNote);
-        host->setGuerreroCompositionForTest (projectedScore);
+        HostTestAccess::setGuerreroComposition (*host, projectedScore);
         host->showLabWorkspace();
-        auto& hostPanel = host->labWorkspaceForTest()->labComponent().exportPanelForTest();
+        auto& hostPanel = HostTestAccess::labWorkspace (*host)->labComponent().exportPanelForTest();
         const auto projection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec);
         const auto projectionColumn = (int) compositionlab::ExportLossColumn::UpicProjection;
         const auto& hostDiff = hostPanel.lossDiffForTest();
@@ -8509,7 +8509,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                 && hostPanel.lossTableCellForTest ((int) (row - hostDiff.rows.begin()), projectionColumn)
                     .contains (juce::String (loss.detail));
         }
-        t.check (exactRows && host->projectGuerreroEventsForTest() == 2,
+        t.check (exactRows && HostTestAccess::projectGuerreroEvents (*host) == 2,
                  "UPIC loss table: the Lab previews exact event and second-layer losses for the host page");
 
         auto cappedProjection = upic::projectCompositionEvents (projectedScore, host->pageForTest().durationSec,

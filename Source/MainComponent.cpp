@@ -180,10 +180,11 @@ private:
 }
 
 //==============================================================================
-MainComponent::MainComponent(bool pluginMode)
+MainComponent::MainComponent (bool pluginMode, std::shared_ptr<ApplicationAudio> audio)
     // v1.30 (5.3 refactor): the OSC receiver needs this component as its
     // listener, so it is constructed here rather than in place.
-    : osc (*this), pluginMode_ (pluginMode)
+    : applicationAudio (audio ? audio : std::make_shared<ApplicationAudio> (pluginMode)),
+      osc (*this), pluginMode_ (pluginMode)
 {
     waveforms = upic::defaultWaveforms();
     envelopes = upic::defaultEnvelopes();
@@ -224,7 +225,7 @@ MainComponent::MainComponent(bool pluginMode)
     // v1.18 (wave 15): publish the first model snapshot before the audio
     // device starts, so the audio thread always has a model to render from
     // (it never takes dataLock any more).
-    publishModelSnapshot();
+    if (! audio) publishModelSnapshot(); // an attached plugin already has a live snapshot
 
     // R7.2: the stand-alone audio host owns the device; it is the device's
     // callback and drives this component as its audio source. The plugin
@@ -2008,42 +2009,7 @@ void MainComponent::buildToolbarControls()
 //     the host can align the plugin with the input it came from.
 int MainComponent::liveLatencySamples() const
 {
-    const auto& pg = curPage();
-    int maxDelayed = 0;
-    bool anyZeroDelay = false;
-    bool anyArc = false;
-
-    for (const auto& a : pg.arcs)
-    {
-        if (a.muted || a.points.size() < 2) continue;
-        anyArc = true;
-
-        double sec = 0.0;
-        if (a.mode == 2) // live input
-        {
-            // v1.33.4 (M24): the arc's own algorithm wins over the tab's
-            // setting - the same rule the DSP uses (UpicEngine::effectiveMode).
-            // The old code consulted only the global setting, so a page with
-            // a per-arc override reported the wrong latency to the host.
-            switch (engine.effectiveMode (a, engine.getLivePitchMode()))
-            {
-                case 0:  sec = upic::GrainShifter::kLagSec; break;   // 220 ms
-                case 1:  sec = 0.5 * (upic::TapeShifter::kLagMinSec
-                                    + upic::TapeShifter::kLagMaxSec); break; // 120 ms (the window's middle)
-                default: sec = (double) upic::VocoderCore::kPrime / audioSampleRate(); break; // ~21 ms
-            }
-        }
-        else if (a.mode == 1 && engine.effectiveMode (a, engine.getSamplePitchMode()) == 2)
-        {
-            sec = (double) upic::VocoderCore::kPrime / audioSampleRate(); // the sample vocoder's prime
-        }
-
-        if (sec <= 0.0) anyZeroDelay = true;
-        else maxDelayed = juce::jmax(maxDelayed, (int) std::ceil(sec * audioSampleRate()));
-    }
-
-    if (! anyArc || anyZeroDelay) return 0;
-    return maxDelayed;
+    return applicationAudio->latency (curPage());
 }
 
 void MainComponent::timerCallback()

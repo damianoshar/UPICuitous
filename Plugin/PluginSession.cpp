@@ -1,30 +1,66 @@
 #include "PluginSession.h"
-
-#include "MainComponent.h"
-#include "PieceLimits.h"
-
-#include <array>
-#include <utility>
-
-//==============================================================================
-// R7.1: the plugin's session implementation. This is the one translation unit
-// in the plugin that names the desktop shell; the processor and the editor
-// reach it through PluginSession.h.
-//==============================================================================
+#include "ApplicationAudio.h"
+#include "PieceCodec.h"
 
 namespace upic
 {
-    PluginSession::PluginSession()
-        : main_ (std::make_unique<MainComponent> (true))
+    struct PluginSession::HeadlessState
     {
-        // plugin mode: the host supplies the audio - no device is opened, and
-        // the Live tab reads the input bus (see
-        // MainComponent::setPluginInputChannelCount)
-        main_->onLatencyChanged = [this] (int samples)
+        PieceModel piece;
+        std::uint64_t revision = 0;
+
+        HeadlessState()
         {
-            if (latencyCallback_)
-                latencyCallback_ (samples);
-        };
+            piece.sieveR = { 0 };
+            piece.waveforms = defaultWaveforms();
+            piece.envelopes = defaultEnvelopes();
+            piece.amplitudeTables = defaultAmplitudeTables();
+            piece.pages.push_back (demoPage());
+            piece.pages.back().id = 1;
+            piece.sampleSlots.resize (kMaxSampleSlots);
+            int id = 0;
+            for (auto& slot : piece.sampleSlots) slot.id = ++id;
+        }
+
+        void publish (ApplicationAudio& audio, PieceModel model)
+        {
+            auto snap = std::make_unique<ModelSnapshot>();
+            snap->waveforms = model.waveforms;
+            snap->envelopes = model.envelopes;
+            snap->amplitudeTables = model.amplitudeTables;
+            snap->sequences = model.sequences;
+            snap->channels = model.channels;
+            snap->pages = model.pages;
+            snap->slots = model.sampleSlots;
+            snap->currentPage = model.currentPage;
+            snap->seqPages = model.seqPages;
+            snap->loopPage = true;
+            ApplicationAudio::compilePages (*snap);
+            if (model.samplePitchMode < 0) model.samplePitchMode = audio.engine.getSamplePitchMode();
+            if (model.livePitchMode < 0) model.livePitchMode = audio.engine.getLivePitchMode();
+            audio.prepareVocoders (model.pages, model.currentPage, model.samplePitchMode, model.livePitchMode);
+            const juce::ScopedLock lock (audio.audioEnginePreparationLock);
+            audio.transportMachine.reset();
+            audio.masterGain.store (model.masterGain);
+            for (auto* engine : { &audio.engine, &audio.scrubEngine })
+            {
+                engine->setScrubGrainMs (model.scrubGrainMs);
+                engine->setSampleGrainMs (model.sampleGrainMs);
+                engine->setLiveGrainMs (model.liveGrainMs);
+                engine->setSamplePitchMode (model.samplePitchMode);
+                engine->setLivePitchMode (model.livePitchMode);
+            }
+            snap->pageEpoch = ++audio.pageEpoch;
+            snap->revision = ++revision;
+            audio.snapshotPublisher.publish (snap.release(), revision, juce::Time::getMillisecondCounter());
+            piece = std::move (model);
+        }
+    };
+
+    PluginSession::PluginSession()
+        : audio_ (std::make_shared<ApplicationAudio> (true)), state_ (std::make_unique<HeadlessState>())
+    {
+        state_->publish (*audio_, std::move (state_->piece));
     }
 
     PluginSession::~PluginSession() = default;
@@ -32,17 +68,22 @@ namespace upic
     //==========================================================================
     void PluginSession::prepareToPlay (int samplesPerBlock, double sampleRate)
     {
-        main_->prepareToPlay (samplesPerBlock, sampleRate);
+        const juce::ScopedLock lock (lifecycle_);
+        if (presentation_) return presentation_->prepare (samplesPerBlock, sampleRate);
+        audio_->prepare (audio_->audioRuntime.requestPreparation(), samplesPerBlock, sampleRate);
+        if (latencyCallback_) latencyCallback_ (audio_->latency (state_->piece.pages.at ((size_t) state_->piece.currentPage)));
     }
 
     void PluginSession::releaseResources()
     {
-        main_->releaseResources();
+        const juce::ScopedLock lock (lifecycle_);
+        if (presentation_) return presentation_->release();
+        audio_->audioRuntime.invalidatePreparation();
     }
 
     void PluginSession::setInputChannelCount (int channels)
     {
-        main_->setPluginInputChannelCount (juce::jmin (2, channels));
+        audio_->numLiveInputs.store (juce::jlimit (0, 2, channels));
     }
 
     //==========================================================================
@@ -56,7 +97,7 @@ namespace upic
         // stand-alone app uses. Parameter binding (master gain / intensity)
         // follows the latest message; scrub CCs drive the signed playhead.
         for (const auto m : midi)
-            main_->injectMidiMessage (m.getMessage());
+            audio_->midi.injectMessage (m.getMessage());
 
         // v1.33.4 (H3): the host's transport. The host's playhead is read by
         // the processor (where the host hands it over) and passed here as
@@ -64,8 +105,9 @@ namespace upic
         // so the audio thread never touches the UI. A host that does not
         // offer a playhead says so ("known" = false) and the app keeps its
         // own transport.
-        main_->setHostTransport (transport.known, transport.playing,
-                                 transport.positionSec);
+        audio_->hostTransportKnown.store (transport.known, std::memory_order_relaxed);
+        audio_->hostTransportPlaying.store (transport.playing, std::memory_order_relaxed);
+        audio_->hostTransportPosSec.store (transport.positionSec, std::memory_order_relaxed);
 
         // v1.33.4 (M24): the component gets the host buffer's MAIN BUS
         // channels - the input channels AND the output channels. Passing only
@@ -80,10 +122,10 @@ namespace upic
 
         // the input count comes from the host's main input bus (the tap reads
         // at most two channels) ...
-        main_->setPluginInputChannelCount (juce::jmin (2, inputBus.getNumChannels()));
+        setInputChannelCount (juce::jmin (2, inputBus.getNumChannels()));
         // ... and the output count tells the component which channels it may
         // clear and write (the others may be read-only host memory).
-        main_->setPluginOutputChannelCount (outputBus.getNumChannels());
+        audio_->outChannels.store (juce::jmax (1, outputBus.getNumChannels()));
 
         // a view over the first numChannels channels of the host buffer:
         // JUCE's convention is that the input channels come first and the
@@ -95,13 +137,15 @@ namespace upic
                                        buffer.getNumSamples());
 
         juce::AudioSourceChannelInfo info (&view, 0, n);
-        main_->getNextAudioBlock (info);
+        audio_->render (info);
     }
 
     //==========================================================================
     void PluginSession::getStateInformation (juce::MemoryBlock& destData)
     {
-        const auto text = main_->pieceStateText();
+        const juce::ScopedLock lock (lifecycle_);
+        const auto text = presentation_ ? presentation_->save()
+                                        : juce::JSON::toString (pieceToVar (state_->piece), false);
         destData.replaceAll (text.toRawUTF8(), text.getNumBytesAsUTF8());
     }
 
@@ -142,44 +186,34 @@ namespace upic
         if (v.isVoid())
             return;
 
-        // loadFromVar() touches the UI components, so it belongs on the
-        // message thread. JUCE calls setStateInformation there already; if
-        // some host calls it from elsewhere, the load is marshalled instead of
-        // touching the UI from a foreign thread.
-        //
-        // v1.33.4 (H10): the marshalled load used to capture a raw pointer to
-        // the component. If the host destroyed the processor before the
-        // message was delivered, the callback dereferenced freed memory. The
-        // handle is created while the component is alive and is nulled when
-        // it dies, so a late state blob is skipped instead of crashing.
-        juce::Component::SafePointer<MainComponent> safe (main_.get());
-
-        if (juce::MessageManager::getInstance() != nullptr
-            && ! juce::MessageManager::getInstance()->isThisTheMessageThread())
+        const juce::ScopedLock lock (lifecycle_);
+        if (presentation_) return presentation_->restore (v);
+        try
         {
-            juce::MessageManager::getInstance()->callAsync ([safe, v]
-            {
-                applyState (safe, v);
-            });
-            return;
+            PieceModel candidate;
+            PieceDiagnostics diagnostics;
+            if (! pieceFromVar (v, candidate, diagnostics)) return;
+            state_->publish (*audio_, std::move (candidate));
+            if (latencyCallback_) latencyCallback_ (audio_->latency (state_->piece.pages.at ((size_t) state_->piece.currentPage)));
         }
-
-        applyState (safe, v);
+        catch (...)
+        {
+            juce::Logger::writeToLog ("UPICuitous: host state rejected");
+        }
     }
 
-    //==========================================================================
     void PluginSession::setLatencyCallback (std::function<void (int)> callback)
     {
         latencyCallback_ = std::move (callback);
     }
 
-    juce::Component& PluginSession::component() noexcept
+    std::unique_ptr<PluginPresentation> PluginSession::attachPresentation()
     {
-        return *main_;
-    }
-
-    const juce::Component& PluginSession::component() const noexcept
-    {
-        return *main_;
+        const juce::ScopedLock lock (lifecycle_);
+        if (presentation_) return {};
+        auto view = makePresentation (audio_, state_->piece, latencyCallback_);
+        presentation_ = view.get();
+        state_.reset();
+        return view;
     }
 }

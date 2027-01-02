@@ -1,36 +1,12 @@
 #pragma once
 
-//==============================================================================
-// R7.1 (the review's R075): the plugin's session.
-//
-// The processor used to include `MainComponent.h` and hand the desktop shell
-// straight to the editor. That made the plugin's own boundary the whole
-// application: the host-facing code and the UI were one dependency.
-//
-// This header is the plugin's face to the application. The processor owns a
-// PluginSession; the editor attaches the component the session exposes. The
-// shell is named only by the forward declaration below and by this class's
-// implementation, so the processor and the editor no longer include it.
-//
-// The session still owns the app component - extracting an application core
-// out of MainComponent is a later step - but the plugin's lifetime is now
-// one type:
-//
-//   - the host's preparation and release;
-//   - one host block: the MIDI, the host transport and the main bus;
-//   - the host state (the piece's JSON text);
-//   - the latency the component publishes;
-//   - the component the editor attaches.
-//
-// The editor may come and go; the session, and the audio, do not.
-//==============================================================================
-
 #include <JuceHeader.h>
 
 #include <functional>
 #include <memory>
 
-class MainComponent;
+class ApplicationAudio;
+class UpicuitousAudioProcessor;
 
 namespace upic
 {
@@ -42,6 +18,22 @@ namespace upic
         bool playing = false;
         double positionSec = 0.0;
     };
+
+    // Owned by the processor only after an editor is first requested.
+    // The session never needs a window, component or message loop to render.
+    struct PieceModel;
+    struct PluginPresentation
+    {
+        virtual ~PluginPresentation() = default;
+        virtual juce::Component& content() = 0;
+        virtual juce::String save() = 0;
+        virtual void restore (const juce::var&) = 0;
+        virtual void prepare (int, double) = 0;
+        virtual void release() = 0;
+    };
+
+    std::unique_ptr<PluginPresentation> makePresentation (std::shared_ptr<ApplicationAudio>,
+                                                         const PieceModel&, std::function<void (int)>);
 
     class PluginSession
     {
@@ -121,22 +113,18 @@ namespace upic
             }
         }
 
-        // --- the component the editor attaches -------------------------------
-
-        /** The session's component. The editor attaches this for as long as
-            it exists; closing the editor detaches it and leaves it alive. */
-        juce::Component& component() noexcept;
-        const juce::Component& component() const noexcept;
-
-        /** v1.16: the component tells the processor what latency the current
-            page needs; the processor forwards it to the host. */
         void setLatencyCallback (std::function<void (int)> callback);
+        bool hasPresentation() const noexcept { return presentation_ != nullptr; }
 
     private:
-        // Declared before the component so it outlives the timer that calls
-        // it: the component may publish its latency while it is being torn
-        // down, and the callback must still be a live object then.
+        friend class ::UpicuitousAudioProcessor;
+        friend struct PluginSessionTestAccess;
+        std::unique_ptr<PluginPresentation> attachPresentation();
+        struct HeadlessState;
+        std::shared_ptr<ApplicationAudio> audio_;
+        std::unique_ptr<HeadlessState> state_;
         std::function<void (int)> latencyCallback_;
-        std::unique_ptr<MainComponent> main_;
+        juce::CriticalSection lifecycle_;
+        PluginPresentation* presentation_ = nullptr;
     };
 }

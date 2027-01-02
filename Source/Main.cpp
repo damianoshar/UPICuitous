@@ -128,7 +128,7 @@ static int writeScreenshot (const juce::String& commandLine)
 //
 // The check needs the Guerrero engine: a build without it has no canonical
 // document to load, so the command says so and fails.
-#if GUERRERO_INTEGRATION
+#if UPIC_ALLOW_TEST_HOOKS && GUERRERO_INTEGRATION
 static int checkHandoffDocument (const juce::String& commandLine)
 {
     const auto args = juce::StringArray::fromTokens (commandLine, true);
@@ -167,8 +167,8 @@ static int checkHandoffDocument (const juce::String& commandLine)
 
     MainComponent component;
     component.setSize (1280, 800);
-    component.setGuerreroCompositionForTest (c);
-    const int projected = component.projectGuerreroCompositionForTest();
+    HostTestAccess::setGuerreroComposition (component, c);
+    const int projected = HostTestAccess::projectGuerreroComposition (component);
     const int stale = component.staleGuerreroArcCount();
     std::cout << "projection: " << projected << " arc(s) inserted, "
               << stale << " stale\n";
@@ -185,7 +185,7 @@ static int checkHandoffDocument (const juce::String&)
 // W5 headless host round-trip: load a V8 handoff, project it into the page,
 // then write the host's own WAV, MIDI and MusicXML exports to the output
 // folder. This is the host's side of the CompositionLab -> host export path.
-#if GUERRERO_INTEGRATION
+#if UPIC_ALLOW_TEST_HOOKS && GUERRERO_INTEGRATION
 static int checkHostExport (const juce::String& commandLine)
 {
     const auto args = juce::StringArray::fromTokens (commandLine, true);
@@ -221,8 +221,8 @@ static int checkHostExport (const juce::String& commandLine)
 
     MainComponent component (true);
     component.setSize (1280, 800);
-    component.setGuerreroCompositionForTest (loaded.composition);
-    const int projected = component.projectGuerreroCompositionForTest();
+    HostTestAccess::setGuerreroComposition (component, loaded.composition);
+    const int projected = HostTestAccess::projectGuerreroComposition (component);
     const int stale = component.staleGuerreroArcCount();
     const auto model = component.captureExportModel();
 
@@ -290,7 +290,7 @@ static int checkHostExport (const juce::String&)
 //
 // The check needs both the Guerrero engine and the lab workspace: the lab is
 // a desktop CMake Guerrero build feature (UPIC_LAB_WORKSPACE).
-#if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
+#if UPIC_ALLOW_TEST_HOOKS && GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 static int checkLabWorkspace (const juce::String&)
 {
     guerrero::Composition c;
@@ -334,8 +334,8 @@ static int checkLabWorkspace (const juce::String&)
     // host audio callback itself, so it is deterministic and silent.
     MainComponent component (true);
     component.setSize (1280, 800);
-    component.setGuerreroCompositionForTest (c);
-    const int projected = component.projectGuerreroCompositionForTest();
+    HostTestAccess::setGuerreroComposition (component, c);
+    const int projected = HostTestAccess::projectGuerreroComposition (component);
     const int stale0 = component.staleGuerreroArcCount();
     std::cout << "workspace: project " << projected << " arc(s), "
               << stale0 << " stale\n";
@@ -343,15 +343,15 @@ static int checkLabWorkspace (const juce::String&)
     bool ok = projected > 0 && stale0 == 0;
 
     component.showLabWorkspace();
-    LabWorkspace* labWs = component.labWorkspaceForTest();
+    LabWorkspace* labWs = HostTestAccess::labWorkspace (component);
     const bool labOk = labWs != nullptr
-                       && component.isLabWorkspaceActiveForTest()
-                       && component.labWorkspaceCreatedCountForTest() == 1
+                       && HostTestAccess::isLabWorkspaceActive (component)
+                       && HostTestAccess::labWorkspaceCreatedCount (component) == 1
                        && labWs->labComponent().hasComposition()
                        && ! labWs->labComponent().isStandalonePlayback();
     std::cout << "workspace: lab active="
-              << (component.isLabWorkspaceActiveForTest() ? "yes" : "no")
-              << " created=" << component.labWorkspaceCreatedCountForTest()
+              << (HostTestAccess::isLabWorkspaceActive (component) ? "yes" : "no")
+              << " created=" << HostTestAccess::labWorkspaceCreatedCount (component)
               << " shared-document="
               << ((labWs != nullptr && labWs->labComponent().hasComposition())
                       ? "yes" : "no")
@@ -407,13 +407,13 @@ static int checkLabWorkspace (const juce::String&)
         ok = ok && wbOpen;
 
         component.showPerformanceWorkspace();
-        const bool hidden = ! component.isLabWorkspaceActiveForTest();
+        const bool hidden = ! HostTestAccess::isLabWorkspaceActive (component);
         component.showLabWorkspace();
         const bool reused = hidden
-                            && component.labWorkspaceForTest() == labWs
-                            && component.labWorkspaceCreatedCountForTest() == 1;
+                            && HostTestAccess::labWorkspace (component) == labWs
+                            && HostTestAccess::labWorkspaceCreatedCount (component) == 1;
         std::cout << "workspace: re-entry reused=" << (reused ? "yes" : "no")
-                  << " created=" << component.labWorkspaceCreatedCountForTest()
+                  << " created=" << HostTestAccess::labWorkspaceCreatedCount (component)
                   << '\n';
         ok = ok && reused;
 
@@ -422,9 +422,9 @@ static int checkLabWorkspace (const juce::String&)
         component.prepareToPlay (256, 44100.0);
         auto& labAudio = labWs->labComponent();
         labAudio.togglePlayback();
-        const bool labStarted = component.labPlaybackActiveForTest()
-                                && component.labPlaybackLengthForTest() > 0.0
-                                && component.labPlaybackErrorForTest().isEmpty();
+        const bool labStarted = HostTestAccess::labPlaybackActive (component)
+                                && HostTestAccess::labPlaybackLength (component) > 0.0
+                                && HostTestAccess::labPlaybackError (component).isEmpty();
         juce::AudioBuffer<float> audio (2, 256);
         juce::AudioSourceChannelInfo info (&audio, 0, 256);
         float magnitude = 0.0f;
@@ -435,9 +435,9 @@ static int checkLabWorkspace (const juce::String&)
             magnitude = juce::jmax (magnitude, audio.getMagnitude (0, 0, 256));
         }
         const bool labAudible = magnitude > 0.0f
-                                && component.labPlaybackPositionForTest() > 0.0;
+                                && HostTestAccess::labPlaybackPosition (component) > 0.0;
         labAudio.togglePlayback();
-        const bool labStopped = ! component.labPlaybackActiveForTest();
+        const bool labStopped = ! HostTestAccess::labPlaybackActive (component);
         const auto auditionRevision = doc.revision();
         guerrero::Composition audition;
         audition.events = { note };
@@ -447,8 +447,8 @@ static int checkLabWorkspace (const juce::String&)
             : juce::String ("Missing audition callback.");
         audio.clear();
         component.getNextAudioBlock (info);
-        const bool auditionOk = auditionError.isEmpty() && component.labPlaybackActiveForTest()
-            && std::abs (component.labPlaybackLengthForTest() - 2.5) < 0.001
+        const bool auditionOk = auditionError.isEmpty() && HostTestAccess::labPlaybackActive (component)
+            && std::abs (HostTestAccess::labPlaybackLength (component) - 2.5) < 0.001
             && audio.getMagnitude (0, 0, 256) > 0.0f && doc.revision() == auditionRevision;
         labAudio.stopPlayback();
         bool repeatOk = labAudio.onAuditionRequested && labAudio.onSeekRequested
@@ -458,12 +458,12 @@ static int checkLabWorkspace (const juce::String&)
             labAudio.onSeekRequested (0.999);
             audio.clear();
             component.getNextAudioBlock (info);
-            const auto position = component.labPlaybackPositionForTest();
-            repeatOk = component.labPlaybackActiveForTest() && position > 0.0 && position < 0.01
+            const auto position = HostTestAccess::labPlaybackPosition (component);
+            repeatOk = HostTestAccess::labPlaybackActive (component) && position > 0.0 && position < 0.01
                 && audio.getMagnitude (0, 128, 128) > 0.0f && doc.revision() == auditionRevision;
         }
         labAudio.stopPlayback();
-        repeatOk = repeatOk && ! component.labPlaybackActiveForTest();
+        repeatOk = repeatOk && ! HostTestAccess::labPlaybackActive (component);
         const bool noPrivateEngine = ! labAudio.isStandalonePlayback();
         std::cout << "audio: lab-playback=" << (labStarted ? "host" : "FAIL")
                   << " audible=" << (labAudible ? "yes" : "FAIL")
@@ -474,10 +474,10 @@ static int checkLabWorkspace (const juce::String&)
                   << '\n';
         ok = ok && labStarted && labAudible && labStopped && auditionOk && repeatOk && noPrivateEngine;
 
-        const auto projectedNotes = component.projectGuerreroEventsForTest();
+        const auto projectedNotes = HostTestAccess::projectGuerreroEvents (component);
         const auto treeSelected = lab.compositionTreeForTest().selectPathForTest (
             {"Curves and threads", "Notes without a source curve", "Note 20"});
-        const bool linkedArc = projectedNotes == 1 && treeSelected && component.selectedArcCountForTest() == 1;
+        const bool linkedArc = projectedNotes == 1 && treeSelected && HostTestAccess::selectedArcCount (component) == 1;
         std::cout << "composition tree: projected note selection=" << (linkedArc ? "ok" : "FAIL") << '\n';
         ok = ok && linkedArc;
 
@@ -583,13 +583,13 @@ static int checkLabWorkspace (const juce::String&)
         second.writtenTechnique = 32;
         second.flavour = 211;
         marked.secondLayer = {second};
-        component.setGuerreroCompositionForTest (marked);
+        HostTestAccess::setGuerreroComposition (component, marked);
         const auto markedId = doc.identity();
         const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
                                 .getChildFile ("lab-graft-" + juce::Uuid().toString());
         const auto project = folder.getChildFile ("graft.upic.json");
         const bool saved = folder.createDirectory().wasOk() && component.savePieceToFile (project);
-        component.setGuerreroCompositionForTest (c);
+        HostTestAccess::setGuerreroComposition (component, c);
         const bool restored = saved && component.loadFromURLForTest (juce::URL (project))
             && doc.identity() == markedId
             && ! component.pieceHasUnsavedChanges();

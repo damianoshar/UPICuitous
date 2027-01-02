@@ -3,14 +3,7 @@
 
 class UpicuitousAudioProcessor;
 
-//==============================================================================
-// Hosts the processor-owned session component (v1.11). The app layout is
-// fully responsive, so the editor is resizable (640x400 up to 4096x2400, the
-// sizes verified for the stand-alone app).
-//
-// R7.1: the editor attaches the component the processor's session exposes;
-// it does not include or name the desktop shell.
-//==============================================================================
+// The window borrows the processor's lazily created editor content.
 class UpicuitousAudioProcessorEditor : public juce::AudioProcessorEditor
 {
 public:

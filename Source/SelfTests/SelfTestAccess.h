@@ -19,7 +19,6 @@
 #include "../MainComponent.h"
 #include "../LibraryRepository.h"
 #include "../FilePickerService.h"
-#include "../../Plugin/PluginSession.h"
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
 #include "LabWorkspace.h"
 #endif
@@ -28,14 +27,6 @@
 
 struct SelfTestAccess : ScoreTestAccess
 {
-    // --- the plugin's session ---------------------------------------------
-    static MainComponent& mainComponent (upic::PluginSession& session)
-    {
-        // The session's component() face is the app component; the editor
-        // attaches it, and the suite checks the same object.
-        return static_cast<MainComponent&> (session.component());
-    }
-
     // --- the open state and the selection ---------------------------------
     static bool freqTableOpen (const MainComponent& mc)            { return mc.freqTableEd.isVisible(); }
     static bool ampTableEditorOpen (const MainComponent& mc)       { return mc.ampTableEd.isVisible(); }
@@ -1272,9 +1263,9 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
 
 #if GUERRERO_INTEGRATION && UPIC_LAB_WORKSPACE
     // --- the unified lab workspace (Phase 3) ------------------------------
-    static LabWorkspace* labWorkspace (MainComponent& mc) { return mc.labWorkspaceForTest(); }
-    static bool labWorkspaceActive (const MainComponent& mc) { return mc.isLabWorkspaceActiveForTest(); }
-    static int labWorkspaceCreatedCount (const MainComponent& mc) { return mc.labWorkspaceCreatedCountForTest(); }
+    static LabWorkspace* labWorkspace (MainComponent& mc) { return mc.labWorkspace.get(); }
+    static bool labWorkspaceActive (const MainComponent& mc) { return mc.isLabWorkspaceActive(); }
+    static int labWorkspaceCreatedCount (const MainComponent& mc) { return mc.labWorkspaceCreationCount(); }
     static void showLabWorkspace (MainComponent& mc) { mc.showLabWorkspace(); }
     static void showPerformanceWorkspace (MainComponent& mc) { mc.showPerformanceWorkspace(); }
     static void showGuerreroWorkbench (MainComponent& mc) { mc.showGuerreroWorkbench(); }
@@ -2197,18 +2188,13 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
     }
 
     // --- U23: the master fader's ramp --------------------------------------
-    // mixMasterGain itself is public (MainComponent.h:220); the state it ramps
-    // is not (:1478). The store writes the same atomic the master knob writes
-    // (MainComponent.cpp:1625), and the rows read the target back so that the
-    // bypass is visible rather than assumed.
+    static ApplicationAudio& audio (MainComponent& mc) { return *mc.applicationAudio; }
     static float masterSmoothed (const MainComponent& mc) { return mc.masterSmoothed; }
     static float masterTarget (const MainComponent& mc)   { return mc.masterGain.load (std::memory_order_relaxed); }
     static void setMasterTarget (MainComponent& mc, float v) { mc.masterGain.store (v); }
 
     // --- U24: the master's other roads, and the input fader -----------------
-    // mixMonitorInput is public (MainComponent.h:216) so a row can call it, but the buffer it reads and the
-    // atomic and the member it chases are all private. With no device the scratch is empty, so the fixture
-    // has to fill it itself.
+    // With no device the input scratch is empty, so the fixture fills it.
     static float inGainSmoothed (const MainComponent& mc) { return mc.inGainSmoothed; }
     static float inputTarget (const MainComponent& mc)    { return mc.inputGain.load (std::memory_order_relaxed); }
     static void setInputTarget (MainComponent& mc, float v) { mc.inputGain.store (v); }

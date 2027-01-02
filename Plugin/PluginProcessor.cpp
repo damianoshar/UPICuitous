@@ -20,8 +20,6 @@ UpicuitousAudioProcessor::UpicuitousAudioProcessor()
           .withInput("Input", juce::AudioChannelSet::stereo(), true)
           .withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
-    // R7.1: the session owns the plugin-mode component; the processor owns
-    // the session. No editor is needed to construct it.
     session = std::make_unique<upic::PluginSession>();
 
     // v1.16: the component knows what latency the current page needs (the
@@ -122,4 +120,10 @@ void UpicuitousAudioProcessor::setStateInformation(const void* data, int sizeInB
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new UpicuitousAudioProcessor();
+}
+
+juce::Component& UpicuitousAudioProcessor::editorContent()
+{
+    if (! presentation) presentation = session->attachPresentation();
+    return presentation->content();
 }

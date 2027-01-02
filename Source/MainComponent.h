@@ -14,7 +14,6 @@
 #include <utility>
 #include <vector>
 #include "UpicModel.h"
-#include "UpicEngine.h"
 #include "DocumentSession.h"
 #include "ModelSnapshot.h"
 #include "GuerreroEventRenderer.h"
@@ -24,7 +23,6 @@
 #include "ScoreViewBar.h"
 #include "Knob.h"
 #include "ArcListPanel.h"
-#include "MidiHub.h"
 #include "DeviceSettings.h"   // UPIC-278: the app's device choices
 #include "ThemeRegistry.h"    // P11: the app's theme choice
 #include "WaveformEditor.h"
@@ -45,7 +43,6 @@
 #include "SampleExtractPanel.h"  // WP7
 #include "UserLibrary.h"          // WP7
 #include "OscScrubReceiver.h"
-#include "ScoreOscSender.h"
 #include "NetworkSync.h"
 #include "JobRunner.h"
 #include "UpicButtonIcons.h"
@@ -61,10 +58,7 @@
 #include "SampleMaterial.h"       // R5.10: the sample material panel's description
 #include "LiveInput.h"            // R5.10: the live input panel's description
 #include "PhaseModulation.h"      // R5.10: the phase modulation panel's description
-#include "TransportStateMachine.h" // R6.1: the transport's state machine
-#include "SnapshotPublisher.h"     // R6.2: the snapshot publication
-#include "PreviewRouter.h"         // R6.3: the preview routes
-#include "AudioRuntime.h"          // R6.4: the audio runtime's lifecycle
+#include "ApplicationAudio.h"          // R6.4: the audio runtime's lifecycle
 #include "StandaloneAudioHost.h"    // R7.2: the stand-alone audio device's adapter
 
 // The Guerrero engine is optional. CMake defines GUERRERO_INTEGRATION to 1
@@ -166,11 +160,96 @@ class MainComponent : public juce::Component,
     friend struct SelfTestAccess;
     friend struct HostTestAccess;
 
+    std::shared_ptr<ApplicationAudio> applicationAudio;
+    decltype (ApplicationAudio::seqPlayActive)& seqPlayActive = applicationAudio->seqPlayActive;
+    decltype (ApplicationAudio::seqActiveId)& seqActiveId = applicationAudio->seqActiveId;
+    decltype (ApplicationAudio::seqClock)& seqClock = applicationAudio->seqClock;
+    decltype (ApplicationAudio::engine)& engine = applicationAudio->engine;
+    decltype (ApplicationAudio::scrubEngine)& scrubEngine = applicationAudio->scrubEngine;
+    decltype (ApplicationAudio::audioRuntime)& audioRuntime = applicationAudio->audioRuntime;
+    decltype (ApplicationAudio::audioSampleRateHz)& audioSampleRateHz = applicationAudio->audioSampleRateHz;
+    decltype (ApplicationAudio::lastBlockRateHz)& lastBlockRateHz = applicationAudio->lastBlockRateHz;
+    decltype (ApplicationAudio::audioPlayRate)& audioPlayRate = applicationAudio->audioPlayRate;
+    decltype (ApplicationAudio::transportMachine)& transportMachine = applicationAudio->transportMachine;
+    decltype (ApplicationAudio::playRate)& playRate = applicationAudio->playRate;
+    decltype (ApplicationAudio::prevPlayRate)& prevPlayRate = applicationAudio->prevPlayRate;
+    decltype (ApplicationAudio::dirChangeSerial)& dirChangeSerial = applicationAudio->dirChangeSerial;
+    decltype (ApplicationAudio::arcEditing)& arcEditing = applicationAudio->arcEditing;
+    decltype (ApplicationAudio::muteWhileDragging)& muteWhileDragging = applicationAudio->muteWhileDragging;
+    decltype (ApplicationAudio::dragSmoothMs)& dragSmoothMs = applicationAudio->dragSmoothMs;
+    decltype (ApplicationAudio::previewRouter)& previewRouter = applicationAudio->previewRouter;
+    decltype (ApplicationAudio::audioPreviewLifecycleLock)& audioPreviewLifecycleLock = applicationAudio->audioPreviewLifecycleLock;
+    decltype (ApplicationAudio::publishedSampleExtractSnapshotState)& publishedSampleExtractSnapshotState = applicationAudio->publishedSampleExtractSnapshotState;
+    decltype (ApplicationAudio::audioPreviewRouteTestOverride)& audioPreviewRouteTestOverride = applicationAudio->audioPreviewRouteTestOverride;
+    decltype (ApplicationAudio::audioPreviewRouteClaimPauseRequestedForTest)& audioPreviewRouteClaimPauseRequestedForTest = applicationAudio->audioPreviewRouteClaimPauseRequestedForTest;
+    decltype (ApplicationAudio::audioPreviewRouteClaimPausedFlagForTest)& audioPreviewRouteClaimPausedFlagForTest = applicationAudio->audioPreviewRouteClaimPausedFlagForTest;
+    decltype (ApplicationAudio::audioPreviewRouteClaimResumeForTest)& audioPreviewRouteClaimResumeForTest = applicationAudio->audioPreviewRouteClaimResumeForTest;
+    decltype (ApplicationAudio::audioPreviewSkipSnapshotForTest)& audioPreviewSkipSnapshotForTest = applicationAudio->audioPreviewSkipSnapshotForTest;
+    decltype (ApplicationAudio::audioPreviewRouteTokenSeenForTest)& audioPreviewRouteTokenSeenForTest = applicationAudio->audioPreviewRouteTokenSeenForTest;
+    decltype (ApplicationAudio::sampleExtractPreviewGenerationPublished)& sampleExtractPreviewGenerationPublished = applicationAudio->sampleExtractPreviewGenerationPublished;
+    decltype (ApplicationAudio::audioFreezeGeneration)& audioFreezeGeneration = applicationAudio->audioFreezeGeneration;
+    decltype (ApplicationAudio::audioFreezeActive)& audioFreezeActive = applicationAudio->audioFreezeActive;
+    decltype (ApplicationAudio::audioFreezeExpired)& audioFreezeExpired = applicationAudio->audioFreezeExpired;
+    decltype (ApplicationAudio::scrubPreviewLen)& scrubPreviewLen = applicationAudio->scrubPreviewLen;
+    decltype (ApplicationAudio::scrubTailMs)& scrubTailMs = applicationAudio->scrubTailMs;
+    decltype (ApplicationAudio::masterGain)& masterGain = applicationAudio->masterGain;
+    decltype (ApplicationAudio::snapshotPublisher)& snapshotPublisher = applicationAudio->snapshotPublisher;
+    decltype (ApplicationAudio::pageEpoch)& pageEpoch = applicationAudio->pageEpoch;
+    decltype (ApplicationAudio::transportRun)& transportRun = applicationAudio->transportRun;
+    decltype (ApplicationAudio::seekTo)& seekTo = applicationAudio->seekTo;
+    decltype (ApplicationAudio::seekSerial)& seekSerial = applicationAudio->seekSerial;
+    decltype (ApplicationAudio::playheadPublished)& playheadPublished = applicationAudio->playheadPublished;
+    decltype (ApplicationAudio::playheadAtEnd)& playheadAtEnd = applicationAudio->playheadAtEnd;
+    decltype (ApplicationAudio::engineResetSerial)& engineResetSerial = applicationAudio->engineResetSerial;
+    decltype (ApplicationAudio::revBuf)& revBuf = applicationAudio->revBuf;
+    decltype (ApplicationAudio::revLiveOn)& revLiveOn = applicationAudio->revLiveOn;
+    decltype (ApplicationAudio::revBufFrames)& revBufFrames = applicationAudio->revBufFrames;
+    decltype (ApplicationAudio::revRestart)& revRestart = applicationAudio->revRestart;
+    decltype (ApplicationAudio::revBufSec)& revBufSec = applicationAudio->revBufSec;
+    decltype (ApplicationAudio::revCapIdx)& revCapIdx = applicationAudio->revCapIdx;
+    decltype (ApplicationAudio::revPlayIdx)& revPlayIdx = applicationAudio->revPlayIdx;
+    decltype (ApplicationAudio::revCapHead)& revCapHead = applicationAudio->revCapHead;
+    decltype (ApplicationAudio::revCapCount)& revCapCount = applicationAudio->revCapCount;
+    decltype (ApplicationAudio::revPlayHead)& revPlayHead = applicationAudio->revPlayHead;
+    decltype (ApplicationAudio::masterSmoothed)& masterSmoothed = applicationAudio->masterSmoothed;
+    decltype (ApplicationAudio::inGainSmoothed)& inGainSmoothed = applicationAudio->inGainSmoothed;
+    static constexpr auto kGainSmooth = ApplicationAudio::kGainSmooth;
+    decltype (ApplicationAudio::inputGain)& inputGain = applicationAudio->inputGain;
+    decltype (ApplicationAudio::monitoring)& monitoring = applicationAudio->monitoring;
+    decltype (ApplicationAudio::capturing)& capturing = applicationAudio->capturing;
+    decltype (ApplicationAudio::capStopRequested)& capStopRequested = applicationAudio->capStopRequested;
+    decltype (ApplicationAudio::capReady)& capReady = applicationAudio->capReady;
+    decltype (ApplicationAudio::capDiscard)& capDiscard = applicationAudio->capDiscard;
+    decltype (ApplicationAudio::capStopReason)& capStopReason = applicationAudio->capStopReason;
+    decltype (ApplicationAudio::capPos)& capPos = applicationAudio->capPos;
+    decltype (ApplicationAudio::numLiveInputs)& numLiveInputs = applicationAudio->numLiveInputs;
+    decltype (ApplicationAudio::outChannels)& outChannels = applicationAudio->outChannels;
+    decltype (ApplicationAudio::capMax)& capMax = applicationAudio->capMax;
+    decltype (ApplicationAudio::capFinalCount)& capFinalCount = applicationAudio->capFinalCount;
+    decltype (ApplicationAudio::capFinalReason)& capFinalReason = applicationAudio->capFinalReason;
+    decltype (ApplicationAudio::capRate)& capRate = applicationAudio->capRate;
+    decltype (ApplicationAudio::capBuf)& capBuf = applicationAudio->capBuf;
+    decltype (ApplicationAudio::inScratch)& inScratch = applicationAudio->inScratch;
+    decltype (ApplicationAudio::inScratchUsed)& inScratchUsed = applicationAudio->inScratchUsed;
+    static constexpr auto kMaxCaptureSec = ApplicationAudio::kMaxCaptureSec;
+    decltype (ApplicationAudio::liveRingA)& liveRingA = applicationAudio->liveRingA;
+    decltype (ApplicationAudio::liveRingB)& liveRingB = applicationAudio->liveRingB;
+    decltype (ApplicationAudio::liveRingSize)& liveRingSize = applicationAudio->liveRingSize;
+    static constexpr auto kLiveRingSec = ApplicationAudio::kLiveRingSec;
+    decltype (ApplicationAudio::scoreOscSender)& scoreOscSender = applicationAudio->scoreOscSender;
+    decltype (ApplicationAudio::networkRate)& networkRate = applicationAudio->networkRate;
+#if GUERRERO_INTEGRATION
+    decltype (ApplicationAudio::gendynPlaybackReady)& gendynPlaybackReady = applicationAudio->gendynPlaybackReady;
+    decltype (ApplicationAudio::guerreroSchedulePublisher)& guerreroSchedulePublisher = applicationAudio->guerreroSchedulePublisher;
+    decltype (ApplicationAudio::guerreroScheduleLive)& guerreroScheduleLive = applicationAudio->guerreroScheduleLive;
+#endif
+
+
 public:
     // pluginMode (v1.11): VST3 wrapper - the host drives prepareToPlay /
     // getNextAudioBlock instead of an audio device, and the Live-tab input tap
     // reads the host's input bus (see setPluginInputChannels).
-    explicit MainComponent(bool pluginMode = false);
+    explicit MainComponent (bool pluginMode = false, std::shared_ptr<ApplicationAudio> audio = {});
     ~MainComponent() override;
 
     // Called by the standalone window after constructing its content.
@@ -183,54 +262,9 @@ public:
     // v1.33.4 (M21): the largest block a host may send. The score and freeze
     // buffers are preallocated for it, so the audio callback never grows
     // them (a malloc on the audio thread).
-    static constexpr int kMaxAudioBlock = 8192;
+    static constexpr int kMaxAudioBlock = ApplicationAudio::kMaxAudioBlock;
 
-    // v1.33.4 (M21): size the audio buffers on the message thread.
-    void prepareAudioBuffers (int samplesPerBlockExpected);
 
-    // v1.15: the score render for one block (into its own buffer, so the
-    // caller can fade it when the block cannot be rendered).
-    // v1.18 (wave 15): the render comes from the lock-free snapshot, so the
-    // audio thread never takes dataLock any more.
-    void renderScoreBlock(const ModelSnapshot& snap, float* const* scoreChannels,
-                          int channelCount, int numSamples, double sampleRate);
-
-    // v1.30 (5.3 refactor): the parts of the audio block that were inlined
-    // in getNextAudioBlock() are their own methods. They all run on the
-    // audio thread, so they only touch the members.
-    struct AudioBlock
-    {
-        float* outL = nullptr;      // the device / host buffer
-        float* outR = nullptr;
-        float* scoreL = nullptr;    // the rendered score
-        float* scoreR = nullptr;
-        float* freezeL = nullptr;   // the frozen (held) score
-        float* freezeR = nullptr;
-        float* extractL = nullptr;  // WP7: the extraction preview's own output
-        float* extractR = nullptr;
-        int numSamples = 0;
-        bool playingAtStart = false;
-        // v1.33.4 (L14): the sample rate, read once per block (it crosses
-        // the thread boundary: the device writes it, the audio thread
-        // reads it).
-        double sr = 44100.0;
-    };
-
-    void mixMonitorInput (float* left, float* right, int numSamples);
-    void applyScoreFade (float* const* scoreChannels, int channelCount, int numSamples,
-                         int fadeSamples, bool rendered, bool modelChanged,
-                         bool transportStarting);
-    void mixMasterGain (const juce::AudioSourceChannelInfo& output,
-                        float* const* scoreChannels, int channelCount);
-    // F1: one gain envelope for both transport edges (start and stop). It is
-    // applied to the score, not the monitor input: stopping the transport
-    // must not fade a live microphone.
-    void applyTransportGain (float* const* scoreChannels, int channelCount, int numSamples,
-                             double sampleRate, bool scoreAudible);
-    void renderScrubPreview (const ModelSnapshot& snap, AudioBlock& block,
-                             double previewGain, std::uint64_t routeGeneration);
-    void renderScrubFreeze (const ModelSnapshot& snap, AudioBlock& block,
-                            double freezeGain, std::uint64_t routeGeneration);
 
     // v1.15: call after a change that replaces the sound that is playing
     // (page change, loaded material, pitch-mode switch) - the audio thread
@@ -293,9 +327,9 @@ public:
     //
     // The mode is off by default: the app keeps its own clock, and the user
     // chooses the host's clock in the File menu.
-    std::atomic<bool> hostTransportKnown { false };    // the host gave us a playhead
-    std::atomic<bool> hostTransportPlaying { false };
-    std::atomic<double> hostTransportPosSec { 0.0 };
+    decltype (ApplicationAudio::hostTransportKnown)& hostTransportKnown = applicationAudio->hostTransportKnown;
+    decltype (ApplicationAudio::hostTransportPlaying)& hostTransportPlaying = applicationAudio->hostTransportPlaying;
+    decltype (ApplicationAudio::hostTransportPosSec)& hostTransportPosSec = applicationAudio->hostTransportPosSec;
     std::atomic<bool> followHostTransport { false };
 
 public:
@@ -1070,9 +1104,6 @@ private:
     double seqOverwriteArmedMs = -1.0;  // two-step overwrite confirmation
     bool seqDecimated = false;          // the recorder thinned the points to fit
     bool seqEditOpen = false;           // the record session owns one undo step
-    std::atomic<bool> seqPlayActive { false };
-    std::atomic<int> seqActiveId { -1 };
-    std::atomic<double> seqClock { 0.0 };
 
     std::vector<upic::SampleSlot> sampleSlots; // fixed 8 slots, ids 1..8
     std::vector<upic::Page> pages;
@@ -1081,54 +1112,10 @@ private:
     double drawRef = upic::kDefaultRefFreq;
     float drawIntensity = 0.8f;
 
-    UpicEngine engine;
-    UpicEngine scrubEngine;   // v1.28: dedicated engine for scrub previews
-    // WP7: the sample extraction preview has its own engine and transport
-    // state. It can never share the score's scrub voice or playhead.
-    UpicEngine sampleExtractEngine;
-    // The host may prepare on a setup thread while an audio block is still
-    // finishing. This gate serialises engine/scratch preparation with the
-    // block; the audio side uses a non-blocking try-lock and stays silent
-    // while preparation owns the gate.
-    juce::CriticalSection audioEnginePreparationLock;
-    // A host preparation is published as a generation. The host thread only
-    // records the request; the message thread applies it to the engine and
-    // publishes the matching generation. The audio callback renders only
-    // while the requested and published generations are equal.
-    //
-    // R6.4: the generations and the deferred-work gate have one owner now
-    // (`Source/AudioRuntime.h`). The shell keeps the engine preparation and
-    // the host-thread deferral.
-    upic::AudioRuntime audioRuntime;
-    // The message thread publishes how many vocoder voices the current model
-    // needs. Host-thread preparation never inspects pages/currentPage.
-    std::atomic<int> publishedSampleVocoderVoices { 0 };
-    std::atomic<int> publishedLiveVocoderVoices { 0 };
     juce::CriticalSection dataLock;   // message-thread model lock; the audio
                                       // thread never takes it (v1.18)
     double playheadSec = 0.0;         // message thread's view (ScoreEditor)
-    // v1.33.4 (L14): the sample rate crosses the thread boundary - the
-    // device's prepareToPlay writes it, the audio thread reads it. A plain
-    // double was a data race: a torn read is possible, and it is undefined
-    // behaviour. It is kept as an atomic count of frames per second: an int
-    // is lock-free on every platform, a double is not on a 32-bit one.
-    std::atomic<int> audioSampleRateHz { 44100 };
     double audioSampleRate() const { return (double) audioSampleRateHz.load (std::memory_order_relaxed); }
-    // the rate the last audio block used (a diagnostic, v1.33.4 / L14)
-    std::atomic<int> lastBlockRateHz { 0 };
-    double audioPlayRate = 1.0;     // audio-thread view of the direction
-    int    seenDirChangeSerial = 0;
-    int    dirFadeOutRemaining = 0;
-    int    dirFadeInRemaining  = 0;
-    // --- F1: the transport state (published to the audio thread) ---
-    // R6.1: the state and the table that moves it live in the machine
-    // (`Source/TransportStateMachine.h`). The message thread owns the user's
-    // transitions; the audio thread reads the state and completes the two
-    // edges: Starting -> Playing when the fade-in reaches 1.0, Stopping ->
-    // Stopped when the fade-out reaches 0. The compare-exchange in the audio
-    // thread means a Play that cancels a stop is never overwritten by the
-    // fade's completion.
-    upic::TransportStateMachine transportMachine;
     // --- v1.33.4 (L15, part 2): the undo stack (the message thread only) ---
     // R3.2: the stack, the redo stack, the open transaction and the two
     // bounds are the document session's now (Source/DocumentSession.h). What
@@ -1141,9 +1128,6 @@ private:
     juce::uint64 lastRecoveryMs = 0;
     juce::uint64 lastRecoveryEpoch = 0;
     inline static std::atomic<bool> recoveryAllowed { true };
-    std::atomic<double> playRate { 1.0 };   // +1 forward, -1 backward
-    std::atomic<double> prevPlayRate { 1.0 };
-    std::atomic<int>    dirChangeSerial { 0 };
     double scrubVelocity = 0.0, scrubTarget = 0.0;
     double lastStopClickMs = -1.0e9;  // v1.27: double-click Stop = rewind
     // v1.33.3: a group wider than its line wraps inside itself, so its card
@@ -1159,21 +1143,11 @@ private:
     juce::Rectangle<int> toolbarBounds; // the whole toolbar block (cards + sidebar)
     bool   scrubActive = false;
     bool   scrubAudition = true;            // v1.28: short audio preview while scrubbing
-    std::atomic<bool> arcEditing { false }; // an arc is being dragged/drawn
-    std::atomic<bool> muteWhileDragging { true };        // mute the score while dragging
-    std::atomic<int> dragSmoothMs { 20 };              // fade time on release
     // L2: message-thread state for the open score gesture. An arc dragged in
     // place publishes while it moves (continuous, no fade/reset); the release
     // carries the same flag so the final snapshot is not mistaken for a
     // structural change. Other gestures keep the normal fade/reset.
     bool smoothGestureEdit = false;
-    // R6.3: the token, the ordinary record and the arbitration table have
-    // one owner. The shell holds the lifecycle lock across a host boundary;
-    // the router holds the epoch and the route lock.
-    upic::PreviewRouter previewRouter;
-    // Serialises overlapping host preparation/release boundaries. The router's
-    // epoch is odd while a boundary is active and even between boundaries.
-    juce::CriticalSection audioPreviewLifecycleLock;
     // R6.4: the deferred-work gate lives in `Source/AudioRuntime.h` now. A
     // lifecycle cancellation may have to cross from a host thread to the
     // message thread; the shared gate keeps a queued callback from touching
@@ -1195,7 +1169,7 @@ private:
     template <typename Callback>
     void postToMessageThread (Callback&& callback)
     {
-        jassert (! inAudioCallback);
+        jassert (! ApplicationAudio::inAudioCallback);
 
         auto* const messages = juce::MessageManager::getInstanceWithoutCreating();
         if (messages == nullptr)
@@ -1212,56 +1186,16 @@ private:
         });
     }
 
-    //==============================================================================
-    // M6: the audio thread's messages to the message thread.
-    //
-    // The old path queued a std::function through MessageManager::callAsync,
-    // which allocates a message on EVERY call: a malloc on the audio thread
-    // at every transport edge, page change and capture hand-off.
-    //
-    // This is a fixed ring of preallocated records. The audio thread writes
-    // one into the next free slot (no allocation, no lock) and the message
-    // thread takes the records out in its timer tick. One producer (the
-    // audio thread), one consumer (the message thread).
-    enum class AudioMessageKind : std::uint8_t
-    {
-        none,
-        stopPlayback,       // the transport reached the end of its fade
-        pageChanged,        // the score moved to another page
-        finalizeCapture     // a take ended and has to be written to its slot
-    };
-    struct AudioMessage
-    {
-        AudioMessageKind kind = AudioMessageKind::none;
-        int generation = 0;  // pageChanged: the page epoch; stopPlayback: the
-                             // transport run that raised the stop
-        int page = 0;
-    };
-    static constexpr int kAudioMessageSlots = 32;
-    AudioMessage audioMessages[kAudioMessageSlots] {};
-    std::atomic<int> audioMessageWrite { 0 };
-    std::atomic<int> audioMessageRead { 0 };
+    decltype (ApplicationAudio::audioMessages)& audioMessages = applicationAudio->audioMessages;
+    std::atomic<int>& audioMessageWrite = applicationAudio->audioMessageWrite;
+    std::atomic<int>& audioMessageRead = applicationAudio->audioMessageRead;
+    using AudioMessageKind = ApplicationAudio::AudioMessageKind;
+    using AudioMessage = ApplicationAudio::AudioMessage;
+    static constexpr int kAudioMessageSlots = ApplicationAudio::kAudioMessageSlots;
     // How many records the message thread has taken out (the selftest's
     // proof that the hand-off really arrived).
     int audioMessagesDrained = 0;
 
-    // The audio thread's side: the record goes into the next free slot.
-    // No allocation, no lock - only the slot and the index move.
-    void postAudioMessage (AudioMessageKind kind,
-                           int generation = 0,
-                           int page = 0) noexcept
-    {
-        const int write = audioMessageWrite.load (std::memory_order_relaxed);
-        const int next = (write + 1) % kAudioMessageSlots;
-        if (next == audioMessageRead.load (std::memory_order_acquire))
-            return;   // the ring is full - it never is (the message thread drains it)
-
-        AudioMessage& slot = audioMessages[write];
-        slot.kind = kind;
-        slot.generation = generation;
-        slot.page = page;
-        audioMessageWrite.store (next, std::memory_order_release);
-    }
 
     // The message thread's side: take the records out and act on them. This
     // runs in the timer tick, so it holds no lock and the component is whole.
@@ -1317,39 +1251,6 @@ private:
         }
     }
 
-    // M6: the marker for the real-time audio thread. The debug build
-    // asserts that the allocating hand-off is never used there, and the
-    // selftest uses it to prove that the audio path allocates nothing.
-    static inline thread_local bool inAudioCallback = false;
-    struct AudioCallbackScope
-    {
-        AudioCallbackScope() noexcept { inAudioCallback = true; }
-        ~AudioCallbackScope() noexcept { inAudioCallback = false; }
-        JUCE_DECLARE_NON_COPYABLE (AudioCallbackScope)
-    };
-    // The route and payload presence of the last published extraction
-    // snapshot, packed into one atomic word for the selftest. Bit 2 says
-    // that the snapshot carried isolated preview material.
-    std::atomic<std::uint64_t> publishedSampleExtractSnapshotState { 0 };
-    // Selftest-only route transition, applied after snapshot acquisition so
-    // the old-snapshot/new-route race is deterministic. The route and its
-    // generation offset are packed into one atomic word; all-bits-one means
-    // no override.
-    std::atomic<std::uint64_t> audioPreviewRouteTestOverride {
-        ~std::uint64_t { 0 } };
-    // Selftest-only: pause one ordinary route claim after it captures its
-    // lifecycle epoch so a host boundary can be placed deterministically
-    // between the capture and the route publication.
-    std::atomic<bool> audioPreviewRouteClaimPauseRequestedForTest { false };
-    std::atomic<bool> audioPreviewRouteClaimPausedFlagForTest { false };
-    std::atomic<bool> audioPreviewRouteClaimResumeForTest { false };
-    // Selftest-only: lets the callback exercise its null-snapshot path
-    // without touching the audio reader's live snapshot pointer.
-    std::atomic<bool> audioPreviewSkipSnapshotForTest { false };
-    // The token that the most recent audio block actually used. It is
-    // separate from the published token so a selftest can distinguish the
-    // route transition from the route that was live before the block.
-    std::atomic<std::uint64_t> audioPreviewRouteTokenSeenForTest { 0 };
 
     // WP7: the extraction A/B preview's private transport. The message
     // thread owns the route request and publishes it with the immutable
@@ -1357,10 +1258,6 @@ private:
     // it has adopted a generation. The atomic route token arbitrates this
     // route against the ordinary scrub and freeze routes.
     SampleExtractPreviewState sampleExtractPreviewState;
-    // The message thread owns the state above. This atomic mirror lets a
-    // host-thread lifecycle request remember the exact extraction generation
-    // it must cancel without reading message-thread-only data.
-    std::atomic<std::uint64_t> sampleExtractPreviewGenerationPublished { 0 };
 
     // A message-thread-owned copy of the last published extraction preview.
     // The audio thread's live snapshot pointer is deliberately never read
@@ -1375,49 +1272,13 @@ private:
         std::vector<upic::Envelope> envelopes;
     };
     PublishedSampleExtractPreview publishedSampleExtractPreview;
-    uint64_t seenSampleExtractPreviewGeneration = 0;  // audio thread
-    double sampleExtractPreviewPlayhead = 0.0;        // audio thread
-    int sampleExtractPreviewRemaining = 0;            // audio thread
-
-    // Audio-thread-only ordinary preview transport. The message thread
-    // publishes a new transport generation; the audio thread adopts it at a
-    // block boundary and updates only these private fields afterwards.
-    std::uint64_t seenScrubPreviewTransport = 0;
-    std::uint64_t seenFreezeTransport = 0;
-    std::uint64_t seenFreezePhase = 0;
-    std::uint64_t seenOrdinaryPreviewGeneration = 0;
-    std::uint64_t audioFreezeGeneration = 0;
-    double audioScrubPreviewPlayhead = 0.0;
-    int audioScrubPreviewRemaining = 0;
-    bool audioScrubPreviewActive = false;
-    double audioScrubRate = 1.0;
-    bool audioFreezeActive = false;
-    bool audioFreezeExpired = false;
-    double audioFreezeStopAtMs = 0.0;
-
-    std::atomic<int> scrubPreviewLen { 0 }; // samples; prepared on the host thread
     double lastScrubT = 0.0;
     double lastScrubMs = 0.0;
     int scrubCrossMs = 20;
-    // v1.33.4 (L14): the tail length is written by the slider (the message
-    // thread) and read by the audio thread (the freeze fade). A plain int
-    // was a data race.
-    std::atomic<int> scrubTailMs { 30 };
     int scrubGrainMs = 40;                 // freeze-hold grain size
     int sampleGrainMs = 40;                // granular playback grain size
     int liveGrainMs = 40;                  // v1.30: granular grain size for LIVE arcs
     bool loopPage = true;
-    std::atomic<float> masterGain { 0.8f };
-
-    // --- v1.18 (wave 15): the lock-free model handover ---
-    // The message thread builds a ModelSnapshot (30 Hz timer, plus right
-    // after a load / capture / sample change) and publishes it; the audio
-    // thread renders from the snapshot it last took and never locks.
-    //
-    // R6.2: the publication has an owner now (`Source/SnapshotPublisher.h`):
-    // the handover, the policy (the epoch signal and the 2 s safety net) and
-    // the count. The shell builds the snapshot's content and hands it over.
-    upic::SnapshotPublisher snapshotPublisher;
 
     // --- v1.33.4 (M28): the worker thread ---
     // The job that is running and the thread itself (one job at a time).
@@ -1425,69 +1286,11 @@ private:
     std::uint64_t pitchTraceGeneration = 0;
     std::weak_ptr<upic::Job> pitchTraceJob;
     juce::Component::SafePointer<juce::AlertWindow> pitchTraceDialog;
-    std::atomic<int> pageEpoch { 0 };               // message -> audio
-
-    // audio <-> message: the transport run, so a queued stop from an earlier
-    // run cannot stop a run that began after it was posted.
-    std::atomic<std::uint32_t> transportRun { 0 };
-
-    int seenPageEpoch = -1;                         // audio
-    int audioPage = 0;                              // audio thread's page
-    double audioPlayhead = 0.0;                     // audio thread's playhead
-    std::atomic<double> seekTo { 0.0 };             // message -> audio
-    std::atomic<int> seekSerial { 0 };
-    int seenSeekSerial = 0;                         // audio
-    std::atomic<double> playheadPublished { 0.0 };  // audio -> UI display
-    std::atomic<bool> playheadAtEnd { false };      // the piece ran to its end
-    std::atomic<int> engineResetSerial { 0 };       // message -> audio (Play)
-    int seenEngineResetSerial = 0;                  // audio
-
-    // --- v1.20 (wave 18): the live reverse ---
-    // Two buffers of the maximum duration: one is captured (the write head
-    // moves BACKWARDS, so its content is mirrored in time - reading it
-    // forward plays it backwards), the other is the frozen segment the
-    // shifter reads. When the capture is full the two swap roles, so the
-    // capture never stops and nothing is ever copied (no audio-thread
-    // spike).
-    //
-    // Ownership: the message thread owns the settings (the duration, the on
-    // / off switch) and only ever *asks*; the audio thread owns the buffers,
-    // the heads and the indices. The buffers are allocated once (at the
-    // maximum duration) - the message thread never reallocates them while
-    // the audio thread may be reading.
-    juce::AudioBuffer<float> revBuf[2];
-    std::atomic<bool> revLiveOn { false };
-    std::atomic<int> revBufFrames { 0 };   // the chosen duration in frames
-    std::atomic<bool> revRestart { false }; // the audio thread resets its state
-    double revBufSec = 1.0;                // the message thread's duration
-    int revCapIdx = 0;                     // the buffer being captured (audio)
-    int revPlayIdx = 1;                    // the buffer being played (audio)
-    int revCapHead = 0;                    // the capture write position (audio)
-    long long revCapCount = 0;             // the frames captured so far (audio)
-    int revPlayHead = 0;                   // the playback read position (audio)
-
-    // --- v1.15: click-free output ---
-    // The score renders into its own buffer, so a block that cannot be
-    // rendered (the UI thread holds the model lock, or the piece ended) can
-    // be faded out instead of cut - a hard cut at a block boundary is a
-    // click, and it does not care how big the host's buffer is.
-    // The gains are smoothed per sample for the same reason: a step in a
-    // gain (a slider move, host automation) is a click.
-    juce::AudioBuffer<float> scoreBuf, freezeBuf;
-    // WP7: the extraction preview never borrows the score or freeze scratch.
-    juce::AudioBuffer<float> sampleExtractBuf;
-    float scoreGain = 1.0f;   // the score's fade gain (audio thread)
-    std::array<float, upic::limits::kMaxChannels> scoreTail {}; // last samples for the fade-out
-    float masterSmoothed = 0.8f;
-    float inGainSmoothed = 0.8f;
-    static constexpr int kScoreFadeSamples = 96; // ~2 ms at 48 kHz
-    static constexpr int kDirCrossfadeSamples = 960; // ~20 ms at 48 kHz
     // scrub smoothing (first-guess; needs real-controller validation)
     static constexpr double kScrubSmoothOld = 0.7;
     static constexpr double kScrubSmoothNew = 0.3;
     static constexpr double kScrubTargetDecay = 0.6;
     static constexpr double kScrubHysteresis  = 0.05;
-    static constexpr float kGainSmooth = 0.001f;  // ~17 ms time constant
 
     // R3.1: the document session - the one owner of the document's own
     // state: the revision (it moves when a command ends), the epoch (the
@@ -1497,11 +1300,6 @@ private:
     // command dispatcher (how the document changes).
     upic::DocumentSession document;
 
-    // The model can change under the audio thread (a page change, a loaded
-    // sample, a pitch-mode switch). Those changes replace the sound that is
-    // playing, which is a step - a click - so the message thread bumps the
-    // session's epoch and the audio thread fades across the change.
-    std::uint64_t seenModelEpoch = 0;   // audio thread
 
     // The model epoch. It moves whenever the model changes
     // (markModelChanged), and the status timer publishes a snapshot only
@@ -1533,17 +1331,6 @@ private:
     double stickiness = 1.0;            // 0..1 snap strength ("Stickiness" slider)
     double timeGrid = 0.0;              // time grid in divisions/sec (0 = off)
 
-    // --- F1: one click-free gain envelope for the transport's two edges ---
-    // 30 ms, the length the stop fade has always had. The page-end fade uses
-    // the same constant. The envelope state is audio-thread only: the
-    // message thread publishes the state, the audio thread counts the ramp.
-    static constexpr double kStopFadeSec = 0.03;
-    float transportGain = 0.0f;       // the gain the last sample used
-    float transportRampFrom = 0.0f;   // the edge the current ramp started at
-    float transportRampTo = 0.0f;
-    int transportRampPos = 0;
-    int transportRampTotal = 0;       // 0 = no ramp pending
-    int transportSeenState = (int) TransportState::stopped;
 
     int drawSampleId = 1;               // sample slot of the current draw voice (set by pushVoice)
 
@@ -1565,44 +1352,6 @@ private:
     upic::Knob inGainSlider;
     juce::Label inGainLab{ {}, "Input" };
     bool inputEnabled = false;
-    std::atomic<float> inputGain{ 0.8f };
-    std::atomic<bool> monitoring{ false };
-    std::atomic<bool> capturing{ false };
-    std::atomic<bool> capStopRequested{ false };
-    std::atomic<bool> capReady{ false };
-    std::atomic<bool> capDiscard{ false };
-    std::atomic<bool> capAbortPending{ false };
-    std::atomic<int> capStopReason{ 0 }; // 1 user, 2 full, 3 input lost, 4 device changed
-    std::atomic<int> capPos{ 0 };
-    std::atomic<int> numLiveInputs{ 0 };
-    // v1.33.4 (M24): how many channels are written out. The standalone app
-    // always writes two; a plugin host can ask for fewer (mono out). A host
-    // layout can also have more INPUT channels than output ones (stereo in,
-    // mono out), and the extra input channels may be read-only memory - so
-    // only the output channels are cleared and written.
-    std::atomic<int> outChannels{ 2 };
-    int capMax = 0, capFinalCount = 0, capFinalReason = 0;
-    double capRate = 44100.0;
-    juce::AudioBuffer<float> capBuf;    // audio thread writes, message thread reads after handoff
-    // M6: the per-block input copy (read pre-clear). It is sized on the
-    // message thread (prepareAudioBuffers) for the largest block a host may
-    // send - the tap used to grow it inside the audio callback, which is a
-    // malloc on the audio thread.
-    juce::AudioBuffer<float> inScratch;
-    // How many samples of inScratch the last tap wrote (the selftest reads
-    // the peak of the LAST block, not of the whole prepared buffer).
-    std::atomic<int> inScratchUsed { 0 };
-    static constexpr double kMaxCaptureSec = 30.0;
-
-    // --- v1.5 live pitch-follow: input ring read by mode-2 (live input) arcs ---
-    // tapLiveInput writes one block per callback; the engine reads behind the
-    // write head (granular shifter lag) in the same callback. Audio-thread
-    // state only; the ring vectors are (re)allocated in prepareToPlay.
-    std::vector<float> liveRingA, liveRingB;
-    int liveRingSize = 0;
-    long long liveWritePos = 0;  // absolute frames written
-    bool liveTapActive = false;  // input channels present this callback
-    static constexpr double kLiveRingSec = 2.0;
 
     // --- UI: transport ---
     juce::TextButton playBtn{ "Play" }, stopBtn{ "Stop" };
@@ -2044,7 +1793,7 @@ private:
 
     // v1.23 (wave 20): the MIDI input foundation - the device list, the
     // activity monitor and the learn (in the audio settings overlay).
-    MidiHub midi;
+    decltype (ApplicationAudio::midi)& midi = applicationAudio->midi;
     juce::ComboBox midiDevBox;
     juce::StringArray midiDeviceIds;   // the identifier of each combo box item (v1.33.4 / H9)
     // R5.10: the section's words come from the edge (Source/MidiSettings.h):
@@ -2063,10 +1812,8 @@ private:
     // The receiver is constructed with *this as its listener (see the
     // constructor's initialiser list).
     OscScrubReceiver osc;
-    upic::scoreOsc::Sender scoreOscSender;
     upic::NetworkSync networkSync;
     juce::OSCSender networkSender;
-    std::atomic<double> networkRate { 1.0 };
     bool applyingNetworkAction = false;
     struct NetworkTimer final : juce::Timer
     {
@@ -2153,7 +1900,6 @@ private:
     void restartSampleExtractPreview();
     // The dedicated audio-thread renderer for the extraction preview. It
     // reads only the isolated snapshot material, never the score's slots.
-    void renderSampleExtractPreview (const ModelSnapshot& snap, AudioBlock& b, double previewGain);
     // v1.33.4 (M21): prepare the vocoder's working memory for the page, on
     // the message thread, before the audio thread can need it
     void prepareVocodersIfNeeded (int sampleMode, int liveMode);
@@ -2164,9 +1910,6 @@ private:
                                 double sampleRate);
     // Invalidates a pending preparation (a release, or a newer request).
     void invalidateAudioPreparation();
-    // Reapplies the message thread's published vocoder requirements after a
-    // preparation changed the sample rate. The caller owns the engine gate.
-    void preparePublishedVocoderMemory();
     void seekPlayhead(double t);      // message: move the audio playhead
     void bumpPageEpoch();             // message: the audio adopts the page
     void requestEngineReset();        // message: drop voices on the next block
@@ -2343,10 +2086,8 @@ private:
     void ensureLiveInputFor(std::function<void(bool)> done);
     void requestLiveInput(std::function<void(bool)> done);
     bool enableDeviceInputs();
-    bool tapLiveInput(const juce::AudioSourceChannelInfo& info); // true -> apply monitor mix
     void startCapture();
     void requestCaptureStop(int reason);
-    void handoffCapture();  // audio thread -> message thread handoff
     void finalizeCapture(); // message thread: install take into selected slot
     juce::String takeName();
 
@@ -2439,15 +2180,15 @@ public:
     // P0.1b: project the loaded composition's threads into the current page as
     // arcs, in one undo transaction. Events/masses/sections are not projected
     // (an arc cannot represent rests or note-offs losslessly).
-    void projectGuerreroComposition();
+    int projectGuerreroComposition();
 
     // P0.1c: project the realized formal sections (or masses when no sections
     // exist) into the current page, in one undo transaction.
-    void projectGuerreroForm();
+    int projectGuerreroForm();
 
     // P0.1d: project discrete events as one short arc per note (approximate;
     // rests are omitted and counted).
-    void projectGuerreroEvents();
+    int projectGuerreroEvents();
 
     // P0.1e: document-level undo/redo over the canonical composition.
     void undoGuerreroDocument();
@@ -2504,34 +2245,6 @@ public:
     void showPerformanceWorkspace();
     bool isLabWorkspaceActive() const;
     int  labWorkspaceCreationCount() const { return labWorkspaceCreatedCount; }
-#if UPIC_ALLOW_TEST_HOOKS
-    // Test hooks for the workspace self-test and --lab-workspace-check.
-    LabWorkspace* labWorkspaceForTest() { return labWorkspace.get(); }
-    std::size_t selectedArcCountForTest() { return document.selection().arcSelection.size(); }
-    bool isLabWorkspaceActiveForTest() const { return isLabWorkspaceActive(); }
-    int  labWorkspaceCreatedCountForTest() const { return labWorkspaceCreatedCount; }
-    bool labPlaybackActiveForTest() const { return labPlaybackIsPlaying(); }
-    bool hostOverflowVisibleForTest() const
-    {
-        if (tabOverflowBtn.isVisible() || wavePresetOverflowBtn.isVisible()
-            || envPresetOverflowBtn.isVisible())
-            return true;
-        for (const auto& b : bandOverflowBtns)
-            if (b != nullptr && b->isVisible())
-                return true;
-        return false;
-    }
-    double labPlaybackPositionForTest() const
-    {
-        return labPlaybackPositionSeconds.load (std::memory_order_relaxed);
-    }
-    double labPlaybackLengthForTest() const
-    {
-        return labPlaybackLengthSeconds.load (std::memory_order_relaxed);
-    }
-    juce::String labPlaybackErrorForTest() const { return labPlaybackError; }
-    void labSeekForTest (double fraction) { seekLabPlayback (fraction); }
-#endif
 #endif
 
     // Remove and destroy the parameter dialog if one is open. Safe to call
@@ -2592,13 +2305,6 @@ public:
     juce::String generatorPreviewError;
     int arcInsertModeOverride = -1;
 
-    // P0.2b: the audio-thread renderer and the immutable schedule handover.
-    // `guerreroScheduleLive` is audio-thread owned; the publisher is message
-    // thread owned.
-    upic::GuerreroEventRenderer guerreroRenderer;
-    std::atomic<bool> gendynPlaybackReady { false };
-    SnapshotHandover<upic::GuerreroScheduleSnapshot> guerreroSchedulePublisher;
-    upic::GuerreroScheduleSnapshot* guerreroScheduleLive = nullptr;
     std::uint64_t guerreroScheduleGeneration = 0;
 
     // P0.2e: per-voice host material overrides, copied into the schedule
@@ -2631,64 +2337,6 @@ public:
     // Returns false with a flash message explaining which check refused it.
     bool regenerateGuerreroArc (int arcId);
 
-    // --- test hooks for the Guerrero self-test -------------------------
-#if UPIC_ALLOW_TEST_HOOKS
-    void transformPageForTest (int op) { transformPage (op); }
-    bool guerreroArcGeometryEditedForTest (int arcId) const;
-    uint64_t guerreroArcHashForTest (int arcId) const;
-
-    // Hash computed from the CURRENT points, unlike guerreroArcHashForTest() which
-    // returns the stored provenance hash. Needed to prove whether an apply really
-    // rewrote the geometry.
-    uint64_t guerreroArcLiveHashForTest (int arcId) const;
-    bool guerreroArcHasProvenanceForTest (int arcId) const;
-
-    // Test hook: replace an arc's stored recipe WITHOUT touching its geometry or
-    // fingerprint. Lets a test present a recipe whose regeneration would be
-    // impossible on the current page, which is how the apply ordering is
-    // verified (an unchanged recipe must return before any generation).
-    bool setGuerreroRecipeForTest (int arcId, const upic::GuerreroRecipe& recipe);
-
-#if GUERRERO_INTEGRATION
-    // These hooks name engine types (the composition and the host material),
-    // so they exist only when the engine is compiled in. The Guerrero hooks
-    // below them use plain data and stay available either way.
-    //
-    // P0.2b test hook: install a composition and publish its audio schedule.
-    void setGuerreroCompositionForTest (guerrero::Composition value);
-
-    // P0.2e test hook: assign a host material to one Guerrero voice and
-    // republish the schedule.
-    void setGuerreroVoiceMaterialForTest (
-        std::int64_t voiceId, const upic::GuerreroHostMaterial& material);
-
-    // P0.2j test hook: the material the Guerrero events would be played with
-    // right now - the current draw voice.
-    upic::GuerreroHostMaterial guerreroMaterialForTest() const
-    {
-        return currentGuerreroMaterial();
-    }
-#endif
-
-    // P0.1b test hook: project the installed composition; returns the number
-    // of arcs inserted, or -1 when nothing could be projected.
-    int projectGuerreroCompositionForTest();
-
-    // P0.1c test hook: project the realized form.
-    int projectGuerreroFormForTest();
-
-    // P0.1d test hook: project discrete events as short arcs.
-    int projectGuerreroEventsForTest();
-
-    // Test hooks for page identity: add a copy of the current page (so arc ids
-    // overlap) and switch to it without going through the transport. The page
-    // switch itself is setCurrentPageForTest() above: it already exists for the
-    // WP7 frequency-table test, so it is not declared a second time here.
-    // P0.1f: the page's own identity - the id, not the index.
-    int pageIdForTest (int index) const;
-    int pageCountWithIdsForTest() const;
-    int  addPageCopyForTest();
-#endif
     // v1.33.4 (L15): the save with a file chooser, for the window's
     // unsaved-changes prompt: the app closes only when the piece really was
     // written (a cancelled chooser leaves the window open).
@@ -2761,7 +2409,8 @@ public:
     // The swap, the selection, the controls, the engine, the snapshot and
     // the messages are the shell's work; the document's format is the
     // codec's.
-    void commitPieceModel (const upic::PieceModel& m, const upic::PieceDiagnostics& diag);
+    void commitPieceModel (const upic::PieceModel& m, const upic::PieceDiagnostics& diag,
+                           bool attachingEditor = false);
 
     // --- v1.11 VST3 plugin mode ---------------------------------------------
     bool isPluginMode() const noexcept { return pluginMode_; }

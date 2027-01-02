@@ -231,6 +231,7 @@ add_library( ${BINARY_NAME}
     "../../../Source/LayoutRect.h"
     "../../../Source/UiMetrics.h"
     "../../../Source/MainComponentModel.cpp"
+    "../../../Source/ApplicationAudio.cpp"
     "../../../Source/MainComponentAudio.cpp"
     "../../../Source/MainComponentInput.cpp"
     "../../../Source/MainComponentMidi.cpp"

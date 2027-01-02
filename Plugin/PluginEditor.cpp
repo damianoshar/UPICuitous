@@ -4,7 +4,7 @@
 
 //==============================================================================
 UpicuitousAudioProcessorEditor::UpicuitousAudioProcessorEditor(UpicuitousAudioProcessor& p)
-    : juce::AudioProcessorEditor(&p), processor(p), main(p.getSession().component())
+    : juce::AudioProcessorEditor(&p), processor(p), main(p.editorContent())
 {
     juce::ignoreUnused(processor);
     addAndMakeVisible(main);
