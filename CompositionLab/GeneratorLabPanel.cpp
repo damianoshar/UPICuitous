@@ -780,7 +780,7 @@ public:
         FractalMatrixRouting routing;
         FractalPaletteSettings palette;
     };
-    static constexpr std::array<const char*, 6> scoreReadingModes {"points", "top-down", "bottom-up", "rows", "edges", "y-sequence"};
+    static constexpr std::array<const char*, 7> scoreReadingModes {"points", "top-down", "bottom-up", "rows", "edges", "y-sequence", "y-voices"};
     static constexpr std::array<const char*, 4> edgeModes {"all", "upper", "lower", "both"};
     static constexpr std::array<const char*, 3> filamentModes {"off", "rgb", "unit"};
 
@@ -1067,7 +1067,7 @@ public:
         mosaicColour.setTooltip ("Material ID for Add with colour");
         addAndMakeVisible (mosaicColour);
         readingMode.setTitle ("Matrix reading");
-        readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices", "Edges into voices", "Y sequence"}, 1);
+        readingMode.addItemList ({"Direct points", "Top down into voices", "Bottom up into voices", "Rows into voices", "Edges into voices", "Y sequence", "Y into voices"}, 1);
         filamentLabel.setText ("Filaments", juce::dontSendNotification);
         filamentMode.setTitle ("Filaments");
         filamentMode.addItemList ({"Off", "From full escape classes", "From unit colours"}, 1);
@@ -1945,7 +1945,9 @@ private:
     void showRoutingEditor()
     {
         auto* editor = new juce::AlertWindow ("Matrix transfer settings",
-            scoreReading.mode == 5
+            scoreReading.mode == 7
+                ? "Unroll each half across the full duration. The first voice takes rows at or above the centre. The second takes rows below it."
+                : scoreReading.mode == 5
                 ? "The first two voices receive the upper and lower edges. All cells uses both edges. A shared point goes to the upper voice."
                 : scoreReading.mode == 6
                 ? "Y sequence reads one pitch per cell, left to right and bottom to top, on the generator voice."
@@ -1954,7 +1956,7 @@ private:
         const auto& routing = scoreReading.routing;
         editor->addComboBox ("direction", {"Forward", "Retrograde"}, "Score direction");
         editor->getComboBoxComponent ("direction")->setSelectedId (routing.retrograde ? 2 : 1);
-        if (scoreReading.mode != 6)
+        if (scoreReading.mode < 6)
         {
             editor->addComboBox ("pitch", {"Image height", "Palette ID"}, "Pitch source");
             editor->getComboBoxComponent ("pitch")->setSelectedId (routing.pitchByPalette ? 2 : 1);
@@ -1967,18 +1969,18 @@ private:
             editor->addTextEditor ("scan", juce::String (routing.scanVoices), "Scan voices (1–128)");
             editor->addTextEditor ("destinations", routing.destinationVoices, "Destination voice IDs");
         }
-        if (reading == 5)
+        if (reading == 5 || reading == 7)
         {
             editor->addTextEditor ("edgeMaterials", routing.edgeMaterials, "Optional upper,lower material IDs (0-255)");
             editor->addTextEditor ("lowerShift", juce::String (routing.lowerShift), "Lower edge shift (quarter tones)");
         }
         if (reading == 2 || reading == 3)
             editor->addTextEditor ("polyphony", routing.voicePolyphony, "Pitches per voice");
-        if (reading != 6)
+        if (reading < 6)
             editor->addTextEditor ("fillLimit", juce::String (scoreReading.model.fill ? scoreReading.model.fillLimit : 0),
                                    "Fill gaps up to this many empty columns (0 off, 1-499)");
         editor->addTextEditor ("breaks", juce::String (scoreReading.model.durationBreaks), "Breaks per duration (0-31)");
-        if (reading > 1 && reading != 6)
+        if (reading > 1 && reading < 6)
             editor->addTextBlock ("Fill extends notes within each voice before splitting them. One break gives two attacks.");
         editor->addButton ("Apply", 1, juce::KeyPress (juce::KeyPress::returnKey));
         editor->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
@@ -1997,7 +1999,7 @@ private:
                 return parsed.ec == std::errc {} && parsed.ptr == end && value >= 0 && value <= maximum;
             };
             int limit = 0;
-            if (reading != 6)
+            if (reading < 6)
             {
                 if (! readCount ("fillLimit", 499, limit))
                 {
@@ -2015,7 +2017,7 @@ private:
             }
             next.routing.edges = dialog->getComboBoxComponent ("edges")->getSelectedId();
             next.routing.retrograde = dialog->getComboBoxComponent ("direction")->getSelectedId() == 2;
-            if (reading != 6)
+            if (reading < 6)
                 next.routing.pitchByPalette = dialog->getComboBoxComponent ("pitch")->getSelectedId() == 2;
             if (reading > 1 && reading != 6)
             {
@@ -2028,7 +2030,7 @@ private:
                 next.routing.scanVoices = count;
                 next.routing.destinationVoices = dialog->getTextEditorContents ("destinations").trim();
             }
-            if (reading == 5)
+            if (reading == 5 || reading == 7)
             {
                 next.routing.edgeMaterials = dialog->getTextEditorContents ("edgeMaterials").trim();
                 const auto shift = dialog->getTextEditorContents ("lowerShift").trim().toStdString();
@@ -2048,7 +2050,7 @@ private:
                 dialog->exitModalState (1);
             }
             else
-                dialog->setMessage (reading == 5 ? "Use at least two distinct voices and leave materials empty or enter two IDs from 0 to 255."
+                dialog->setMessage (reading == 5 || reading == 7 ? "Use at least two distinct voices and leave materials empty or enter two IDs from 0 to 255."
                                                   : "Use distinct positive destination voice IDs and valid pitch limits.");
         };
         editor->enterModalState (true, nullptr, true);
@@ -2118,7 +2120,7 @@ private:
     {
         const auto modeId = readingMode.getSelectedId();
         skipColumns.setEnabled (modeId == 2 || modeId == 3 || modeId == 5);
-        joinPitches.setEnabled (modeId > 1 && modeId != 6);
+        joinPitches.setEnabled (modeId > 1 && modeId < 6);
         const bool picked = selected.x >= 0;
         const auto [x, y] = selectedCoordinates();
         const bool inRange = std::abs (x) <= 2.0 && std::abs (y) <= 2.0;

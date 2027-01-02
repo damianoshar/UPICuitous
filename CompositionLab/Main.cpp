@@ -6298,6 +6298,36 @@ public:
                     workReadingOk = workReadingOk && ! skip->isEnabled() && sequence && sequence->size() == 2
                         && sequence->front().duration == RationalBeatTime (9, 2)
                         && sequence->back().startTime == RationalBeatTime (9, 2);
+                    modeChoice->setSelectedId (7, juce::sendNotificationSync);
+                    transfer->onClick();
+                    auto* split = dynamic_cast<juce::AlertWindow*> (
+                        juce::ModalComponentManager::getInstance()->getModalComponent (0));
+                    bool splitOk = split && ! skip->isEnabled() && ! split->getTextEditor ("fillLimit")
+                        && ! split->getComboBoxComponent ("pitch") && split->getTextEditor ("destinations")
+                        && split->getTextEditor ("edgeMaterials") && split->getTextEditor ("lowerShift");
+                    if (splitOk)
+                    {
+                        split->getTextEditor ("destinations")->setText ("45,46");
+                        split->getTextEditor ("edgeMaterials")->setText ("12,13");
+                        split->getButton ("Apply")->onClick();
+                        const auto* parts = restored->previewEvents();
+                        splitOk = ! split->isCurrentlyModal() && parts && parts->size() == 2
+                            && parts->front().voiceId == 45 && parts->back().voiceId == 45
+                            && parts->front().materialId == 12 && parts->back().materialId == 12
+                            && parts->front().duration == RationalBeatTime (9, 2)
+                            && parts->back().startTime == RationalBeatTime (9, 2);
+                    }
+                    if (split && split->isCurrentlyModal())
+                        split->exitModalState (0);
+                    if (splitOk)
+                    {
+                        send->onClick();
+                        splitOk = transferredMatrix.generatorPassages.size() == 2
+                            && transferredMatrix.generatorPassages.back().recipe.params.at ("matrixReading").text == "y-voices";
+                    }
+                    if (! splitOk)
+                        std::cout << "FAIL Y into voices transfer settings or score send\n";
+                    workReadingOk = workReadingOk && splitOk;
                 }
             }
             restored->onObjectOpened = {};
