@@ -72,6 +72,20 @@ namespace upic
         suite.check (late.tick (3200, true, 4, discard).event == Event::lost && late.role() == Role::off,
                      "F10 a missing leader disarms the follower");
 
+        leader.seek (1800 + skew, 9, false, transmit);
+        follower.receive (sent.back(), 1805, false, 8.1, discard);
+        leader.tick (2050 + skew, false, 9, transmit);
+        follower.receive (sent.back(), 2055, false, 8.1, discard);
+        auto paused = follower.tick (2060, false, 8.1, discard);
+        suite.check (paused.event == Event::seek && std::abs (paused.position - 9) < 0.001
+                     && follower.tick (2070, false, 9, discard).event == Event::idle,
+                     "F10 a heartbeat preserves a queued paused seek exactly once");
+        leader.seek (2100 + skew, 10, true, transmit);
+        follower.receive (sent.back(), 2110, true, 9, discard);
+        auto delayed = follower.tick (2150, true, 9, discard);
+        suite.check (delayed.event == Event::seek && std::abs (delayed.position - 10.05) < 0.001,
+                     "F10 a running seek includes time waiting for the UI tick");
+
         // Real UDP round trip. Keep timing assertions in the deterministic
         // checks above so OS scheduling does not set the tolerance.
         struct Inbox final : juce::OSCReceiver::Listener<juce::OSCReceiver::RealtimeCallback>

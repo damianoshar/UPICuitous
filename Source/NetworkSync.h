@@ -82,11 +82,9 @@ namespace upic
             if (pending.event == Event::idle || delta (now, deadline) < 0) return {};
             auto result = pending;
             pending = {};
-            if (result.event == Event::start)
-            {
-                if (playing) return {};
+            if (result.event == Event::start && playing) return {};
+            if (result.event == Event::start || (result.event == Event::seek && playing))
                 result.position += delta (now, deadline) / 1000.0;
-            }
             return result;
         }
 
@@ -136,7 +134,10 @@ namespace upic
             correction = 1;
             if (! running)
             {
-                pending = { playing ? Event::stop : (jump || first ? Event::seek : Event::idle), at };
+                // Several packets can arrive between message-thread ticks.
+                // Keep a queued seek through a repeated stopped heartbeat.
+                const bool reposition = jump || first || pending.event == Event::seek;
+                pending = { playing ? Event::stop : (reposition ? Event::seek : Event::idle), at };
                 deadline = now;
             }
             else if (! playing)
