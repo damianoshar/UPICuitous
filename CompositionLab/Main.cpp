@@ -10843,6 +10843,32 @@ public:
                     }
                 }
             }
+            // The Dynamics overlay must not grey out compulsory pitches.
+            flavours.events.back().notationFlags |= guerrero::MusicalEvent::kFlagSealed;
+            for (const bool staff : {false, true})
+            {
+                flavourView.setShowStaff (staff);
+                for (const auto mode : {ScoreColourMode::Material, ScoreColourMode::Voice, ScoreColourMode::Flavour})
+                {
+                    flavourView.setColourMode (mode);
+                    const auto centre = flavourView.eventBounds (1).getCentre().roundToInt();
+                    const auto sample = [&] (bool show)
+                    {
+                        flavourView.setShowSealed (show);
+                        return flavourView.createComponentSnapshot (flavourView.getLocalBounds()).getPixelAt (centre.x, centre.y);
+                    };
+                    const auto original = sample (false);
+                    const auto white = sample (true);
+                    const auto restored = sample (false);
+                    if (white != juce::Colours::white || original == white || restored != original)
+                    {
+                        std::cout << "FAIL sealed white with dynamics " << scoreColourModeName (mode)
+                                  << " staff=" << staff << " colour=" << white.toString() << '\n';
+                        ok = false;
+                    }
+                }
+            }
+            flavours.events.back().notationFlags = 0;
             flavourView.selectEventForTest (false, 0);
             ok = ok && flavourView.eventReadoutForTest().contains ("Flavour unassigned");
             flavourView.selectEventForTest (false, 1);
@@ -14426,7 +14452,7 @@ private:
         // A pitch stroke occupies one row for each chord member, without
         // narrowing the boxes used to select and resize the events.
         laneScore.events[0].chord = {*laneScore.events[1].pitch};
-        const std::vector<guerrero::MusicalEvent> draft {note (4, 2, 76, 0.6)};
+        std::vector<guerrero::MusicalEvent> draft {note (4, 2, 76, 0.6)};
         lanes.setPreviewEvents (&draft);
         const auto primaryBox = lanes.eventBounds (0);
         const auto otherBox = lanes.eventBounds (0, true);
@@ -14451,6 +14477,25 @@ private:
         if (! thinOk)
             std::cout << "FAIL thin pitch lines for chords, second layer and preview\n";
         linesOk = linesOk && thinOk;
+        const auto draftInk = [&]
+        {
+            return snapshot().getPixelAt ((int) draftX, (int) primaryBox.getCentreY());
+        };
+        lanes.setColourMode (compositionlab::ScoreColourMode::Flavour);
+        bool draftOk = draftInk() == juce::Colours::white;
+        draft.front().flavour = 23;
+        draft.front().notationFlags |= guerrero::MusicalEvent::kFlagSealed;
+        draftOk = draftOk && draftInk() == compositionlab::instrumentColour (23);
+        lanes.setShowSealed (true);
+        draftOk = draftOk && draftInk() == juce::Colours::white;
+        lanes.setColourMode (compositionlab::ScoreColourMode::Material);
+        draftOk = draftOk && draftInk() == juce::Colours::white;
+        lanes.setShowSealed (false);
+        if (! draftOk || draftInk() != juce::Colour (0xffff78c8))
+        {
+            std::cout << "FAIL preview flavour and sealed colour precedence\n";
+            linesOk = false;
+        }
         lanes.setPitchLines (false);
         lanes.setPreviewEvents (nullptr);
         laneScore.events[0].chord.clear();

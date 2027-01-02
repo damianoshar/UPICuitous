@@ -46,6 +46,11 @@ juce::Colour instrumentColour (std::uint32_t instrument)
     return juce::Colour::fromHSV (hue, 0.62f, 0.92f, 1.0f);
 }
 
+juce::Colour flavourColour (std::uint8_t flavour)
+{
+    return flavour == 0 ? juce::Colours::white : instrumentColour (flavour);
+}
+
 juce::Colour dynamicsColour (double dynamics)
 {
     const float level = juce::jlimit (0.0f, 1.0f, (float) dynamics);
@@ -118,7 +123,7 @@ juce::Colour scoreEventColour (ScoreColourMode mode, int materialId, int pitch,
         case ScoreColourMode::Instrument:
             return instrumentId == 0 ? fallback : instrumentColour (instrumentId);
         case ScoreColourMode::Flavour:
-            return flavour == 0 ? juce::Colours::white : instrumentColour (flavour);
+            return flavourColour (flavour);
     }
     return fallback;
 }

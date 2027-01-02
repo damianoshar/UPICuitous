@@ -32,6 +32,7 @@ constexpr int kCamposMaterialCount = 127;
 juce::Colour materialColour (int material);
 juce::Colour instrumentColour (std::uint32_t instrument);
 juce::Colour dynamicsColour (double level);
+juce::Colour flavourColour (std::uint8_t flavour);
 
 juce::String scoreColourModeName (ScoreColourMode mode);
 

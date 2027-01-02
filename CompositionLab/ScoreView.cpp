@@ -2651,8 +2651,8 @@ juce::Colour ScoreView::eventColour (const guerrero::MusicalEvent& event,
 juce::Colour ScoreView::primaryNoteColour (const guerrero::MusicalEvent& event) const
 {
     const auto colour = eventColour (event, juce::Colour (showStaff ? 0xffd0d4de : 0xff8fd0a0));
-    if (! showDynamics || ! event.hasDynamicMark() || compositionlab::usesDynamicsColour (colourMode)
-        || colourMode == compositionlab::ScoreColourMode::Flavour)
+    if ((showSealed && event.isSealed()) || ! showDynamics || ! event.hasDynamicMark()
+        || compositionlab::usesDynamicsColour (colourMode) || colourMode == compositionlab::ScoreColourMode::Flavour)
         return colour;
     const float minimum = showStaff ? 0.5f : 0.45f;
     return colour.withMultipliedBrightness (
@@ -3409,10 +3409,18 @@ void ScoreView::paint (juce::Graphics& g)
     {
         for (const auto& event : *previewEvents)
         {
-            const auto previewColour = usePreviewMaterials && showMaterials
-                ? compositionlab::materialColour ((int) event.materialId) : juce::Colour (0xffff78c8);
             if (! eventIsVisible (event, false))
                 continue;
+
+            // Preview IDs are local to the generator. Never use them to
+            // look up a modulation tint on an unrelated score event.
+            auto previewColour = juce::Colour (0xffff78c8);
+            if (showSealed && event.isSealed())
+                previewColour = juce::Colours::white;
+            else if (colourMode == compositionlab::ScoreColourMode::Flavour)
+                previewColour = compositionlab::flavourColour (event.flavour);
+            else if (usePreviewMaterials && showMaterials)
+                previewColour = compositionlab::materialColour ((int) event.materialId);
 
             if (event.isGraceNote())
             {
