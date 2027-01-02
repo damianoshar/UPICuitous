@@ -1,5 +1,5 @@
 #include <JuceHeader.h>
-#include "../MainComponent.h"
+#include "TestWindow.h"
 #include "SelfTest.h"
 #include "../AllocCounter.h"
 
@@ -129,7 +129,7 @@ int upic::runSelfTest()
     // v1.33.4 (L15, part 3): the selftest must not write a recovery
     // snapshot into the user's own data folder (the app would offer it
     // at the next start)
-    MainComponent::setRecoveryAllowed (false);
+    upic::disableSelfTestRecovery();
 
     upic::runDspChecks (t);
     upic::runAudioThreadChecks (t);

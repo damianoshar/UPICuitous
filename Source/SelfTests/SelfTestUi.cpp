@@ -8,6 +8,22 @@
 #include "SelfTestAccess.h"
 #include "SelfTestPageAccess.h"
 #include "../AllocCounter.h"
+#include "TestWindow.h"
+
+std::unique_ptr<juce::Component> upic::makeTestWindow (bool pluginMode)
+{
+    return std::make_unique<MainComponent> (pluginMode);
+}
+
+juce::String upic::testWindowGroupCaption (const juce::String& key)
+{
+    return MainComponent::groupCaption (key);
+}
+
+void upic::disableSelfTestRecovery()
+{
+    MainComponent::setRecoveryAllowed (false);
+}
 
 //==============================================================================
 // The interface: the drawing, the editors, the arc list, the toolbar, the

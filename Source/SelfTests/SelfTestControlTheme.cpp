@@ -1,7 +1,7 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "../ControlTheme.h"
-#include "../MainComponent.h"
+#include "TestWindow.h"
 #include "../ChannelPanel.h"
 #include "../GroupPanel.h"
 #include "../PerformanceView.h"
@@ -221,7 +221,7 @@ void upic::runControlThemeChecks (upic::SelfTest& t)
     }
 
     {
-        auto mc = std::make_unique<MainComponent> (true);
+        auto mc = upic::makeTestWindow (true);
         mc->setSize (1280, 800);
         checkSlider (*mc, "masterSlider", "the window");
         checkSlider (*mc, "oscPortSlider", "the settings overlay");

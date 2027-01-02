@@ -1,7 +1,7 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "../MainComponent.h"
+#include "TestWindow.h"
 #include "../ChannelPanel.h"
 #include "../GroupPanel.h"
 #include "../AmpTableEditor.h"
@@ -140,7 +140,7 @@ void upic::runTextThemeChecks (upic::SelfTest& t)
 
     // --- the window's labels --------------------------------------------------
     {
-        auto mc = std::make_unique<MainComponent> (true);
+        auto mc = upic::makeTestWindow (true);
         auto& root = *mc;
         mc->setSize (1280, 800);   // the layout sizes the view bar's fields
 

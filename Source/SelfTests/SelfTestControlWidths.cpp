@@ -1,10 +1,12 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
-#include "../MainComponent.h"
+#include "TestWindow.h"
+#include "../TypeTheme.h"
+#include "../UpicButtonIcons.h"
 #include "../UiMetrics.h"
+#include "../PerformanceView.h"
 #include "../UpicLookAndFeel.h"
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
 
 #include <cmath>
 #include <functional>
@@ -206,9 +208,12 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
     }
 
     // --- the four viewports -------------------------------------------------
-    auto mcHolder = std::make_unique<MainComponent> (true);
+    auto mcHolder = upic::makeTestWindow (true);
     auto& mc = *mcHolder;
-    auto& laf = SelfTestAccess::lookAndFeel (mc);
+    auto* installed = dynamic_cast<upic::UpicLookAndFeel*> (&mc.getLookAndFeel());
+    check (installed != nullptr, "P3 the plugin window installs the app style before measurement");
+    if (installed == nullptr) return;
+    auto& laf = *installed;
 
     for (const auto& vp : kViewports)
     {
@@ -499,7 +504,7 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
             juce::String wrongList;
             for (const auto& k : keys)
             {
-                const auto caption = MainComponent::groupCaption (k.key);
+                const auto caption = upic::testWindowGroupCaption (k.key);
                 if (caption != k.caption)
                 {
                     ++wrong;

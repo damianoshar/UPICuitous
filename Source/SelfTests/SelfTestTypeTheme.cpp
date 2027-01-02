@@ -1,7 +1,7 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "../MainComponent.h"
+#include "TestWindow.h"
 #include "../UpicLookAndFeel.h"
 #include "../AmpTableEditor.h"
 #include "../ArcListPanel.h"
@@ -15,6 +15,7 @@
 #include "../SampleExtractPanel.h"
 #include "../Sample.h"
 #include "../ScoreViewBar.h"
+#include "../ScoreEditor.h"
 #include "../SequencePanel.h"
 #include "../TypeTheme.h"
 #include "../Waveform.h"
@@ -427,7 +428,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     };
 
     {
-        auto mc = std::make_unique<MainComponent> (true);
+        auto mc = upic::makeTestWindow (true);
         auto& root = *mc;
         mc->setSize (1280, 800);
 
@@ -751,7 +752,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
 
         // The labels wear the theme's steps too.
         {
-            auto mc = std::make_unique<MainComponent> (true);
+            auto mc = upic::makeTestWindow (true);
             auto& root = *mc;
             mc->setSize (1280, 800);
 

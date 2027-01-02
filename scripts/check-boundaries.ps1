@@ -1494,7 +1494,10 @@ if ($labChecks.Count -eq 0 -or !(Test-Path $labCheckDoc) -or
 }
 
 $edges = @{}
-$independent = @('Source/SelfTests/SelfTestEngineCore.cpp')
+$independent = @('Source/SelfTests/SelfTestEngineCore.cpp', 'Source/SelfTests/SelfTest.cpp')
+foreach ($suite in @('ControlTheme', 'ControlWidths', 'LookAndFeel', 'OverlayCard', 'TextTheme', 'TypeTheme')) {
+    $independent += "Source/SelfTests/SelfTest$suite.cpp"
+}
 foreach ($file in @('Plugin/PluginProcessor', 'Plugin/PluginEditor', 'Plugin/PluginSession', 'Source/ApplicationAudio')) {
     $independent += @("$file.h", "$file.cpp")
 }
@@ -1560,7 +1563,7 @@ $ruleLines += , @{ Ids = @("B12")
                    Text = "B12 the Lab command table lists all $($labChecks.Count) headless checks and their required arguments" }
 
 $ruleLines += , @{ Ids = @("B13")
-                   Text = "B13 the plugin session, processor, editor and audio runtime are independent of MainComponent" }
+                   Text = "B13 plugin core, audio, test runner and visual suites compile without MainComponent" }
 
 $ruleLines += , @{ Ids = @("B14")
                    Text = "B14 the shell header excludes fixture accessors and the audio implementation" }

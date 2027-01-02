@@ -1,8 +1,7 @@
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "SelfTestAccess.h"
-#include "../MainComponent.h"
+#include "TestWindow.h"
 #include "../Knob.h"
 #include "../UpicButtonIcons.h"
 #include "../UpicLookAndFeel.h"
@@ -10,11 +9,8 @@
 //==============================================================================
 // R5.22 (the review's R055): the look and feel.
 //
-// The app's LookAndFeel is nested inside MainComponent: the window's shell
-// carries the app's widget styling with it - the fonts, the button icons,
-// the status line and the knob's fallback track. Nothing outside the shell
-// can name the class, and nothing can tell it apart from JUCE's default look
-// and feel except by looking at what it does.
+// Use the look and feel installed on the actual window. This catches
+// a missing installation even when the style class works in isolation.
 //
 // This suite is the look and feel's contract. It reads the look and feel
 // through the one door there is - the one the window has installed - and it
@@ -105,15 +101,17 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
 
     // --- the look and feel the window installs --------------------------------
 
-    auto mcHolder = std::make_unique<MainComponent>();
+    auto mcHolder = upic::makeTestWindow (false);
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
     auto& laf = mc.getLookAndFeel();
 
     // The window's look and feel is the app's own class and not a copy of
     // it: the class the window installs is the one the app owns.
-    check (dynamic_cast<upic::UpicLookAndFeel*> (&laf) != nullptr,
+    const auto* installed = dynamic_cast<upic::UpicLookAndFeel*> (&laf);
+    check (installed != nullptr,
            "R5.22 the window's look and feel is the app's look and feel");
+    if (installed == nullptr) return;
 
     // The app's button font does not follow the button's height: every
     // button in the toolbar is one size, and JUCE's default would shrink a
@@ -140,7 +138,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
 
     // --- the fonts ------------------------------------------------------------
 
-    const auto scale = SelfTestAccess::layoutScale (mc);
+    const auto scale = installed->uiScale;
     check (upic::exactlyEqual (shortFont.getHeight(), designFontHeight (scale)),
            "R5.22 the button's font is the design size",
            juce::String (shortFont.getHeight(), 2) + " px at scale "
@@ -174,7 +172,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
         for (const int h : { 800, 700, 600, 500, 420, 360, 300 })
         {
             mc.setSize (1280, h);
-            const auto s = SelfTestAccess::layoutScale (mc);
+            const auto s = installed->uiScale;
             const auto expected = designFontHeight (s);
             const auto actual = laf.getTextButtonFont (shortButton, 20).getHeight();
 

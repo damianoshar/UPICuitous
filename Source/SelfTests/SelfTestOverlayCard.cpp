@@ -1,6 +1,15 @@
 #include <JuceHeader.h>
 #include "SelfTest.h"
-#include "../MainComponent.h"
+#include "TestWindow.h"
+#include "../GroupPanel.h"
+#include "../ChannelPanel.h"
+#include "../SequencePanel.h"
+#include "../AmpTableEditor.h"
+#include "../FreqTableEditor.h"
+#include "../OverlayPanels.h"
+#include "../ToolOptionsPopup.h"
+#include "../EnvelopeToolsPopup.h"
+#include "../PerformanceView.h"
 #include "../OverlayCard.h"
 
 //==============================================================================
@@ -131,7 +140,7 @@ void upic::runOverlayCardChecks (upic::SelfTest& t)
           { 430, 230, 420, 340 }, { 302, 180, 420, 340 } }
     };
 
-    auto mcHolder = std::make_unique<MainComponent>();
+    auto mcHolder = upic::makeTestWindow (false);
     auto& mc = *mcHolder;
     mc.setSize (1280, 800);
 
