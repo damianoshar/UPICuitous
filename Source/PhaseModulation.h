@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include "PmMatrix.h"
 #include <cmath>
 #include <vector>
 
@@ -117,16 +118,16 @@ namespace upic::phase_modulation
         {
             constexpr double twoPi = 6.283185307179586476925286766559;
             const int top = settings.operators - 1;
-            const double topPhase = phase[top] + twoPi * settings.feedback * feedbackSample[top];
+            const double topPhase = phase[(size_t) top] + twoPi * settings.feedback * feedbackSample[(size_t) top];
             const float topOutput = std::sin ((float) topPhase);
-            feedbackSample[top] = topOutput;
-            phase[top] += twoPi * (frequency * settings.ratios[top]) * inverseSampleRate;
+            feedbackSample[(size_t) top] = topOutput;
+            phase[(size_t) top] += twoPi * (frequency * settings.ratios[(size_t) top]) * inverseSampleRate;
 
             float carry = topOutput;
             for (int k = top - 1; k >= 1; --k)
             {
-                carry = std::sin ((float) (phase[k] + settings.depths[k + 1] * (double) indexEnvelope * carry));
-                phase[k] += twoPi * (frequency * settings.ratios[k]) * inverseSampleRate;
+                carry = std::sin ((float) (phase[(size_t) k] + settings.depths[(size_t) k + 1] * (double) indexEnvelope * carry));
+                phase[(size_t) k] += twoPi * (frequency * settings.ratios[(size_t) k]) * inverseSampleRate;
             }
 
             const float carrierPhase = (float) (phase[0] + settings.depths[1] * (double) indexEnvelope * carry);
@@ -136,8 +137,8 @@ namespace upic::phase_modulation
 
             phase[0] += twoPi * frequency * inverseSampleRate;
             for (int k = 0; k < settings.operators; ++k)
-                while (phase[k] >= twoPi)
-                    phase[k] -= twoPi;
+                while (phase[(size_t) k] >= twoPi)
+                    phase[(size_t) k] -= twoPi;
             return output;
         }
     };
@@ -173,21 +174,6 @@ namespace upic::phase_modulation
     }
 
     constexpr int kMatrixRoutingId = (int) routings.size() + 1;
-    constexpr std::size_t kMatrixOperators = 5;
-
-    struct Matrix
-    {
-        // Rows are sources; columns are destinations. Depth is in radians.
-        std::array<std::array<float, kMatrixOperators>, kMatrixOperators> depth {};
-        std::array<float, kMatrixOperators> output { 1, 0, 0, 0, 0 };
-        std::array<float, kMatrixOperators> ratio { 1, 2, 2, 3, 5 };
-
-        bool operator== (const Matrix& other) const noexcept
-        {
-            return depth == other.depth && output == other.output && ratio == other.ratio;
-        }
-    };
-
     template <typename Carrier>
     inline float nextMatrixSample (VoiceState& voice, const Matrix& matrix, double frequency,
                                    double invSampleRate, const std::array<float, 4>& envelopes,

@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -123,8 +124,8 @@ namespace
                     lastStepLabel = label;
                     undoModels.push_back (std::move (model));
                 },
-                [this] (bool) {},
-                [this] {});
+                [] (bool) {},
+                [] {});
 
             ed.onEditStart = [this] (const juce::String& what)
             {
@@ -227,7 +228,7 @@ void upic::runStampChecks (upic::SelfTest& t)
     {
         const st::StampSettings def;
         check (def.spacingMode == st::SpacingMode::Seconds
-               && def.spacingSeconds == 0.5 && def.spacingSteps == 1
+               && upic::exactlyEqual (def.spacingSeconds, 0.5) && def.spacingSteps == 1
                && ! def.followPitch && def.maxCopies == 64,
                "D5 the stamp settings default to half-second spacing, no follow pitch and 64 copies");
 
@@ -239,14 +240,14 @@ void upic::runStampChecks (upic::SelfTest& t)
         bad.followPitch = true;
         const auto n = st::normalise (bad);
         check ((int) n.spacingMode == (int) st::SpacingMode::GridSteps
-               && n.spacingSeconds == st::kMaxSpacingSeconds
+               && upic::exactlyEqual (n.spacingSeconds, st::kMaxSpacingSeconds)
                && n.spacingSteps == st::kMinSpacingSteps
                && n.maxCopies == st::kMaxMaxCopies && n.followPitch,
                "D5 the stamp settings clamp every value into its domain");
 
         st::StampSettings nan;
         nan.spacingSeconds = std::numeric_limits<double>::quiet_NaN();
-        check (st::normalise (nan).spacingSeconds == 0.5,
+        check (upic::exactlyEqual (st::normalise (nan).spacingSeconds, 0.5),
                "D5 a non-finite spacing falls back to the default");
 
         st::StampSettings sec;
@@ -313,15 +314,15 @@ void upic::runStampChecks (upic::SelfTest& t)
         for (const auto& p : clampedFreq)
             inRange = inRange && p.freq >= upic::kMinFreq && p.freq <= upic::kMaxFreq;
         check (inRange && closeD (clampedFreq.front().freq, 12000.0)
-               && clampedFreq.back().freq == upic::kMaxFreq,
+               && upic::exactlyEqual (clampedFreq.back().freq, upic::kMaxFreq),
                "D5 copy points past the frequency ceiling clamp to the allowed range");
 
         const std::vector<upic::ArcPoint> falling = {
             { 1.0, 440.0, 1.0f }, { 2.0, 220.0, 1.0f }
         };
         const auto lowFreq = st::copyPoints (falling, 4.0, 0.0001, 8.0);
-        check (! lowFreq.empty() && lowFreq.front().freq == upic::kMinFreq
-               && lowFreq.back().freq == upic::kMinFreq,
+        check (! lowFreq.empty() && upic::exactlyEqual (lowFreq.front().freq, upic::kMinFreq)
+               && upic::exactlyEqual (lowFreq.back().freq, upic::kMinFreq),
                "D5 a pointer below the frequency floor clamps to the allowed minimum",
                lowFreq.empty() ? juce::String ("empty")
                                : juce::String (lowFreq.front().freq, 4) + ", "
@@ -892,7 +893,7 @@ void upic::runStampChecks (upic::SelfTest& t)
         rig.ed.setStampSettings (bad);
         const auto got = rig.ed.getStampSettings();
         check ((int) got.spacingMode == (int) st::SpacingMode::GridSteps
-               && got.spacingSeconds == st::kMaxSpacingSeconds
+               && upic::exactlyEqual (got.spacingSeconds, st::kMaxSpacingSeconds)
                && got.spacingSteps == st::kMinSpacingSteps
                && got.maxCopies == st::kMaxMaxCopies && got.followPitch
                && rig.page.arcs.size() == 1 && rig.steps == 0,
@@ -901,7 +902,7 @@ void upic::runStampChecks (upic::SelfTest& t)
         st::StampSettings nan;
         nan.spacingSeconds = std::numeric_limits<double>::quiet_NaN();
         rig.ed.setStampSettings (nan);
-        check (rig.ed.getStampSettings().spacingSeconds == 0.5,
+        check (upic::exactlyEqual (rig.ed.getStampSettings().spacingSeconds, 0.5),
                "D5 the editor replaces a non-finite spacing with the default");
     }
 

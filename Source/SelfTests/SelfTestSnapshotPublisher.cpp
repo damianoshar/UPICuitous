@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -531,7 +532,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        && snap->epoch == SelfTestAccess::document (*mc).epoch()
                        && pageIndex < snap->pages.size()
                        && ! snap->pages[pageIndex].arcs.empty()
-                       && snap->pages[pageIndex].arcs.front().points.front().freq != freqBefore,
+                       && ! upic::exactlyEqual (snap->pages[pageIndex].arcs.front().points.front().freq, freqBefore),
                    "L2 the drag snapshot carries the moved arc and is continuous");
 
             const float dragTail = renderPeak (*mc, 2048, true);
@@ -594,7 +595,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        && snap->epoch == SelfTestAccess::document (*mc).epoch()
                        && pageIndex < snap->pages.size()
                        && ! snap->pages[pageIndex].arcs.empty()
-                       && snap->pages[pageIndex].arcs.front().points.front().freq != freqBefore,
+                       && ! upic::exactlyEqual (snap->pages[pageIndex].arcs.front().points.front().freq, freqBefore),
                    "L2 the release snapshot carries the moved arc and is continuous");
 
             const float releasedTail = renderPeak (*mc, 2048, true);
@@ -652,8 +653,8 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             // moves the bounds, so the edit is an edit.
             int idx = 0;
             for (int i = 0; i < (int) presets.size(); ++i)
-                if (presets[(size_t) i].lo != stored.pitchLo
-                     || presets[(size_t) i].hi != stored.pitchHi)  { idx = i; break; }
+                if (! upic::exactlyEqual (presets[(size_t) i].lo, stored.pitchLo)
+                     || ! upic::exactlyEqual (presets[(size_t) i].hi, stored.pitchHi))  { idx = i; break; }
 
             const auto before = renderShape (*mc);
             check (before.crossings > 0 && before.peak > 0.001f,
@@ -664,9 +665,9 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             const auto epochBefore = SelfTestAccess::document (*mc).epoch();
             const auto loBefore = stored.pitchLo;
             SelfTestAccess::editAmbitus (*mc, idx);
-            check (mc->pageForTest().pitchLo == presets[(size_t) idx].lo
-                       && mc->pageForTest().pitchHi == presets[(size_t) idx].hi
-                       && mc->pageForTest().pitchLo != loBefore,
+            check (upic::exactlyEqual (mc->pageForTest().pitchLo, presets[(size_t) idx].lo)
+                       && upic::exactlyEqual (mc->pageForTest().pitchHi, presets[(size_t) idx].hi)
+                       && ! upic::exactlyEqual (mc->pageForTest().pitchLo, loBefore),
                    "U7b the ambitus card moves the page's own bounds",
                    juce::String (presets[(size_t) idx].name) + " -> "
                        + juce::String (mc->pageForTest().pitchLo, 2) + ".."
@@ -683,7 +684,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        && snap->epoch != epochBefore
                        && mc->modelSnapshotPublishCount() == pubsBefore + 1
                        && pageIdx < snap->pages.size()
-                       && snap->pages[pageIdx].pitchLo == presets[(size_t) idx].lo,
+                       && upic::exactlyEqual (snap->pages[pageIdx].pitchLo, presets[(size_t) idx].lo),
                    "U7b an ambitus edit goes out as a continuous handover",
                    juce::String (mc->modelSnapshotPublishCount() - pubsBefore)
                        + " publish(es), "
@@ -702,7 +703,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             const auto before = renderShape (*mc);
 
             SelfTestAccess::editPageDuration (*mc, 3.0);
-            check (mc->pageForTest().durationSec == 3.0 && oldLength != 3.0,
+            check (upic::exactlyEqual (mc->pageForTest().durationSec, 3.0) && ! upic::exactlyEqual (oldLength, 3.0),
                    "U7b the duration card moves the page's own length",
                    juce::String (oldLength, 3) + " -> "
                        + juce::String (mc->pageForTest().durationSec, 3));
@@ -712,7 +713,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        && snap->epoch == SelfTestAccess::document (*mc).epoch()
                        && mc->modelSnapshotPublishCount() == pubsBefore + 1
                        && pageIdx < snap->pages.size()
-                       && snap->pages[pageIdx].durationSec == 3.0,
+                       && upic::exactlyEqual (snap->pages[pageIdx].durationSec, 3.0),
                    "U7b a duration edit reaches the snapshot that sounds",
                    juce::String (mc->modelSnapshotPublishCount() - pubsBefore)
                        + " publish(es), the sounding page at "
@@ -728,7 +729,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                        && snap->epoch == SelfTestAccess::document (*mc).epoch(),
                    "U7n a duration edit moves the document epoch and hands it over",
                    juce::String ((long long) epochBefore) + " -> "
-                       + juce::String ((long long) SelfTestAccess::document (*mc).epoch()));
+                       + juce::String (SelfTestAccess::document (*mc).epoch()));
 
             const auto after = renderShape (*mc);
             check (after.crossings > 0,
@@ -750,7 +751,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
 
             SelfTestAccess::editPageDuration (*mc, want);
             check (SelfTestAccess::undoDepth (*mc) == depth + 1
-                       && mc->pageForTest ().durationSec == want,
+                       && upic::exactlyEqual (mc->pageForTest ().durationSec, want),
                    "U7n a duration turn is one step on the history",
                    juce::String (depth) + " -> "
                        + juce::String (SelfTestAccess::undoDepth (*mc)) + ", page at "
@@ -769,7 +770,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             SelfTestAccess::setDurKnobSilently (*mc, held + 2.0);
             SelfTestAccess::editPageDuration (*mc, held);
             check (SelfTestAccess::undoDepth (*mc) == depth
-                       && mc->pageForTest ().durationSec == held,
+                       && upic::exactlyEqual (mc->pageForTest ().durationSec, held),
                    "U7n a duration tick on the length the page holds is not an edit",
                    juce::String (depth) + " -> "
                        + juce::String (SelfTestAccess::undoDepth (*mc)));
@@ -788,7 +789,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             SelfTestAccess::endDurDrag (*mc);
             const double dragged = held + 2.0;
             check (SelfTestAccess::undoDepth (*mc) == depth + 1
-                       && mc->pageForTest ().durationSec == dragged,
+                       && upic::exactlyEqual (mc->pageForTest ().durationSec, dragged),
                    "U7n a duration drag is one step, not one per tick",
                    juce::String (SelfTestAccess::undoDepth (*mc) - depth)
                        + " step(s) for four ticks, page at "
@@ -901,7 +902,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                            : (s->continuous ? juce::String ("continuous")
                                             : juce::String ("a reload")));
             };
-            auto epochText = [] (long long before, const ModelSnapshot* s)
+            auto epochText = [] (std::uint64_t before, const ModelSnapshot* s)
             {
                 return juce::String (before) + " -> "
                      + (s == nullptr ? juce::String ("none")
@@ -910,7 +911,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
 
             {
                 const auto pubs = mc->modelSnapshotPublishCount();
-                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                const auto epoch = SelfTestAccess::document (*mc).epoch();
                 SelfTestAccess::editStepDivisions (*mc, 19.0);
                 const ModelSnapshot* s = pub.take();
                 const auto* a = firstArc (s);
@@ -926,7 +927,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             }
             {
                 const auto pubs = mc->modelSnapshotPublishCount();
-                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                const auto epoch = SelfTestAccess::document (*mc).epoch();
                 SelfTestAccess::chooseSpaceDef (*mc, 0, 2);
                 const ModelSnapshot* s = pub.take();
                 const int got = (s != nullptr && pageIdx < s->pages.size())
@@ -941,7 +942,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             }
             {
                 const auto pubs = mc->modelSnapshotPublishCount();
-                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                const auto epoch = SelfTestAccess::document (*mc).epoch();
                 SelfTestAccess::chooseArcSpace (*mc, 1);
                 const ModelSnapshot* s = pub.take();
                 const auto* a = firstArc (s);
@@ -957,7 +958,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             }
             {
                 const auto pubs = mc->modelSnapshotPublishCount();
-                const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+                const auto epoch = SelfTestAccess::document (*mc).epoch();
                 SelfTestAccess::editPitchGrain (*mc, 16);
                 const ModelSnapshot* s = pub.take();
                 const bool has = s != nullptr && pageIdx < s->pages.size();
@@ -975,7 +976,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
                 // amplitude side is read per sample (UpicEngine.cpp:611-612), so the
                 // second value is already sounding before a reset could be asked for.
                 const auto pubs2 = mc->modelSnapshotPublishCount();
-                const auto epoch2 = (long long) SelfTestAccess::document (*mc).epoch();
+                const auto epoch2 = SelfTestAccess::document (*mc).epoch();
                 SelfTestAccess::editAmpGrain (*mc, 24);
                 const ModelSnapshot* s2 = pub.take();
                 const bool has2 = s2 != nullptr && pageIdx < s2->pages.size();
@@ -1056,7 +1057,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
 
         {
             const auto pubs = mc->modelSnapshotPublishCount();
-            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            const auto epoch = SelfTestAccess::document (*mc).epoch();
             SelfTestAccess::editPmRatio (*mc, 3.0);
             const ModelSnapshot* s = pub.take();
             const auto* a = pmArc (s);
@@ -1079,7 +1080,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         }
         {
             const auto pubs = mc->modelSnapshotPublishCount();
-            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            const auto epoch = SelfTestAccess::document (*mc).epoch();
             SelfTestAccess::choosePmOps (*mc, 4);
             const ModelSnapshot* s = pub.take();
             const auto* a = pmArc (s);
@@ -1110,7 +1111,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             const int want = SelfTestAccess::pmIndexEnvItemId (*mc, 1);
             const int idBefore = SelfTestAccess::pmIndexEnvSelected (*mc);
             const auto pubs = mc->modelSnapshotPublishCount();
-            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            const auto epoch = SelfTestAccess::document (*mc).epoch();
             SelfTestAccess::choosePmIndexEnv (*mc, 1);
             check (SelfTestAccess::pmIndexEnvSelected (*mc) != idBefore,
                    "U7e the envelope pick moves the box off the item it held",
@@ -1139,7 +1140,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         {
             // Brass: ratio 1.0, index 1.0, flat index envelope, feedback 0.1.
             const auto pubs = mc->modelSnapshotPublishCount();
-            const auto epoch = (long long) SelfTestAccess::document (*mc).epoch();
+            const auto epoch = SelfTestAccess::document (*mc).epoch();
             SelfTestAccess::choosePmPreset (*mc, 1);
             // No message pump here, and that is a measurement rather than an omission.
             // juce::Slider's default notification is async: JUCE/modules/
@@ -1959,16 +1960,16 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
 
             const int beforeN = SelfTestAccess::pageArcCount (*mc, 0);
             SelfTestAccess::runGenerator (*mc, 0);
-            const auto& arcs = mc->pageForTest (0).arcs;
+            const auto& pageArcs = mc->pageForTest (0).arcs;
             auto near = [] (double x, double y)
             { const double d = x - y; return d > -1e-6 && d < 1e-6; };
 
-            bool same = ! preview.empty () && (int) arcs.size () == beforeN + (int) preview.size ();
+            bool same = ! preview.empty () && (int) pageArcs.size () == beforeN + (int) preview.size ();
             juce::String why = same ? juce::String () : juce::String ("count differs");
             for (size_t i = 0; same && i < preview.size (); ++i)
             {
                 const auto& p = preview[i];
-                const auto& a = arcs[(size_t) beforeN + i];
+                const auto& a = pageArcs[(size_t) beforeN + i];
                 // The shape only. A preview arc is bare and an inserted arc carries the page's
                 // voice stamp - material, wave, intensity - which is the insert's own work and
                 // depends on which tab is lit, so it says nothing about the seed.
@@ -1982,7 +1983,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
             check (same, "U9i the panel's opening seed previews the shape the action inserts",
                    why.isNotEmpty () ? why
                        : juce::String ((int) preview.size ()) + " previewed, "
-                           + juce::String ((int) arcs.size () - beforeN) + " inserted");
+                           + juce::String ((int) pageArcs.size () - beforeN) + " inserted");
             SelfTestAccess::undoPiece (*mc);
         }
 #endif

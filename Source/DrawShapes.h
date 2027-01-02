@@ -24,6 +24,7 @@
 // constant number of octaves per second.
 //==============================================================================
 
+#include "ExactValue.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -77,6 +78,7 @@ namespace upic
                 case Kind::Saw:        return "Saw";
                 case Kind::Square:     return "Square";
                 case Kind::RandomWalk: return "Random walk";
+                case Kind::count:
                 default:               return "Shape";
             }
         }
@@ -257,9 +259,9 @@ namespace upic
             const double sign = high > cy + epsilon ? 1.0 : -1.0;
             return sampleFunction ([a, b, c, cx, cy, r2, sign] (double x)
             {
-                if (x == a.x) return a;
-                if (x == b.x) return b;
-                if (x == c.x) return c;
+                if (upic::exactlyEqual (x, a.x)) return a;
+                if (upic::exactlyEqual (x, b.x)) return b;
+                if (upic::exactlyEqual (x, c.x)) return c;
                 const double q = std::max (0.0, r2 - (x - cx) * (x - cx));
                 return Point { x, cy + sign * std::sqrt (q) };
             }, a.x, c.x, opt);
@@ -345,6 +347,12 @@ namespace upic
                 }
                 case Kind::Square:
                     return std::sin (twoPi * p) >= 0.0 ? 1.0 : -1.0;
+                case Kind::CircleArc:
+                case Kind::Ellipse:
+                case Kind::Parabola:
+                case Kind::Exponential:
+                case Kind::RandomWalk:
+                case Kind::count:
                 default:
                     return 0.0;
             }
@@ -465,6 +473,7 @@ namespace upic
                     return sampleGenerator (kind, g.a, g.b, settings, opt);
                 case Kind::RandomWalk:
                     return sampleRandomWalk (g.a, g.b, settings, opt);
+                case Kind::count:
                 default:
                     return {};
             }

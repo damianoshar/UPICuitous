@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -77,15 +78,15 @@ void upic::runTuningCodecChecks (upic::SelfTest& t)
 
     // --- the default tuning -------------------------------------------------------
     {
-        const upic::Tuning t;
-        check (textOf (t).isEmpty(), "a new tuning has no name");
-        check (t.cents.empty(), "a new tuning has no scale");
-        check (t.baseNote == 60, "a new tuning sits on middle C");
-        check (! t.custom && t.isDefault(),
+        const upic::Tuning tuningValue;
+        check (textOf (tuningValue).isEmpty(), "a new tuning has no name");
+        check (tuningValue.cents.empty(), "a new tuning has no scale");
+        check (tuningValue.baseNote == 60, "a new tuning sits on middle C");
+        check (! tuningValue.custom && tuningValue.isDefault(),
                "a new tuning is the default one");
-        check (t.degrees() == 12,
+        check (tuningValue.degrees() == 12,
                "the default tuning has twelve degrees");
-        check (t.describe() == "12-tone equal temperament",
+        check (tuningValue.describe() == "12-tone equal temperament",
                "the default tuning says what it is");
     }
 
@@ -106,12 +107,12 @@ void upic::runTuningCodecChecks (upic::SelfTest& t)
     }
     {
         // a custom tuning
-        upic::Tuning t;
-        t.name = "Just";
-        t.baseNote = 48;
-        t.cents = { 0.0, 100.0, 200.0 };
-        t.custom = true;
-        const auto v = encode (t);
+        upic::Tuning tuningValue;
+        tuningValue.name = "Just";
+        tuningValue.baseNote = 48;
+        tuningValue.cents = { 0.0, 100.0, 200.0 };
+        tuningValue.custom = true;
+        const auto v = encode (tuningValue);
         check (names (v).joinIntoString (",") == "name,base,cents",
                "a custom tuning writes the same three keys",
                names (v).joinIntoString (","));
@@ -125,27 +126,27 @@ void upic::runTuningCodecChecks (upic::SelfTest& t)
                juce::String (cents != nullptr ? cents->size() : -1));
         if (cents != nullptr && cents->size() == 3)
         {
-            check ((*cents)[0].isDouble() && (double) (*cents)[0] == 0.0
-                   && (double) (*cents)[1] == 100.0
-                   && (double) (*cents)[2] == 200.0,
+            check ((*cents)[0].isDouble() && upic::exactlyEqual ((double) (*cents)[0], 0.0)
+                   && upic::exactlyEqual ((double) (*cents)[1], 100.0)
+                   && upic::exactlyEqual ((double) (*cents)[2], 200.0),
                    "a degree is a double in the file, and it keeps its value");
         }
     }
 
     // --- the round trip ----------------------------------------------------------------
     {
-        upic::Tuning t;
-        t.name = "Meanquart";
-        t.baseNote = 57;
-        t.cents = { 0.0, 100.0, 300.0, 600.0 };
-        t.custom = true;
-        const auto back = decode (encode (t));
-        check (back.custom && textOf (back) == textOf (t)
-               && back.baseNote == t.baseNote,
+        upic::Tuning tuningValue;
+        tuningValue.name = "Meanquart";
+        tuningValue.baseNote = 57;
+        tuningValue.cents = { 0.0, 100.0, 300.0, 600.0 };
+        tuningValue.custom = true;
+        const auto back = decode (encode (tuningValue));
+        check (back.custom && textOf (back) == textOf (tuningValue)
+               && back.baseNote == tuningValue.baseNote,
                "a tuning with everything comes back the way it went");
-        check (back.cents.size() == 4 && back.cents[0] == 0.0
-               && back.cents[1] == 100.0 && back.cents[2] == 300.0
-               && back.cents[3] == 600.0,
+        check (back.cents.size() == 4 && upic::exactlyEqual (back.cents[0], 0.0)
+               && upic::exactlyEqual (back.cents[1], 100.0) && upic::exactlyEqual (back.cents[2], 300.0)
+               && upic::exactlyEqual (back.cents[3], 600.0),
                "the scale comes back the way it went",
                juce::String ((int) back.cents.size()));
     }
@@ -193,10 +194,10 @@ void upic::runTuningCodecChecks (upic::SelfTest& t)
     }
     {
         // one degree is one degree
-        const auto t = fromJson (R"({"cents":[0]})");
-        check (t.custom && t.cents.size() == 1 && t.cents[0] == 0.0,
+        const auto tuningValue = fromJson (R"({"cents":[0]})");
+        check (tuningValue.custom && tuningValue.cents.size() == 1 && upic::exactlyEqual (tuningValue.cents[0], 0.0),
                "one degree is one degree",
-               juce::String ((int) t.cents.size()));
+               juce::String ((int) tuningValue.cents.size()));
     }
     {
         // the base degree must be 0
@@ -252,10 +253,10 @@ void upic::runTuningCodecChecks (upic::SelfTest& t)
             cents.add ((double) i);
         auto* o = new juce::DynamicObject();
         o->setProperty ("cents", cents);
-        const auto t = decode (juce::var (o));
-        check (t.custom && (int) t.cents.size() == upic::limits::kMaxTuningDegrees,
+        const auto tuningValue = decode (juce::var (o));
+        check (tuningValue.custom && (int) tuningValue.cents.size() == upic::limits::kMaxTuningDegrees,
                "a scale of the maximum size is kept",
-               juce::String ((int) t.cents.size()));
+               juce::String ((int) tuningValue.cents.size()));
     }
     {
         // one degree over the cap

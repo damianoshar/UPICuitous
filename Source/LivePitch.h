@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
 #include <atomic>
@@ -137,7 +138,7 @@ public:
     void setHop(double hopUnits)
     {
         const double nh = std::max(1.0e-6, hopUnits);
-        if (nh == hop) return;
+        if (upic::exactlyEqual (nh, hop)) return;
         const double frac = hop > 0.0 ? u / hop : 0.0;
         hop = nh;
         u = frac * hop;
@@ -748,6 +749,7 @@ public:
         {
             case Mode::tape:    return tape.next(ringA, ringB, size, writeEnd, ratio);
             case Mode::vocoder: return vocoder.next(ringA, ringB, size, writeEnd, ratio);
+            case Mode::granular:
             default:            return grain.next(ringA, ringB, size, writeEnd, ratio);
         }
     }

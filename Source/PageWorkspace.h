@@ -198,7 +198,7 @@ public:
         repaint();
     }
 
-    void paint(juce::Graphics& g) override
+    void paint(juce::Graphics&) override
     {
         // The workspace arranges the canvases; it paints nothing itself
         // (the canvases are not its children, so it cannot paint over

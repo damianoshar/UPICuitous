@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -318,8 +319,8 @@ void upic::runEditingToolChecks (SelfTest& t)
         up (rig, p1, p0);
 
         check (! rig.page.arcs.empty()
-                   && rig.page.arcs.front().intensity
-                         == (float) upic::dynamics::level (1)
+                   && upic::exactlyEqual (rig.page.arcs.front().intensity
+                         , (float) upic::dynamics::level (1))
                    && upic::dynamics::indexOf (rig.page.arcs.front().intensity) == 1,
                "U10 a stroke drawn under a name carries that name's level",
                rig.page.arcs.empty()
@@ -446,7 +447,7 @@ void upic::runEditingToolChecks (SelfTest& t)
             check (std::abs (lastLevel - 0.52f) < 2e-3f,
                    "U7 the parked pen takes the arc's own level",
                    juce::String (lastLevel, 3) + " vs 0.520");
-            check (rig.playhead == 3.25,
+            check (upic::exactlyEqual (rig.playhead, 3.25),
                    "U7 hovering the pen does not move the transport",
                    juce::String (rig.playhead, 3));
 
@@ -518,7 +519,7 @@ void upic::runEditingToolChecks (SelfTest& t)
         check (inside == juce::Point<float> (200.0f, 150.0f),
                "U7 a pen inside the page lands where it touched");
         check (margin.getX() >= 6.0f - 1e-4f && margin.getX() <= 6.0f + 1e-4f
-                   && margin.getY() == 200.0f,
+                   && upic::exactlyEqual (margin.getY(), 200.0f),
                "U7 a pen in the margin lands on the page's edge",
                juce::String (margin.getX (), 1) + ", " + juce::String (margin.getY (), 1));
         check (offscreen == juce::Point<float> (900.0f, 200.0f),
@@ -1202,9 +1203,9 @@ void upic::runEditingToolChecks (SelfTest& t)
         rig.page.pitchHi = 3520.0;
         rig.ed.setTool (ScoreEditor::Select);
         rig.ed.setSelectedArc (1);
-        const auto at = [&] (double t, double pitch)
+        const auto at = [&] (double timeSec, double pitch)
         {
-            return juce::Point<float> { rig.ed.timeToX (t), rig.ed.freqToY (pitch) };
+            return juce::Point<float> { rig.ed.timeToX (timeSec), rig.ed.freqToY (pitch) };
         };
         const auto handle = at (4.0, 880.0);
         juce::Image image (juce::Image::RGB, 800, 400, true, juce::SoftwareImageType());
@@ -1219,12 +1220,12 @@ void upic::runEditingToolChecks (SelfTest& t)
         const auto to = at (5.0, 1760.0);
         down (rig, handle);
         drag (rig, to, handle);
-        check (points[1].t == 4.0 && points[1].freq == 880.0 && rig.editsStarted == 0,
+        check (upic::exactlyEqual (points[1].t, 4.0) && upic::exactlyEqual (points[1].freq, 880.0) && rig.editsStarted == 0,
                "D9 a handle preview leaves the document alone");
         up (rig, to, handle);
-        check (points[0].t == 2.0 && points[0].freq == 220.0
+        check (upic::exactlyEqual (points[0].t, 2.0) && upic::exactlyEqual (points[0].freq, 220.0)
                   && std::abs (points[1].t - 5.0) < 1e-6 && std::abs (points[1].freq - 1760.0) < 0.01
-                  && points[1].i == 0.4f && rig.editsStarted == 1 && rig.editsEnded == 1
+                  && upic::exactlyEqual (points[1].i, 0.4f) && rig.editsStarted == 1 && rig.editsEnded == 1
                   && rig.lastLabel == "Scale selected arcs",
                "D9 scaling keeps the opposite corner fixed and uses logarithmic pitch");
 
@@ -1263,7 +1264,7 @@ void upic::runEditingToolChecks (SelfTest& t)
         drag (rig, left, interior);
         up (rig, left, interior);
         check (std::abs (points[0].t - 1.0) < 1e-6 && std::abs (points[1].t - 7.0) < 1e-6
-                  && points[0].freq == 220.0 && rig.lastLabel == "Move the arc",
+                  && upic::exactlyEqual (points[0].freq, 220.0) && rig.lastLabel == "Move the arc",
                "D9 dragging inside the box away from the arc translates the whole selection");
     }
 
@@ -1279,14 +1280,14 @@ void upic::runEditingToolChecks (SelfTest& t)
         const juce::ModifierKeys shortcut (juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier);
         const auto press = [&] (int code) { return rig.ed.keyPressed (juce::KeyPress (code, shortcut, 0)); };
         const auto time = [&] (size_t i) { return rig.page.arcs[i].startTime(); };
-        check (press ('Q') && time (0) == 1.0 && time (1) == 4.25 && time (2) == 5.75
+        check (press ('Q') && upic::exactlyEqual (time (0), 1.0) && upic::exactlyEqual (time (1), 4.25) && upic::exactlyEqual (time (2), 5.75)
                   && rig.editsStarted == 1 && rig.editsEnded == 1,
                "D9 the quantise shortcut commits all selected arcs in one transaction");
         press ('E');
-        check (time (1) == 3.375 && rig.editsStarted == 2, "D9 the distribute shortcut commits the middle start");
+        check (upic::exactlyEqual (time (1), 3.375) && rig.editsStarted == 2, "D9 the distribute shortcut commits the middle start");
         rig.playhead = 2.5;
         press ('L');
-        check (time (0) == 2.5 && time (1) == 2.5 && time (2) == 2.5 && rig.editsStarted == 3,
+        check (upic::exactlyEqual (time (0), 2.5) && upic::exactlyEqual (time (1), 2.5) && upic::exactlyEqual (time (2), 2.5) && rig.editsStarted == 3,
                "D9 the playhead shortcut aligns all starts in one transaction");
         press ('G');
         check (rig.editsStarted == 3, "D9 re-aligning arcs already on the grid opens no transaction");
@@ -1301,7 +1302,7 @@ void upic::runEditingToolChecks (SelfTest& t)
                   && rig.ed.getSelectedArcs().size() == 6,
                "D9 the array adds all repeats with fresh IDs in one transaction");
         check (rig.page.arcs[3].id == 4 && rig.page.arcs[6].id == 7
-                  && time (3) == 3.5 && time (6) == 4.5
+                  && upic::exactlyEqual (time (3), 3.5) && upic::exactlyEqual (time (6), 4.5)
                   && std::abs (rig.page.arcs[6].points[0].freq - 1760.0) < 0.01,
                "D9 successive repeats accumulate interval and semitone steps");
     }
@@ -1330,12 +1331,12 @@ void upic::runEditingToolChecks (SelfTest& t)
         const auto beyond = juce::Point<float> { rig.ed.timeToX (6.0), middle.y - 20.0f };
         down (rig, middle);
         drag (rig, beyond, middle);
-        check (points[1].t == 3.0 && points[1].freq == 440.0 && rig.editsStarted == 0,
+        check (upic::exactlyEqual (points[1].t, 3.0) && upic::exactlyEqual (points[1].freq, 440.0) && rig.editsStarted == 0,
                "D8 a point drag is a view-only preview before release");
         up (rig, beyond, middle);
-        check (points[0].t == 1.0 && points[2].t == 5.0
+        check (upic::exactlyEqual (points[0].t, 1.0) && upic::exactlyEqual (points[2].t, 5.0)
                    && points[1].t > 4.999 && points[1].t < points[2].t
-                   && points[0].freq == 440.0 && points[1].freq > 440.0 && points[2].freq == 440.0,
+                   && upic::exactlyEqual (points[0].freq, 440.0) && points[1].freq > 440.0 && upic::exactlyEqual (points[2].freq, 440.0),
                "D8 only the selected point moves and its time stops before the next point");
         check (rig.editsStarted == 1 && rig.editsEnded == 1 && rig.lastLabel == "Move points",
                "D8 a drag is one named transaction");
@@ -1353,18 +1354,18 @@ void upic::runEditingToolChecks (SelfTest& t)
         down (rig, now, alt);
         drag (rig, now.translated (22.0f, -250.0f), now, alt);
         up (rig, now.translated (22.0f, -250.0f), now, alt);
-        check (points[1].i == 1.0f && points[0].i == 0.2f && points[2].i == 0.8f
-                  && points[1].t == t0 && points[1].freq == f0 && rig.lastLabel == "Edit intensity",
+        check (upic::exactlyEqual (points[1].i, 1.0f) && upic::exactlyEqual (points[0].i, 0.2f) && upic::exactlyEqual (points[2].i, 0.8f)
+                  && upic::exactlyEqual (points[1].t, t0) && upic::exactlyEqual (points[1].freq, f0) && rig.lastLabel == "Edit intensity",
                "D8 Alt-drag clamps intensity at one and leaves geometry untouched");
         down (rig, now, alt);
         drag (rig, now.translated (0.0f, 250.0f), now, alt);
         up (rig, now.translated (0.0f, 250.0f), now, alt);
-        check (points[1].i == 0.0f, "D8 Alt-drag clamps intensity at zero");
+        check (upic::exactlyEqual (points[1].i, 0.0f), "D8 Alt-drag clamps intensity at zero");
         down (rig, now, alt);
         drag (rig, now.translated (0.0f, -250.0f), now, alt);
         key (rig, juce::KeyPress::escapeKey);
         up (rig, now, now, alt);
-        check (points[1].i == 0.0f && rig.editsStarted == 3,
+        check (upic::exactlyEqual (points[1].i, 0.0f) && rig.editsStarted == 3,
                "D8 Escape drops the intensity preview without an undo step");
     }
 
@@ -1388,7 +1389,7 @@ void upic::runEditingToolChecks (SelfTest& t)
                   && std::abs (points[1].freq - 1760.0) < 0.01 && rig.editsStarted == 3,
                "D8 Shift-arrows nudge the new selection by a time-grid division and an octave");
         key (rig, juce::KeyPress::deleteKey);
-        check (points.size() == 2 && points[0].t == 1.0 && points[1].t == 5.0
+        check (points.size() == 2 && upic::exactlyEqual (points[0].t, 1.0) && upic::exactlyEqual (points[1].t, 5.0)
                   && rig.lastLabel == "Delete points",
                "D8 Delete removes the selected point only");
 
@@ -1399,7 +1400,7 @@ void upic::runEditingToolChecks (SelfTest& t)
         up (rig, from, to);
         check (rig.editsStarted == 4, "D8 the point marquee opens no transaction");
         key (rig, juce::KeyPress::deleteKey);
-        check (points.size() == 1 && points.front().t == 1.0 && rig.editsStarted == 5,
+        check (points.size() == 1 && upic::exactlyEqual (points.front().t, 1.0) && rig.editsStarted == 5,
                "D8 deleting a whole marquee preserves the first point and the arc");
         click (rig, { rig.ed.timeToX (1.0), rig.ed.freqToY (440.0) });
         key (rig, juce::KeyPress::deleteKey);
@@ -1413,15 +1414,15 @@ void upic::runEditingToolChecks (SelfTest& t)
         rig.addPointArc (3, 5.0, 440.0);
         rig.page.arcs[2].mode = 1;
         rig.ed.setTool (ScoreEditor::Points);
-        const auto pt = [&] (double t) { return juce::Point<float> (rig.ed.timeToX (t), rig.ed.freqToY (440.0)); };
+        const auto pt = [&] (double timeSec) { return juce::Point<float> (rig.ed.timeToX (timeSec), rig.ed.freqToY (440.0)); };
         click (rig, pt (1.0));
         click (rig, pt (3.0), juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
         click (rig, pt (1.0), juce::ModifierKeys (juce::ModifierKeys::ctrlModifier));
         click (rig, pt (5.0), juce::ModifierKeys (juce::ModifierKeys::shiftModifier));
         key (rig, juce::KeyPress::rightKey);
-        check (rig.page.arcs[0].points[0].t == 1.0
+        check (upic::exactlyEqual (rig.page.arcs[0].points[0].t, 1.0)
                   && std::abs (rig.page.arcs[1].points[0].t - 3.02) < 1e-6
-                  && rig.page.arcs[2].points[0].t == 5.0,
+                  && upic::exactlyEqual (rig.page.arcs[2].points[0].t, 5.0),
                "D8 Shift adds, Ctrl toggles, and the point hit test ignores other layers");
         rig.ed.setLayer (1);
         rig.ed.setLayer (0);
@@ -1492,8 +1493,8 @@ void upic::runEditingToolChecks (SelfTest& t)
         key (rig, juce::KeyPress::escapeKey);
         drag (rig, start, start);
         check (targets.size() == 4 && std::abs (targets[0].first - rig.ed.yToFreq (start.y)) < 1e-8
-                   && targets[1].first == 0.0 && std::abs (targets[2].first - rig.ed.yToFreq (end.y)) < 1e-8
-                   && targets[3].first == 0.0 && rig.editsStarted == edits && rig.editsEnded == 0
+                   && upic::exactlyEqual (targets[1].first, 0.0) && std::abs (targets[2].first - rig.ed.yToFreq (end.y)) < 1e-8
+                   && upic::exactlyEqual (targets[3].first, 0.0) && rig.editsStarted == edits && rig.editsEnded == 0
                    && rig.page.arcs.empty(),
                "D11 drawing follows pointer pitch and stops on leave and Escape without a document change");
         up (rig, start, start);
@@ -1506,12 +1507,12 @@ void upic::runEditingToolChecks (SelfTest& t)
         down (rig, point);
         const auto moved = point.translated (8.0f, -10.0f);
         drag (rig, moved, point);
-        check (targets.size() == 1 && targets.front().second == 0.4f
+        check (targets.size() == 1 && upic::exactlyEqual (targets.front().second, 0.4f)
                    && std::abs (targets.front().first - rig.ed.yToFreq (moved.y)) < 1e-8
-                   && rig.page.arcs.front().points.front().t == 2.0,
+                   && upic::exactlyEqual (rig.page.arcs.front().points.front().t, 2.0),
                "D11 Points auditions the dragged point intensity during the view-only preview");
         up (rig, moved, point);
-        check (targets.size() == 2 && targets.back().first == 0.0,
+        check (targets.size() == 2 && upic::exactlyEqual (targets.back().first, 0.0),
                "D11 pointer release stops a point audition");
     }
 
@@ -1540,7 +1541,7 @@ void upic::runEditingToolChecks (SelfTest& t)
         ed.mouseDown (event (ed, origin, {}, false, origin));
         std::array<float, 512> output {};
         SelfTestAccess::mixDrawingTone (*app, output.data(), (int) output.size());
-        check (std::all_of (output.begin(), output.end(), [] (float value) { return value == 0.0f; })
+        check (std::all_of (output.begin(), output.end(), [] (float value) { return upic::exactlyEqual (value, 0.0f); })
                    && app->undoDepth() == undo && app->modelSnapshotPublishCount() == publications
                    && SelfTestAccess::document (*app).revision() == revision,
                "D11 a prepared plugin/headless shell refuses drawing audition without editing the model");
@@ -1583,9 +1584,9 @@ void upic::runEditingToolChecks (SelfTest& t)
             const auto& after = app->pageForTest().arcs.front();
             auto metadataOnly = after;
             metadataOnly.points = before.points;
-            check (after.points[2].freq != before.points[2].freq && after.points[1].t == 2.0
-                       && after.points[3].t == 4.0 && after.points[0].freq == before.points[0].freq
-                       && after.points[4].freq == before.points[4].freq && after.points[2].i == before.points[2].i
+            check (! upic::exactlyEqual (after.points[2].freq, before.points[2].freq) && upic::exactlyEqual (after.points[1].t, 2.0)
+                       && upic::exactlyEqual (after.points[3].t, 4.0) && upic::exactlyEqual (after.points[0].freq, before.points[0].freq)
+                       && upic::exactlyEqual (after.points[4].freq, before.points[4].freq) && upic::exactlyEqual (after.points[2].i, before.points[2].i)
                        && juce::JSON::toString (upic::arcToVar (metadataOnly)) == beforeVar
                        && juce::JSON::toString (upic::arcToVar (app->pageForTest().arcs.back())) == otherArc,
                    "D12 fitting a point range changes only its contour and keeps the arc's fields");
@@ -1696,7 +1697,7 @@ void upic::runEditingToolChecks (SelfTest& t)
             const auto round = upic::pageFromVar (juce::JSON::parse (encoded));
             check (round.groups.size() == 2 && round.arcs.size() == 4 && round.groups[1].name == "Harmonic series"
                        && round.groups[1].arcIds == std::vector<int> { 6, 7, 8 }
-                       && round.arcs[3].points[1].freq == 1500.0 && round.arcs[3].interp == upic::Arc::monotone,
+                       && upic::exactlyEqual (round.arcs[3].points[1].freq, 1500.0) && round.arcs[3].interp == upic::Arc::monotone,
                    "D14 harmonic copies and their group round-trip using the existing page format");
             app->undo();
             const auto& restored = app->pageForTest();

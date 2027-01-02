@@ -187,6 +187,7 @@ void upic::runChannelControlsChecks (upic::SelfTest& t)
         {
             case cc::Control::Channel: sameWidgets = sameWidgets && w == chBox; break;
             case cc::Control::Open:    sameWidgets = sameWidgets && w == chBtn; break;
+            case cc::Control::count:
             default: break;
         }
     }

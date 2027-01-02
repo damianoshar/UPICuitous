@@ -379,10 +379,10 @@ void upic::runGestureTransactionChecks (SelfTest& t)
         drag (rig, p, p);                      // and back again
         up (rig, p, p);
 
-        const double t = rig.page.arcs.empty() ? -1.0 : rig.page.arcs.front().points.front().t;
-        check (std::abs (t - 2.0) < 1e-9,
+        const double timeSec = rig.page.arcs.empty() ? -1.0 : rig.page.arcs.front().points.front().t;
+        check (std::abs (timeSec - 2.0) < 1e-9,
                "R5.5 a move that ends where it started leaves the arc where it was",
-               juce::String (t, 4));
+               juce::String (timeSec, 4));
         check (rig.steps == 0,
                "R5.5 a move that ends where it started is not an undo step",
                juce::String (rig.steps));
@@ -433,10 +433,10 @@ void upic::runGestureTransactionChecks (SelfTest& t)
         rig.ed.setLayer (1);                            // the layer switch cancels it
         up (rig, { p.x + 100.0f, p.y }, p);
 
-        const double t = rig.page.arcs.empty() ? -1.0 : rig.page.arcs.front().points.front().t;
-        check (rig.page.arcs.size() == 1 && std::abs (t - 2.0) < 1e-9,
+        const double timeSec = rig.page.arcs.empty() ? -1.0 : rig.page.arcs.front().points.front().t;
+        check (rig.page.arcs.size() == 1 && std::abs (timeSec - 2.0) < 1e-9,
                "R5.5 a cancelled move puts the arc back",
-               juce::String (t, 4));
+               juce::String (timeSec, 4));
         check (rig.steps == 0,
                "R5.5 a cancelled move is not an undo step",
                juce::String (rig.steps));

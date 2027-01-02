@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "../UpicButtonIcons.h"
@@ -515,10 +516,10 @@ void upic::runPanelChecks (upic::SelfTest& t)
         {
             auto clickTab = [&](const char* n)
             {
-                if (auto* t = dynamic_cast<juce::Button*>(findByName(mc, n)))
+                if (auto* tabButton = dynamic_cast<juce::Button*>(findByName(mc, n)))
                 {
-                    t->setToggleState(true, juce::dontSendNotification);
-                    t->onClick();
+                    tabButton->setToggleState(true, juce::dontSendNotification);
+                    tabButton->onClick();
                 }
             };
             clickTab("Osc");
@@ -994,7 +995,7 @@ void upic::runWidgetChecks (upic::SelfTest& t)
             const upic::Page& pg = mc.pageForTest();
             const size_t arcsBefore = pg.arcs.size();
             const int nextIdBefore = pg.nextArcId;
-            const int revBefore = SelfTestAccess::document (mc).revision();
+            const auto revBefore = SelfTestAccess::document (mc).revision();
             const int undoBefore = mc.undoDepth();
             const auto pubBefore = SelfTestAccess::snapshotPublisher (mc).publishCount();
             const auto modelPubBefore = (uint64_t) mc.modelSnapshotPublishCount();
@@ -2248,8 +2249,8 @@ void upic::runFocusChecks (upic::SelfTest& t)
 
     std::function<juce::ToggleButton*(juce::Component&)> visibleToggle =
         [&visibleToggle, &isShown] (juce::Component& c) -> juce::ToggleButton* {
-            if (auto* t = dynamic_cast<juce::ToggleButton*> (&c))
-                if (isShown (*t)) return t;
+            if (auto* toggleButton = dynamic_cast<juce::ToggleButton*> (&c))
+                if (isShown (*toggleButton)) return toggleButton;
             for (int i = 0; i < c.getNumChildComponents(); ++i)
                 if (auto* r = visibleToggle (*c.getChildComponent (i))) return r;
             return nullptr;
@@ -2398,10 +2399,10 @@ void upic::runFocusChecks (upic::SelfTest& t)
     SelfTestAccess::clickStop (mc);
 
     // the view state is untouched by the focus
-    check (scoreEd->getTimeZoom() == zoomBefore
-           && scoreEd->getTimeOffset() == offsetBefore
-           && scoreEd->getFreqZoom() == freqZoomBefore
-           && scoreEd->getFreqOffset() == freqOffsetBefore,
+    check (upic::exactlyEqual (scoreEd->getTimeZoom(), zoomBefore)
+           && upic::exactlyEqual (scoreEd->getTimeOffset(), offsetBefore)
+           && upic::exactlyEqual (scoreEd->getFreqZoom(), freqZoomBefore)
+           && upic::exactlyEqual (scoreEd->getFreqOffset(), freqOffsetBefore),
            "F4 the zoom and the scroll positions survive the focus",
            juce::String (scoreEd->getTimeZoom(), 4) + "/" + juce::String (scoreEd->getTimeOffset(), 4));
 
@@ -2417,8 +2418,8 @@ void upic::runFocusChecks (upic::SelfTest& t)
            "F4 leaving the focus restores the exact geometry",
            score->getBounds().toString() + " vs " + scoreBefore.toString()
            + " / " + waveEd->getBounds().toString() + " vs " + waveBefore.toString());
-    check (scoreEd->getTimeZoom() == zoomBefore
-           && scoreEd->getTimeOffset() == offsetBefore,
+    check (upic::exactlyEqual (scoreEd->getTimeZoom(), zoomBefore)
+           && upic::exactlyEqual (scoreEd->getTimeOffset(), offsetBefore),
            "F4 leaving the focus restores the zoom and the scroll");
     check (waveEd->isVisible() && envEd->isVisible()
            && (inten == nullptr || inten->isVisible()),
@@ -2582,8 +2583,8 @@ void upic::runViewChecks (upic::SelfTest& t)
         ed.zoomIn();
         ed.zoomIn();
         ed.fitPage();
-        check (ed.getTimeZoom() == 1.0 && ed.getTimeOffset() == 0.0
-               && ed.getFreqZoom() == 1.0 && ed.getFreqOffset() == 0.0,
+        check (upic::exactlyEqual (ed.getTimeZoom(), 1.0) && upic::exactlyEqual (ed.getTimeOffset(), 0.0)
+               && upic::exactlyEqual (ed.getFreqZoom(), 1.0) && upic::exactlyEqual (ed.getFreqOffset(), 0.0),
                "F6 Fit Page goes back to zoom 1 and offset 0",
                juce::String (ed.getTimeZoom(), 3) + "/" + juce::String (ed.getTimeOffset(), 3));
 
@@ -2592,7 +2593,7 @@ void upic::runViewChecks (upic::SelfTest& t)
         const double centreBefore = ed.getTimeOffset() + 12.0 / (2.0 * ed.getTimeZoom());
         ed.resetZoom();
         const double centreAfter = ed.getTimeOffset() + 12.0 / (2.0 * ed.getTimeZoom());
-        check (ed.getTimeZoom() == 1.0 && ed.getFreqZoom() == 1.0
+        check (upic::exactlyEqual (ed.getTimeZoom(), 1.0) && upic::exactlyEqual (ed.getFreqZoom(), 1.0)
                && std::abs (centreAfter - centreBefore) < 1e-9,
                "F6 Reset Zoom goes back to 1x and keeps the centre",
                juce::String (centreBefore, 4) + " -> " + juce::String (centreAfter, 4));
@@ -2835,7 +2836,7 @@ void upic::runViewChecks (upic::SelfTest& t)
                    juce::String (z, 3) + " -> " + juce::String (scoreEd->getTimeZoom(), 3));
 
             fit->onClick();
-            check (scoreEd->getTimeZoom() == 1.0 && scoreEd->getTimeOffset() == 0.0,
+            check (upic::exactlyEqual (scoreEd->getTimeZoom(), 1.0) && upic::exactlyEqual (scoreEd->getTimeOffset(), 0.0),
                    "F6 the view bar's Fit reaches the editor");
 
             fine->onClick();

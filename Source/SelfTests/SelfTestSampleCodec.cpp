@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -105,15 +106,15 @@ void upic::runSampleCodecChecks (upic::SelfTest& t)
         const upic::SampleSlot s;
         check (s.id == 1, "a new slot has the id one");
         check (textOf (s).isEmpty(), "a new slot has no name");
-        check (s.sampleRate == 44100.0, "a new slot is at 44.1 kHz");
+        check (upic::exactlyEqual (s.sampleRate, 44100.0), "a new slot is at 44.1 kHz");
         check (! s.reversed, "a new slot plays forwards");
-        check (s.refFreq == upic::kDefaultRefFreq,
+        check (upic::exactlyEqual (s.refFreq, upic::kDefaultRefFreq),
                "a new slot has the default base pitch");
-        check (s.level == 1.0f && s.gain == 1.0f,
+        check (upic::exactlyEqual (s.level, 1.0f) && upic::exactlyEqual (s.gain, 1.0f),
                "a new slot is at unity");
         check (s.loopStart == 0 && s.loopEnd == 0,
                "a new slot has no trim");
-        check (s.fadeInSec == 0.0 && s.fadeOutSec == 0.0,
+        check (upic::exactlyEqual (s.fadeInSec, 0.0) && upic::exactlyEqual (s.fadeOutSec, 0.0),
                "a new slot has no fades");
         check (! s.loaded(), "a new slot holds no audio");
     }
@@ -129,7 +130,7 @@ void upic::runSampleCodecChecks (upic::SelfTest& t)
         check ((int) v.getProperty ("id", -1) == 1, "the id is in the file");
         check (v.getProperty ("name", juce::var()).toString().isEmpty(),
                "the name is in the file");
-        check ((double) v.getProperty ("sampleRate", 0.0) == 44100.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("sampleRate", 0.0), 44100.0),
                "the rate is in the file");
         check (v.getProperty ("reversed", juce::var()).isVoid()
                && v.getProperty ("data", juce::var()).isVoid(),
@@ -187,15 +188,15 @@ void upic::runSampleCodecChecks (upic::SelfTest& t)
         const auto back = decode (encode (s));
         check (back.id == s.id && textOf (back) == textOf (s),
                "a slot with everything comes back the way it went");
-        check (back.sampleRate == s.sampleRate && back.reversed == s.reversed
-               && back.refFreq == s.refFreq,
+        check (upic::exactlyEqual (back.sampleRate, s.sampleRate) && back.reversed == s.reversed
+               && upic::exactlyEqual (back.refFreq, s.refFreq),
                "the rate, the direction and the base pitch come back the way they went",
                juce::String ((double) back.sampleRate));
-        check (back.level == s.level && back.gain == s.gain,
+        check (upic::exactlyEqual (back.level, s.level) && upic::exactlyEqual (back.gain, s.gain),
                "the level and the gain come back the way they went",
                juce::String ((double) back.gain));
         check (back.loopStart == s.loopStart && back.loopEnd == s.loopEnd
-               && back.fadeInSec == s.fadeInSec && back.fadeOutSec == s.fadeOutSec,
+               && upic::exactlyEqual (back.fadeInSec, s.fadeInSec) && upic::exactlyEqual (back.fadeOutSec, s.fadeOutSec),
                "the trim and the fades come back the way they went");
     }
     {
@@ -255,19 +256,19 @@ void upic::runSampleCodecChecks (upic::SelfTest& t)
                    "a long name is not cut",
                    juce::String (decode (juce::var (o)).name.length()));
         }
-        check (fromJson (R"({})").sampleRate == 44100.0,
+        check (upic::exactlyEqual (fromJson (R"({})").sampleRate, 44100.0),
                "a slot without a rate is at 44.1 kHz");
-        check (fromJson (R"({"sampleRate":48000})").sampleRate == 48000.0,
+        check (upic::exactlyEqual (fromJson (R"({"sampleRate":48000})").sampleRate, 48000.0),
                "a rate comes back as it went");
-        check (fromJson (R"({"sampleRate":100})").sampleRate == 1000.0,
+        check (upic::exactlyEqual (fromJson (R"({"sampleRate":100})").sampleRate, 1000.0),
                "a rate below 1 kHz is pulled up to 1 kHz");
-        check (fromJson (R"({"sampleRate":1000000000})").sampleRate
-                   == upic::limits::kMaxSampleRate,
+        check (upic::exactlyEqual (fromJson (R"({"sampleRate":1000000000})").sampleRate
+                   , upic::limits::kMaxSampleRate),
                "a rate over the ceiling is pulled down to it",
                juce::String ((double) fromJson (R"({"sampleRate":1000000000})").sampleRate));
-        check (decode (objectWith ("sampleRate",
+        check (upic::exactlyEqual (decode (objectWith ("sampleRate",
                                     juce::var (std::numeric_limits<double>::quiet_NaN()))).sampleRate
-                   == 1000.0,
+                   , 1000.0),
                "a rate that is not a number falls to 1 kHz");
     }
 
@@ -283,36 +284,36 @@ void upic::runSampleCodecChecks (upic::SelfTest& t)
 
     // --- the base pitch, the level and the gain -----------------------------------------
     {
-        check (fromJson (R"({})").refFreq == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({})").refFreq, 0.0),
                "a slot without a base pitch has none - not the default one");
-        check (fromJson (R"({"ref":220})").refFreq == 220.0,
+        check (upic::exactlyEqual (fromJson (R"({"ref":220})").refFreq, 220.0),
                "a base pitch comes back as it went");
-        check (fromJson (R"({"ref":-1})").refFreq == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({"ref":-1})").refFreq, 0.0),
                "a base pitch below zero is pulled up to zero");
-        check (fromJson (R"({"ref":30000})").refFreq == 20000.0,
+        check (upic::exactlyEqual (fromJson (R"({"ref":30000})").refFreq, 20000.0),
                "a base pitch over 20 kHz is pulled down to it");
-        check (decode (objectWith ("ref",
+        check (upic::exactlyEqual (decode (objectWith ("ref",
                                     juce::var (std::numeric_limits<double>::quiet_NaN()))).refFreq
-                   == 0.0,
+                   , 0.0),
                "a base pitch that is not a number falls to zero");
 
-        check (fromJson (R"({})").level == 1.0f,
+        check (upic::exactlyEqual (fromJson (R"({})").level, 1.0f),
                "a slot without a level is at unity");
-        check (fromJson (R"({"level":-1})").level == 0.0f,
+        check (upic::exactlyEqual (fromJson (R"({"level":-1})").level, 0.0f),
                "a level below zero is pulled up to zero");
-        check (fromJson (R"({"level":5})").level == 2.0f,
+        check (upic::exactlyEqual (fromJson (R"({"level":5})").level, 2.0f),
                "a level over two is pulled down to two");
 
-        check (fromJson (R"({})").gain == 1.0f,
+        check (upic::exactlyEqual (fromJson (R"({})").gain, 1.0f),
                "a slot without a gain is at unity");
-        check (fromJson (R"({"gain":0})").gain == 0.01f,
+        check (upic::exactlyEqual (fromJson (R"({"gain":0})").gain, 0.01f),
                "a gain of zero is pulled up to the floor",
                juce::String ((double) fromJson (R"({"gain":0})").gain));
-        check (fromJson (R"({"gain":1000})").gain == 64.0f,
+        check (upic::exactlyEqual (fromJson (R"({"gain":1000})").gain, 64.0f),
                "a gain over 64 is pulled down to it");
-        check (decode (objectWith ("gain",
+        check (upic::exactlyEqual (decode (objectWith ("gain",
                                     juce::var (std::numeric_limits<double>::quiet_NaN()))).gain
-                   == 0.01f,
+                   , 0.01f),
                "a gain that is not a number falls to the floor");
     }
 
@@ -326,15 +327,15 @@ void upic::runSampleCodecChecks (upic::SelfTest& t)
                    == upic::limits::kMaxFramesPerSample,
                "a trim over the frame budget is pulled down to it");
 
-        check (fromJson (R"({})").fadeInSec == 0.0 && fromJson (R"({})").fadeOutSec == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({})").fadeInSec, 0.0) && upic::exactlyEqual (fromJson (R"({})").fadeOutSec, 0.0),
                "a slot without fades has none");
-        check (fromJson (R"({"fadeIn":-1})").fadeInSec == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({"fadeIn":-1})").fadeInSec, 0.0),
                "a fade below zero is pulled up to zero");
-        check (fromJson (R"({"fadeOut":1000})").fadeOutSec == 600.0,
+        check (upic::exactlyEqual (fromJson (R"({"fadeOut":1000})").fadeOutSec, 600.0),
                "a fade over ten minutes is pulled down to it");
-        check (decode (objectWith ("fadeIn",
+        check (upic::exactlyEqual (decode (objectWith ("fadeIn",
                                     juce::var (std::numeric_limits<double>::quiet_NaN()))).fadeInSec
-                   == 0.0,
+                   , 0.0),
                "a fade that is not a number falls to zero");
     }
 

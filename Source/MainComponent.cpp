@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 #include "ArcGeometry.h"
 #include "UpicButtonIcons.h"  // U11: the pass that names every control
@@ -84,7 +85,7 @@ public:
         }
         addAndMakeVisible (applyButton);
         addAndMakeVisible (cancelButton);
-        applyButton.onClick = [this, apply = std::move (apply)]
+        applyButton.onClick = [this, applyMatrix = std::move (apply)]
         {
             Matrix result;
             for (size_t row = 0; row < cells.size(); ++row)
@@ -94,7 +95,7 @@ public:
                 result.output[row] = (float) cells[row][operators].getValue();
                 result.ratio[row] = (float) cells[row][operators + 1].getValue();
             }
-            apply (result);
+            applyMatrix (result);
             close();
         };
         cancelButton.onClick = [this] { close(); };
@@ -180,10 +181,9 @@ private:
 
 //==============================================================================
 MainComponent::MainComponent(bool pluginMode)
-    : pluginMode_(pluginMode)
     // v1.30 (5.3 refactor): the OSC receiver needs this component as its
     // listener, so it is constructed here rather than in place.
-    , osc (*this)
+    : osc (*this), pluginMode_ (pluginMode)
 {
     waveforms = upic::defaultWaveforms();
     envelopes = upic::defaultEnvelopes();
@@ -633,7 +633,7 @@ void MainComponent::buildTransportControls()
         const bool rev = revPlayBtn.getToggleState();
         const double now = playRate.load(std::memory_order_relaxed);
         const double nxt = rev ? -1.0 : 1.0;
-        if (nxt != now)
+        if (! upic::exactlyEqual (nxt, now))
         {
             prevPlayRate.store(now, std::memory_order_relaxed);
             playRate.store(nxt, std::memory_order_relaxed);

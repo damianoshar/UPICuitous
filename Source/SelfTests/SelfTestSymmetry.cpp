@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -46,7 +47,7 @@ namespace
     {
         if (a.size() != b.size()) return false;
         for (size_t i = 0; i < a.size(); ++i)
-            if (a[i].t != b[i].t || a[i].freq != b[i].freq || a[i].i != b[i].i)
+            if (! upic::exactlyEqual (a[i].t, b[i].t) || ! upic::exactlyEqual (a[i].freq, b[i].freq) || ! upic::exactlyEqual (a[i].i, b[i].i))
                 return false;
         return true;
     }
@@ -164,8 +165,8 @@ namespace
                     lastStepLabel = label;
                     undoModels.push_back (std::move (model));
                 },
-                [this] (bool) {},
-                [this] {});
+                [] (bool) {},
+                [] {});
 
             ed.onEditStart = [this] (const juce::String& what)
             {
@@ -258,16 +259,16 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
 
     // --- the time mirror maps every point and clamps at the page edge ------
     {
-        check (sy::mirrorTime (1.0, 4.0, 8.0) == 7.0
-               && sy::mirrorTime (3.25, 4.0, 8.0) == 4.75
-               && sy::mirrorTime (4.0, 4.0, 8.0) == 4.0,
+        check (upic::exactlyEqual (sy::mirrorTime (1.0, 4.0, 8.0), 7.0)
+               && upic::exactlyEqual (sy::mirrorTime (3.25, 4.0, 8.0), 4.75)
+               && upic::exactlyEqual (sy::mirrorTime (4.0, 4.0, 8.0), 4.0),
                "D4 the time mirror maps a point to 2*axis - t");
-        check (sy::mirrorTime (-1.0, 4.0, 8.0) == 8.0
-               && sy::mirrorTime (9.0, 4.0, 8.0) == 0.0,
+        check (upic::exactlyEqual (sy::mirrorTime (-1.0, 4.0, 8.0), 8.0)
+               && upic::exactlyEqual (sy::mirrorTime (9.0, 4.0, 8.0), 0.0),
                "D4 the time mirror clamps at both page edges",
                juce::String (sy::mirrorTime (-1.0, 4.0, 8.0), 3) + " / "
                    + juce::String (sy::mirrorTime (9.0, 4.0, 8.0), 3));
-        check (sy::mirrorTime (5.0, 0.8, 8.0) == 0.0,
+        check (upic::exactlyEqual (sy::mirrorTime (5.0, 0.8, 8.0), 0.0),
                "D4 a dragged time axis near the start clamps the far points to zero");
 
         const sy::Axis axis { 4.0, 0.0 };
@@ -303,8 +304,8 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         const double f = 330.0;
         check (closeD (std::log2 (sy::mirrorFreq (f, axis440)), 2.0 * axis440 - std::log2 (f)),
                "D4 the pitch mirror obeys log2(f') = 2*axisLog2 - log2(f)");
-        check (sy::mirrorFreq (12000.0, std::log2 (5.0)) == upic::kMinFreq
-               && sy::mirrorFreq (20.0, std::log2 (20000.0)) == upic::kMaxFreq,
+        check (upic::exactlyEqual (sy::mirrorFreq (12000.0, std::log2 (5.0)), upic::kMinFreq)
+               && upic::exactlyEqual (sy::mirrorFreq (20.0, std::log2 (20000.0)), upic::kMaxFreq),
                "D4 the pitch mirror clamps to the allowed frequency range",
                juce::String (sy::mirrorFreq (12000.0, std::log2 (5.0)), 4) + " / "
                    + juce::String (sy::mirrorFreq (20.0, std::log2 (20000.0)), 2));
@@ -328,15 +329,15 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         {
             const double f = 440.0;
             const double want = f * std::pow (2.0, (double) semitones / 12.0);
-            exact = exact && sy::transposeFreq (f, semitones) == want;
+            exact = exact && upic::exactlyEqual (sy::transposeFreq (f, semitones), want);
         }
         check (exact, "D4 an interval copy is the exact ratio f * 2^(semitones/12)");
-        check (sy::transposeFreq (440.0, 12) == 880.0
-               && sy::transposeFreq (440.0, -12) == 220.0
-               && sy::transposeFreq (440.0, 24) == 1760.0,
+        check (upic::exactlyEqual (sy::transposeFreq (440.0, 12), 880.0)
+               && upic::exactlyEqual (sy::transposeFreq (440.0, -12), 220.0)
+               && upic::exactlyEqual (sy::transposeFreq (440.0, 24), 1760.0),
                "D4 octave copies are exactly double and half");
-        check (sy::transposeFreq (20000.0, 12) == upic::kMaxFreq
-               && sy::transposeFreq (0.015, -12) == upic::kMinFreq,
+        check (upic::exactlyEqual (sy::transposeFreq (20000.0, 12), upic::kMaxFreq)
+               && upic::exactlyEqual (sy::transposeFreq (0.015, -12), upic::kMinFreq),
                "D4 an interval copy clamps to the allowed frequency range");
 
         const sy::Axis axis { 4.0, std::log2 (440.0) };
@@ -562,7 +563,7 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
         rig.ed.setSymmetrySettings (bad);
         const auto got = rig.ed.getSymmetrySettings();
         check ((int) got.mode == (int) sy::Mode::Both
-               && got.axisTime == 1.0 && got.axisPitch == 0.0
+               && upic::exactlyEqual (got.axisTime, 1.0) && upic::exactlyEqual (got.axisPitch, 0.0)
                && got.intervals == std::vector<int> ({ 12, 120, -120 }),
                "D4 the editor clamps the symmetry settings it is given");
 
@@ -695,7 +696,7 @@ void upic::runSymmetryChecks (upic::SelfTest& t)
             for (const auto& p : copy->points)
             {
                 inPage = inPage && p.t >= 0.0 && p.t <= rig.page.durationSec;
-                touchesEdge = touchesEdge || p.t == 0.0;
+                touchesEdge = touchesEdge || upic::exactlyEqual (p.t, 0.0);
             }
             check (samePoints (copy->points, want) && inPage && touchesEdge
                    && sortedPoints (copy->points),

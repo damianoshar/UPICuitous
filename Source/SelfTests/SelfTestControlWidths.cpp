@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "../UiMetrics.h"
@@ -538,8 +539,8 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                     if (missingList.isEmpty()) missingList = e.fold;
                     continue;
                 }
-                auto* t = dynamic_cast<juce::ToggleButton*> (c);
-                const auto caption = t != nullptr ? t->getButtonText() : juce::String();
+                auto* toggle = dynamic_cast<juce::ToggleButton*> (c);
+                const auto caption = toggle != nullptr ? toggle->getButtonText() : juce::String();
                 if (caption != e.caption
                     || ! tooltipOf (*c).contains (caption)
                     || c->getTitle() != caption)
@@ -621,8 +622,8 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
         {
             namespace steps = upic::ui_metrics::type_steps;
 
-            check (upic::type_theme::look().interactive.size == 15.0f
-                   && upic::type_theme::look().primary.size == 16.0f,
+            check (upic::exactlyEqual (upic::type_theme::look().interactive.size, 15.0f)
+                   && upic::exactlyEqual (upic::type_theme::look().primary.size, 16.0f),
                    "P6 the two control steps are the interactive 15 and the "
                    "primary 16");
 
@@ -685,7 +686,7 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
 
             // ... and the paint follows: the controls of one row draw their
             // captions at the same height.
-            if (auto* laf = dynamic_cast<upic::UpicLookAndFeel*> (&mc.getLookAndFeel()))
+            if (auto* controlLook = dynamic_cast<upic::UpicLookAndFeel*> (&mc.getLookAndFeel()))
             {
                 int uneven = 0;
                 juce::String unevenList;
@@ -695,7 +696,7 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                     for (auto* c : row.second)
                     {
                         const auto font = dynamic_cast<juce::ToggleButton*> (c) != nullptr
-                                            ? laf->toggleFont (c) : laf->buttonFont (c);
+                                            ? controlLook->toggleFont (c) : controlLook->buttonFont (c);
                         if (height < 0.0f) height = font.getHeight();
                         else if (std::abs (height - font.getHeight()) > 0.01f)
                         {
@@ -742,10 +743,11 @@ void upic::runControlWidthChecks (upic::SelfTest& t)
                         ups.push_back (p);
                     for (auto it = ups.rbegin(); it != ups.rend(); ++it)
                     {
-                        juce::String t (typeid (**it).name());
-                        if (t.startsWith (".class")) t = t.substring (6);
-                        if (t.endsWith ("@@")) t = t.substring (0, t.length() - 2);
-                        chain += ">" + (t.isNotEmpty() ? t : juce::String ("?"));
+                        const auto* ancestor = *it;
+                        juce::String typeName (typeid (*ancestor).name());
+                        if (typeName.startsWith (".class")) typeName = typeName.substring (6);
+                        if (typeName.endsWith ("@@")) typeName = typeName.substring (0, typeName.length() - 2);
+                        chain += ">" + (typeName.isNotEmpty() ? typeName : juce::String ("?"));
                     }
                     who += (c->getName().isNotEmpty ()
                                 ? c->getName()

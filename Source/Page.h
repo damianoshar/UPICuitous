@@ -5,6 +5,7 @@
 // own time - and it is data and rules. The file format is not part of it:
 // the codec lives at the edge (Source/PageCodec.h), where the JUCE value
 // types are kept.
+#include "ExactValue.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -37,7 +38,7 @@ namespace upic
         double value = 0.0;
 
         bool operator== (const DrawGuide& other) const
-        { return vertical == other.vertical && value == other.value; }
+        { return vertical == other.vertical && upic::exactlyEqual (value, other.value); }
     };
 
     struct Underlay
@@ -71,8 +72,8 @@ namespace upic
 
         bool operator== (const Underlay& other) const
         {
-            return path == other.path && opacity == other.opacity
-                && t0 == other.t0 && t1 == other.t1 && f0 == other.f0 && f1 == other.f1
+            return path == other.path && upic::exactlyEqual (opacity, other.opacity)
+                && upic::exactlyEqual (t0, other.t0) && upic::exactlyEqual (t1, other.t1) && upic::exactlyEqual (f0, other.f0) && upic::exactlyEqual (f1, other.f1)
                 && locked == other.locked;
         }
     };
@@ -149,14 +150,14 @@ namespace upic
 
         bool operator== (const Page& other) const
         {
-            return id == other.id && durationSec == other.durationSec
-                && tempoBpm == other.tempoBpm && arcs == other.arcs
+            return id == other.id && upic::exactlyEqual (durationSec, other.durationSec)
+                && upic::exactlyEqual (tempoBpm, other.tempoBpm) && arcs == other.arcs
                 && nextArcId == other.nextArcId && zones == other.zones
-                && nextZoneId == other.nextZoneId && pitchLo == other.pitchLo
-                && pitchHi == other.pitchHi && spaces == other.spaces
+                && nextZoneId == other.nextZoneId && upic::exactlyEqual (pitchLo, other.pitchLo)
+                && upic::exactlyEqual (pitchHi, other.pitchHi) && spaces == other.spaces
                 && spaceDefs == other.spaceDefs && groups == other.groups
                 && nextGroupId == other.nextGroupId && guides == other.guides
-                && underlay == other.underlay && warp == other.warp
+                && underlay == other.underlay && upic::exactlyEqual (warp, other.warp)
                 && pitchGrain == other.pitchGrain && ampGrain == other.ampGrain;
         }
 
@@ -226,7 +227,7 @@ namespace upic
         // this one function, so they share the same mapping.
         double averageRate (double scorePos, double audioSec) const
         {
-            if (durationSec <= 0.0 || audioSec == 0.0) return rateAt (scorePos);
+            if (durationSec <= 0.0 || upic::exactlyEqual (audioSec, 0.0)) return rateAt (scorePos);
             if (! hasTimeWarp()) return 1.0;
             const double a0 = audioTimeAtScore (scorePos);
             const double s1 = scoreAtAudioTime (a0 + audioSec);
@@ -330,7 +331,7 @@ namespace upic
             const double half   = (m.a1 - m.a0) * 0.5 * p.span;
             m.t0 = centre - half;
             m.t1 = centre + half;
-            m.identity = (p.shift == 0.0 && p.span == 1.0);
+            m.identity = (upic::exactlyEqual (p.shift, 0.0) && upic::exactlyEqual (p.span, 1.0));
             return m;
         }
 

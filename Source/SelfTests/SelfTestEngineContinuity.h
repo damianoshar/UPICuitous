@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include "SelfTestEngineShared.h"
 #include <JuceHeader.h>
 #include <algorithm>
@@ -387,7 +388,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                        + " ids, capacity " + juce::String (cap));
             // Equal to the page that only held the arcs the pool could voice - and audible, or
             // the equality would be two silences agreeing with each other.
-            check (diff == 0.0 && peak > 0.001,
+            check (upic::exactlyEqual (diff, 0.0) && peak > 0.001,
                    "U14 an arc that cannot get a voice adds nothing to the page",
                    "max diff " + juce::String (diff, 8) + ", peak " + juce::String (peak, 4));
             check (allocations == 0,
@@ -456,9 +457,9 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 e.prepare (44100.0, 8192);
                 e.setOverloadGuardEnabled (false);
             };
-            auto peak = [] (const std::vector<float>& b, int from, int n) {
+            auto peak = [] (const std::vector<float>& b, int buffer, int n) {
                 double m = 0.0;
-                for (int i = from; i < from + n; ++i)
+                for (int i = buffer; i < buffer + n; ++i)
                     m = juce::jmax (m, (double) std::abs (b[(size_t) i]));
                 return m;
             };
@@ -466,12 +467,12 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             // prepared for (UpicEngine.cpp:253), so a half second arrives as blocks the way the
             // audio thread sends them. This is also the shape the held-slot row needs: the
             // question is what survives between calls, and one call answers nothing.
-            auto renderHalf = [&] (UpicEngine& e, double from, float* dest) {
+            auto renderHalf = [&] (UpicEngine& e, double startTime, float* dest) {
                 const int blk = 512;
                 for (int done = 0; done < half; done += blk)
                 {
                     const int n = std::min (blk, half - done);
-                    e.render (bankPage(), from + (double) done / sr44, waves, envs, noSlots,
+                    e.render (bankPage(), startTime + (double) done / sr44, waves, envs, noSlots,
                               dest + done, nullptr, n, 1.0f);
                 }
             };
@@ -504,7 +505,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             // Equal to an engine that never heard the first half, because acquiring a released slot
             // invalidates the shape stamp (UpicEngine.cpp:1049) and the bank re-seeds. The comment
             // this unit corrects claimed the opposite.
-            check (diffJoined == 0.0 && peak (fresh, 0, half) > 0.001,
+            check (upic::exactlyEqual (diffJoined, 0.0) && peak (fresh, 0, half) > 0.001,
                    "U15 a reset re-anchors the bank even when its shape has not changed",
                    "max diff " + juce::String (diffJoined, 8) + ", peak "
                        + juce::String (peak (fresh, 0, half), 4));
@@ -556,7 +557,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 double d = 0.0;
                 for (int i = n / 2; i < n; ++i)
                     d = juce::jmax (d, (double) std::abs (once[(size_t) i] - twice[(size_t) i]));
-                check (peak (once, 0, n) == 0.0 && d == 0.0,
+                check (upic::exactlyEqual (peak (once, 0, n), 0.0) && upic::exactlyEqual (d, 0.0),
                        "U15 overflow is silent across block splits",
                        "peak " + juce::String (peak (once, n / 2, n / 2), 4) + ", max diff "
                            + juce::String (d, 4));
@@ -713,7 +714,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 renderArc (e, a, 0.0, fresh.data(), n);
             }
             const double d = diffOf (after, fresh, n);
-            check (d == 0.0 && peak (after, n) > 0.001,
+            check (upic::exactlyEqual (d, 0.0) && peak (after, n) > 0.001,
                    "U16 an arc released by noteOffArc starts again at the origin of its cycle",
                    "max diff " + juce::String (d, 8) + ", peak " + juce::String (peak (after, n), 4));
         }
@@ -744,7 +745,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         const int span = sr / 4;     // a quarter second per pass
         const int probe = sr / 10;   // read 0.1 s into a pass, clear of the 5 ms edge fades
 
-        auto rampSlot = [sr] {
+        auto rampSlot = [=] {
             upic::SampleSlot s;
             s.id = 1; s.name = "ramp1s"; s.sampleRate = (double) sr; s.refFreq = 220.0;
             juce::AudioBuffer<float> buf (1, sr);
@@ -781,7 +782,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         // output stage's soft clip. Clamped short of the asymptote rather than trusted: a read at or past
         // 0.9 has no inverse, and a row that lost its sign would report an infinite position instead of
         // failing.
-        auto at = [probe] (const std::vector<float>& b) {
+        auto at = [=] (const std::vector<float>& b) {
             const double clipped = juce::jlimit (-0.899, 0.899, (double) b[(size_t) probe]);
             return std::atanh (clipped / 0.9) / 0.6;
         };
@@ -909,7 +910,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         const int span = sr / 4;
         const int probe = sr / 10;
 
-        auto rampSlot = [sr] {
+        auto rampSlot = [=] {
             upic::SampleSlot s;
             s.id = 1; s.name = "ramp1s"; s.sampleRate = (double) sr; s.refFreq = 220.0;
             juce::AudioBuffer<float> buf (1, sr);
@@ -931,7 +932,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             }
             return out;
         };
-        auto prep = [sr] (UpicEngine& e) {
+        auto prep = [=] (UpicEngine& e) {
             e.prepare ((double) sr, 8192);
             e.setOverloadGuardEnabled (false);
         };
@@ -950,11 +951,11 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                           masterGain, 1.0, false, nullptr, nullptr, nullptr, mix);
             }
         };
-        auto at = [probe] (const std::vector<float>& b) {
+        auto at = [=] (const std::vector<float>& b) {
             const double clipped = juce::jlimit (-0.899, 0.899, (double) b[(size_t) probe]);
             return std::atanh (clipped / 0.9) / 0.6;
         };
-        auto probeVal = [probe] (const std::vector<float>& b) { return (double) b[(size_t) probe]; };
+        auto probeVal = [=] (const std::vector<float>& b) { return (double) b[(size_t) probe]; };
 
         // 1. Copies add in the material and the inverse recovers it, at sums the file cannot show. A row
         // that read the raw value would report 0.804 and call the page quiet at four times the level.
@@ -1123,7 +1124,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         const int probe = sr / 10;
         const int kBuses = 4;
 
-        auto rampSlot = [sr] {
+        auto rampSlot = [=] {
             upic::SampleSlot s;
             s.id = 1; s.name = "ramp1s"; s.sampleRate = (double) sr; s.refFreq = 220.0;
             juce::AudioBuffer<float> buf (1, sr);
@@ -1167,7 +1168,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             return upic::buildChannelMix (bank);
         };
         const auto mix = upic::buildChannelMix (makeBank());
-        const auto prep = [sr] (UpicEngine& e) {
+        const auto prep = [=] (UpicEngine& e) {
             e.prepare ((double) sr, 8192);
             e.setOverloadGuardEnabled (false);
             e.setChannelFilter (-1);
@@ -1196,7 +1197,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                           &m, ptrs.data(), buses);
             }
         };
-        auto bus = [probe] (const std::vector<std::vector<float>>& outs, int k) {
+        auto bus = [=] (const std::vector<std::vector<float>>& outs, int k) {
             return (double) outs[(size_t) k][(size_t) probe];
         };
 
@@ -1212,7 +1213,7 @@ void upic::runContinuityChecks (upic::SelfTest& t)
         // 1. Main is not the mix with the stems labelled: a channel that has a wire is out of Main's sum.
         {
             const double main3 = bus (o3, 0), whole = bus (o0, 0), control = bus (o3m, 0);
-            check (main3 == control && std::abs (main3 - 0.8764) < 0.0015
+            check (upic::exactlyEqual (main3, control) && std::abs (main3 - 0.8764) < 0.0015
                        && std::abs (whole - 0.8987) < 0.0015 && main3 < whole,
                    "U20 a host stem is not a mix-down - Main loses every channel the layout gave a wire",
                    "three buses put " + juce::String (main3, 4) + " on Main (booked 0.8764); the same page"
@@ -1255,9 +1256,9 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             const double stereo = bus (o2, 0), stereoR = bus (o2, 1), untouched = bus (o2, 2);
             const double whole = bus (o0, 0), main3 = bus (o3, 0), main4 = bus (o4, 0);
             const double stem4 = bus (o4, 3), stem4Absent = bus (o3, 3);
-            check (stereo == stereoR && stereo == whole && untouched == 0.0
+            check (upic::exactlyEqual (stereo, stereoR) && upic::exactlyEqual (stereo, whole) && upic::exactlyEqual (untouched, 0.0)
                        && std::abs (main3 - 0.8764) < 0.0015 && std::abs (main4 - 0.8043) < 0.0015
-                       && std::abs (stem4 - 0.5552) < 0.0015 && stem4Absent == 0.0,
+                       && std::abs (stem4 - 0.5552) < 0.0015 && upic::exactlyEqual (stem4Absent, 0.0),
                    "U20 the mix is a function of the bus count the host negotiated",
                    "two buses: both buffers " + juce::String (stereo, 4) + " (the whole mix, routing needs"
                        + " more than two, and buffer 3 stays " + juce::String (untouched, 1) + "). Three"
@@ -1301,8 +1302,8 @@ void upic::runContinuityChecks (upic::SelfTest& t)
                 const double main7 = bus (s7, 0), stem7 = bus (s7, 1);
                 const double stem9 = bus (s7, 2), stem11 = bus (s7, 3);
                 const double standalone = bus (s7alone, 0);
-                check (main7 == 0.0 && stem9 == 0.0 && stem11 == 0.0
-                           && std::abs (stem7 - 0.5552) < 0.0015 && stem7 == standalone,
+                check (upic::exactlyEqual (main7, 0.0) && upic::exactlyEqual (stem9, 0.0) && upic::exactlyEqual (stem11, 0.0)
+                           && std::abs (stem7 - 0.5552) < 0.0015 && upic::exactlyEqual (stem7, standalone),
                        "U21 soloing a channel that has its own wire leaves a host's Main at exactly zero",
                        "solo on channel 7, four buses: Main " + juce::String (main7, 4) + " and the two"
                            + " unselected stems " + juce::String (stem9, 4) + " / "
@@ -1318,8 +1319,8 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             {
                 const double main4 = bus (s4, 0);
                 const double main7 = bus (s7, 0);
-                check (std::abs (main4 - 0.5552) < 0.0015 && main7 == 0.0
-                           && bus (s4, 1) == 0.0 && bus (s4, 2) == 0.0 && bus (s4, 3) == 0.0
+                check (std::abs (main4 - 0.5552) < 0.0015 && upic::exactlyEqual (main7, 0.0)
+                           && upic::exactlyEqual (bus (s4, 1), 0.0) && upic::exactlyEqual (bus (s4, 2), 0.0) && upic::exactlyEqual (bus (s4, 3), 0.0)
                            && std::abs (main4 - bus (s7, 1)) < 0.0015,
                        "U21 which channel a host hears on Main is the channel's place in the bank, not its id",
                        "solo on channel 4 (bucket 1, no bus of its own) puts " + juce::String (main4, 4)
@@ -1333,9 +1334,9 @@ void upic::runContinuityChecks (upic::SelfTest& t)
             // 3. Mute outranks solo, and the interaction is invisible: :683 will not engage solo mode for a
             // muted channel, so the render is bit-for-bit the mute on its own across every buffer.
             {
-                check (bus (s7m, 0) == bus (m7, 0) && bus (s7m, 1) == bus (m7, 1)
-                           && bus (s7m, 2) == bus (m7, 2) && bus (s7m, 3) == bus (m7, 3)
-                           && std::abs (bus (m7, 0) - 0.8043) < 0.0015 && bus (m7, 1) == 0.0
+                check (upic::exactlyEqual (bus (s7m, 0), bus (m7, 0)) && upic::exactlyEqual (bus (s7m, 1), bus (m7, 1))
+                           && upic::exactlyEqual (bus (s7m, 2), bus (m7, 2)) && upic::exactlyEqual (bus (s7m, 3), bus (m7, 3))
+                           && std::abs (bus (m7, 0) - 0.8043) < 0.0015 && upic::exactlyEqual (bus (m7, 1), 0.0)
                            && std::abs (bus (m7, 2) - 0.5552) < 0.0015
                            && std::abs (bus (m7, 3) - 0.5552) < 0.0015,
                        "U21 a muted solo silences nobody - mute outranks solo and its bus is bit-identical to the mute alone",
@@ -1694,14 +1695,14 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    + " after, pool size " + juce::String (sizeBefore) + " -> " + juce::String (sizeAfter)
                    + ", the offline page peaked " + juce::String (offPeak, 4));
 
-        check (kept == walked && walked > 0.0 && keptId == a.id,
+        check (upic::exactlyEqual (kept, walked) && walked > 0.0 && keptId == a.id,
                "U31 the offline pass preserves the phase and its voice ID",
                "slot 0 holds " + juce::String (walked, 8) + " before the pass and " + juce::String (kept, 8)
                    + " after, its id is " + juce::String (keptId));
 
         const bool finishedExport = e.renderPageBlocks (opg, waves, envs, noSlots, nullptr, nullptr,
             48000.0, 1.0f, 1024, [] (const juce::AudioBuffer<float>&, int) { return false; });
-        check (! finishedExport && SelfTestAccess::phaseValueAt (e, 0) == walked,
+        check (! finishedExport && upic::exactlyEqual (SelfTestAccess::phaseValueAt (e, 0), walked),
                "M85 cancellation at another rate leaves realtime state intact");
         // the audible half: the third block after an offline render, against the same third block on an
         // engine that took nothing in between. Same page, same playhead, same call.
@@ -1739,7 +1740,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         std::vector<float> sentinel (512, 0.25f);
         g.render (pg, 0.0, waves, envs, noSlots, sentinel.data(), nullptr, 512, 1.0f);
         int keptSent = 0;
-        for (int i = 0; i < 512; ++i) if (sentinel[(size_t) i] == 0.25f) ++keptSent;
+        for (int i = 0; i < 512; ++i) if (upic::exactlyEqual (sentinel[(size_t) i], 0.25f)) ++keptSent;
         const int taken = SelfTestAccess::activeVoiceCount (g);
         juce::AudioBuffer<float> off2 (2, 22050);
         off2.clear();
@@ -1777,9 +1778,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             "{\"t\":5000,\"f\":200},{\"t\":6000,\"f\":400},{\"t\":7000,\"f\":800}]}]}"));
         int atCap = 0;
         for (const auto& p : folded.arcs[0].points)
-            if (p.t == upic::kMaxPageSeconds) ++atCap;
+            if (upic::exactlyEqual (p.t, upic::kMaxPageSeconds)) ++atCap;
         const double foldedSpan = folded.arcs[0].endTime() - folded.arcs[0].startTime();
-        check (folded.durationSec == upic::kMaxPageSeconds && atCap == 3 && foldedSpan == 0.0
+        check (upic::exactlyEqual (folded.durationSec, upic::kMaxPageSeconds) && atCap == 3 && upic::exactlyEqual (foldedSpan, 0.0)
                    && folded.arcs.size() == 1 && folded.arcs[0].points.size() == 3,
                "U32 a page drawn past the hour is folded onto the cap rather than refused",
                "duration 7200 -> " + juce::String (folded.durationSec, 1) + " s, " + juce::String (atCap)
@@ -1820,12 +1821,12 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         int sentCut = 0, movedKept = 0;
         for (int i = 0; i < blkU; ++i)
         {
-            if (cut[(size_t) i] == 0.25f) ++sentCut;
-            if (kept[(size_t) i] != 0.25f) ++movedKept;
+            if (upic::exactlyEqual (cut[(size_t) i], 0.25f)) ++sentCut;
+            if (! upic::exactlyEqual (kept[(size_t) i], 0.25f)) ++movedKept;
             peakCut = juce::jmax (peakCut, (double) std::abs (cut[(size_t) i]));
             peakKept = juce::jmax (peakKept, (double) std::abs (kept[(size_t) i]));
         }
-        check (sizeGate && overlap && ! spanGate && sentCut == blkU && peakCut == 0.25 && voicesCut == 0
+        check (sizeGate && overlap && ! spanGate && sentCut == blkU && upic::exactlyEqual (peakCut, 0.25) && voicesCut == 0
                    && movedKept > 0 && peakKept > 0.25,
                "U32 a folded-flat arc passes its overlap and size gates and is dropped by the span test",
                "playhead " + juce::String (phU, 3) + " to " + juce::String (blockEndU, 3)
@@ -1846,15 +1847,15 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         bool ordered = true;
         for (size_t i = 0; i < aug.points.size(); ++i)
         {
-            if (aug.points[i].t == upic::kMaxPageSeconds) ++capRun;
+            if (upic::exactlyEqual (aug.points[i].t, upic::kMaxPageSeconds)) ++capRun;
             if (i > 0)
             {
-                if (aug.points[i].t == aug.points[i - 1].t) ++zeroPairs;
+                if (upic::exactlyEqual (aug.points[i].t, aug.points[i - 1].t)) ++zeroPairs;
                 if (aug.points[i].t < aug.points[i - 1].t) ordered = false;
             }
         }
-        check (capRun == 3 && zeroPairs == 2 && ordered && aug.points[0].t == 1200.0
-                   && aug.points[1].t == 3200.0 && late.durationSec == 3600.0,
+        check (capRun == 3 && zeroPairs == 2 && ordered && upic::exactlyEqual (aug.points[0].t, 1200.0)
+                   && upic::exactlyEqual (aug.points[1].t, 3200.0) && upic::exactlyEqual (late.durationSec, 3600.0),
                "U32 augmenting a late arc stacks its tail on the cap and makes zero-length segments",
                "scaleTime (20.0) on a 400.0 s drawn span from t 1200: 1200 and 3200 kept, 5200 / 7200 / 9200 clamped "
                "to the cap - " + juce::String (capRun) + " points on 3600 in " + juce::String (zeroPairs)
@@ -1867,8 +1868,8 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         double bestMid = 1e9, bestLast = 1e9;
         for (int k = 0; k <= 10800; ++k)
         {
-            const double t = 1000.0 + (double) k * 0.25;
-            const double f = aug.freqAt (t);
+            const double timeSec = 1000.0 + (double) k * 0.25;
+            const double f = aug.freqAt (timeSec);
             if (! std::isfinite (f)) { ++nonFinite; continue; }
             for (int j = 0; j < 5; ++j)
                 if (std::abs (f - drawn[j]) / drawn[j] <= 1e-6) hit[j] = true;
@@ -1925,7 +1926,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
             maxSlopeErr = juce::jmax (maxSlopeErr, std::abs (dsda * dads - 1.0));
             slope[k] = dads;
         }
-        check (maxRateErr < 1.0e-3 && maxSlopeErr < 1.0e-3 && r20 == 1.0 && r08 < 1.0 && r32 > 1.0,
+        check (maxRateErr < 1.0e-3 && maxSlopeErr < 1.0e-3 && upic::exactlyEqual (r20, 1.0) && r08 < 1.0 && r32 > 1.0,
                "U33 the page's rate is score per audio second, the reciprocal of its own map",
                "rateAt reads " + juce::String (r08, 6) + " / " + juce::String (r20, 6) + " / "
                    + juce::String (r32, 6) + " at score 0.8 / 2.0 / 3.2 of a 4 s page warped 0.9, averageRate over "
@@ -1955,7 +1956,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double wildRate = wild.rateAt (0.0);
         const double wildAudio = wild.audioDurationSec();
         const double wildAvg = wild.averageRate (0.0, 1.0e-4);
-        check (gated.warp == upic::frequency_inspector::kMaxWarp
+        check (upic::exactlyEqual (gated.warp, upic::frequency_inspector::kMaxWarp)
                    && upic::frequency_inspector::kMaxWarp < 0.99 && std::abs (wildRate - 0.01) < 1.0e-12 && wildAudio > 0.0
                    && wildAvg > 0.0 && std::abs (wildAudio - 10.693545) < 1.0e-4
                    && std::abs (wildAvg - 0.01) < 1.0e-4,
@@ -2002,21 +2003,21 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         // The band, measured: one page at a warp inside it, and one at the strict test's far side.
         upic::Page dz; dz.durationSec = dU5; dz.warp = 5.0e-7;
         const double dzR0 = dz.rateAt (0.0), dzR1 = dz.rateAt (dU5);
-        const bool dzMapsIdle = dz.audioDurationSec() == dU5 && dz.audioTimeAtScore (1.5) == 1.5
-                                    && dz.scoreAtAudioTime (1.5) == 1.5 && dz.averageRate (2.0, 1.0e-4) == 1.0;
+        const bool dzMapsIdle = upic::exactlyEqual (dz.audioDurationSec(), dU5) && upic::exactlyEqual (dz.audioTimeAtScore (1.5), 1.5)
+                                    && upic::exactlyEqual (dz.scoreAtAudioTime (1.5), 1.5) && upic::exactlyEqual (dz.averageRate (2.0, 1.0e-4), 1.0);
         upic::Page edge; edge.durationSec = dU5; edge.warp = 1.0e-6;
         const double edgeDev = std::abs (edge.audioTimeAtScore (2.0) - 2.0);
         const double edgeAudio = edge.audioDurationSec();
         const double edgeRateDev = std::abs (edge.rateAt (0.0) - (1.0 - 1.0e-6));
-        check (dzR0 == 1.0 && dzR1 == 1.0 && dzMapsIdle && edgeDev > 1.0e-8
+        check (upic::exactlyEqual (dzR0, 1.0) && upic::exactlyEqual (dzR1, 1.0) && dzMapsIdle && edgeDev > 1.0e-8
                    && edgeDev < 1.0e-4 && edgeRateDev < 1.0e-12 && edgeAudio > 0,
                "U35 the point rate and maps share the identity threshold");
         for (double w : { -1.01e-6, -0.99e-6, 0.0, 0.99e-6, 1.01e-6 })
         {
             edge.warp = w;
             const bool flat = std::abs (w) < 1.0e-6;
-            check ((edge.rateAt (0.0) == 1.0) == flat
-                       && (edge.audioTimeAtScore (2.0) == 2.0) == flat
+            check ((upic::exactlyEqual (edge.rateAt (0.0), 1.0)) == flat
+                       && (upic::exactlyEqual (edge.audioTimeAtScore (2.0), 2.0)) == flat
                        && std::abs (edge.scoreAtAudioTime (edge.audioTimeAtScore (2.0)) - 2.0) < 1.0e-8
                        && std::abs (edge.scoreAtAudioTime (edge.audioDurationSec()) - dU5) < 1.0e-8,
                    "M86 time maps agree within one sample across both warp signs");
@@ -2029,7 +2030,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         for (int k = 0; k < 3; ++k)
         {
             const double s = probeU5[k];
-            branchEq = branchEq && hot.averageRate (s, 0.0) == hot.rateAt (s);
+            branchEq = branchEq && upic::exactlyEqual (hot.averageRate (s, 0.0), hot.rateAt (s));
             smallestGap[k] = hot.averageRate (s, smallestU5) - hot.rateAt (s);
         }
         check (branchEq && smallestGap[0] > 0.0 && smallestGap[0] < 1.0e-6 && smallestGap[1] > 0.0
@@ -2060,7 +2061,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                    && bwdU5[1] < hot.rateAt (probeU5[1]) && hot.rateAt (probeU5[1]) < fwdU5[1]
                    && bwdU5[2] < hot.rateAt (probeU5[2]) && hot.rateAt (probeU5[2]) < fwdU5[2]
                    && fwdU5[0] - bwdU5[0] > 1.0e-4 && fwdU5[2] - bwdU5[2] < 1.0e-1 && backScore < 0.0
-                   && offEndRate == hot.rateAt (0.0),
+                   && upic::exactlyEqual (offEndRate, hot.rateAt (0.0)),
                "U35 a reversed block asks for the average of a window the forward transport never uses",
                "a block of 512 samples is " + juce::String (blockU5, 10) + " s of audio at rate 1, and "
                    + "MainComponentAudio.cpp:1625 gives it a negative sign when the page runs backwards. Over +w the "
@@ -2081,10 +2082,10 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const auto written = upic::pageToVar (dead);
         const int framesDead = (int) std::ceil (dead.audioDurationSec() * srU5);
         const int framesScore = (int) std::ceil (dead.durationSec * srU5);
-        check (std::abs (dead.warp - 5.0e-7) < 1.0e-15 && dead.durationSec == dU5 && written.hasProperty ("warp")
-                   && dead.audioDurationSec() == dU5 && framesDead == 176400 && framesDead == framesScore
-                   && dead.rateAt (0.0) == 1.0 && dead.rateAt (dU5) == 1.0
-                   && dead.averageRate (2.0, blockU5) == 1.0,
+        check (std::abs (dead.warp - 5.0e-7) < 1.0e-15 && upic::exactlyEqual (dead.durationSec, dU5) && written.hasProperty ("warp")
+                   && upic::exactlyEqual (dead.audioDurationSec(), dU5) && framesDead == 176400 && framesDead == framesScore
+                   && upic::exactlyEqual (dead.rateAt (0.0), 1.0) && upic::exactlyEqual (dead.rateAt (dU5), 1.0)
+                   && upic::exactlyEqual (dead.averageRate (2.0, blockU5), 1.0),
                "U35 a stored sub-threshold warp uses identity timing throughout");
     }
 
@@ -2153,10 +2154,10 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         upic::Arc hU6 = mkArcU6 ({ { 1.0 / 3.0, 333.0 }, { 2.0 / 3.0, 555.0 } });
         const double chU6 = (hU6.points.front().t + hU6.points.back().t) * 0.5;
         upic::Arc hR = hU6; hR.retrograde();
-        check (driftU6 (eU6, eR) == 0.0 && ulpsU6 (eU6, eR) == 0 && eR.points[0].freq == 600.0
-                   && eR.points[1].freq == 300.0 && chU6 == 0.5 && driftU6 (hU6, hR) > 0.0
-                   && driftU6 (hU6, hR) < 1.0e-15 && ulpsU6 (hU6, hR) == 1 && hR.points[0].freq == 555.0
-                   && hR.points[1].freq == 333.0,
+        check (upic::exactlyEqual (driftU6 (eU6, eR), 0.0) && ulpsU6 (eU6, eR) == 0 && upic::exactlyEqual (eR.points[0].freq, 600.0)
+                   && upic::exactlyEqual (eR.points[1].freq, 300.0) && upic::exactlyEqual (chU6, 0.5) && driftU6 (hU6, hR) > 0.0
+                   && driftU6 (hU6, hR) < 1.0e-15 && ulpsU6 (hU6, hR) == 1 && upic::exactlyEqual (hR.points[0].freq, 555.0)
+                   && upic::exactlyEqual (hR.points[1].freq, 333.0),
                "U36 the retrograde mirrors an arc about its own centre and the mirror holds only when the offsets from it are exact",
                "the dyadic arc (0.5, 2.0) mirrors about " + juce::String (ceU6, 3) + " and keeps both times bit for bit "
                    "- drift " + juce::String (driftU6 (eU6, eR), 17) + ", " + juce::String (ulpsU6 (eU6, eR))
@@ -2182,8 +2183,8 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         check (odU6 > 0.0 && bitsU6 (odU6) == bitsU6 (driftU6 (oU6, o2))
                    && bitsU6 (odU6) == bitsU6 (driftU6 (oU6, o3)) && bitsU6 (odU6) == bitsU6 (driftU6 (oU6, o4))
                    && ulpsU6 (oU6, o1) == 2 && bitsU6 (o2.points[0].t) != bitsU6 (oU6.points[0].t)
-                   && o2.points[0].freq == 300.0 && o2.points[1].freq == 600.0 && ulpsU6 (zU6, z1) == 1
-                   && driftU6 (zU6, z1) > 0.0 && driftU6 (zU6, z2) == 0.0 && timesHoldU6 (zU6, z2)
+                   && upic::exactlyEqual (o2.points[0].freq, 300.0) && upic::exactlyEqual (o2.points[1].freq, 600.0) && ulpsU6 (zU6, z1) == 1
+                   && driftU6 (zU6, z1) > 0.0 && upic::exactlyEqual (driftU6 (zU6, z2), 0.0) && timesHoldU6 (zU6, z2)
                    && inPageU6 (o1) && inPageU6 (o4) && inPageU6 (z1),
                "U36 two retrogrades return some arcs to their stored bits and leave others a neighbour away for good",
                "the arc (0.1, 0.3) is " + juce::String (odU6, 17) + " s off its stored times after one retrograde - "
@@ -2209,10 +2210,10 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double ptU6 = pU6.points[0].t, pfU6 = pU6.points[0].freq;
         pU6.retrograde();
         check (timesHoldU6 (sU6, sR) && ulpsU6 (sU6, sR) == 0 && bitsU6 (midB) == bitsU6 (midA)
-                   && sR.points[0].freq == 800.0 && sR.points[1].freq == 400.0 && sR.points[2].freq == 200.0
-                   && sU6.freqAt (0.0) == 200.0 && sU6.freqAt (0.4) == 800.0 && sR.freqAt (0.0) == 800.0
-                   && sR.freqAt (0.4) == 200.0 && sR.points[1].t == sU6.points[1].t && nU6.points.size() == 0
-                   && pU6.points.size() == 1 && pU6.points[0].t == ptU6 && pU6.points[0].freq == pfU6,
+                   && upic::exactlyEqual (sR.points[0].freq, 800.0) && upic::exactlyEqual (sR.points[1].freq, 400.0) && upic::exactlyEqual (sR.points[2].freq, 200.0)
+                   && upic::exactlyEqual (sU6.freqAt (0.0), 200.0) && upic::exactlyEqual (sU6.freqAt (0.4), 800.0) && upic::exactlyEqual (sR.freqAt (0.0), 800.0)
+                   && upic::exactlyEqual (sR.freqAt (0.4), 200.0) && upic::exactlyEqual (sR.points[1].t, sU6.points[1].t) && nU6.points.size() == 0
+                   && pU6.points.size() == 1 && upic::exactlyEqual (pU6.points[0].t, ptU6) && upic::exactlyEqual (pU6.points[0].freq, pfU6),
                "U36 the reversal moves no clock and inverts the contour, and the arc's own centre time is fixed by it",
                "three points on the app's own 0.1 s grid keep all three times bit for bit ("
                    + juce::String (sR.points[0].t, 17) + ", " + juce::String (sR.points[1].t, 17) + ", "
@@ -2240,8 +2241,8 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         upic::Arc cR = cU6; cR.retrograde();
         const double cnB = cU6.freqAt (1.0), cnA = cR.freqAt (1.0);
         upic::Arc cBack = upic::arcFromVar (upic::arcToVar (cR));
-        check (timesHoldU6 (dU6, dR) && ulpsU6 (dU6, dR) == 0 && dR.points[0].freq == 880.0 && tdB == 440.0
-                   && tdA == 880.0 && timesHoldU6 (cU6, cR) && ulpsU6 (cU6, cR) == 0
+        check (timesHoldU6 (dU6, dR) && ulpsU6 (dU6, dR) == 0 && upic::exactlyEqual (dR.points[0].freq, 880.0) && upic::exactlyEqual (tdB, 440.0)
+                   && upic::exactlyEqual (tdA, 880.0) && timesHoldU6 (cU6, cR) && ulpsU6 (cU6, cR) == 0
                    && bitsU6 (cnB) != bitsU6 (cnA) && std::abs (cnA - 880.0) < 880.0e-9 && samePtsU6 (cBack, cR),
                "U36 a staircase corner keeps every time bit for bit and still sounds a different pitch there",
                "the tied pair keeps both times (" + juce::String (dR.points[0].t, 17) + " and "
@@ -2313,9 +2314,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double hsU7 = hU7.points[1].t, hdU7 = hR.points[1].t;
         const juce::String htU7 = writeU7 (hsU7), hxU7 = writeU7 (hdU7);
         const double hbU7 = readU7 (htU7);
-        check (stepsU7 (hsU7, hdU7) == 1 && htU7 == hxU7 && hbU7 != hsU7 && hbU7 != hdU7
+        check (stepsU7 (hsU7, hdU7) == 1 && htU7 == hxU7 && ! upic::exactlyEqual (hbU7, hsU7) && ! upic::exactlyEqual (hbU7, hdU7)
                    && hbU7 > hdU7 && stepsU7 (hsU7, hbU7) == 3 && stepsU7 (hdU7, hbU7) == 2
-                   && writeU7 (hbU7) == htU7 && readU7 (writeU7 (hbU7)) == hbU7,
+                   && writeU7 (hbU7) == htU7 && upic::exactlyEqual (readU7 (writeU7 (hbU7)), hbU7),
                "U37 a piece file writes two neighbouring times as one decimal and reads it back as a third value above both",
                "the retrograde of the thirds arc leaves slot 1 one neighbour up - " + juce::String (bitsU7 (hdU7) - bitsU7 (hsU7))
                    + " step, " + juce::String (hdU7 - hsU7, 20) + " s - and the file writes the stored "
@@ -2334,7 +2335,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         upic::Arc oR = oU7; oR.retrograde();
         const double osU7 = oU7.points[0].t, odU7 = oR.points[0].t;
         const juce::String otU7 = writeU7 (osU7), oxU7 = writeU7 (odU7);
-        check (stepsU7 (osU7, odU7) == 2 && otU7 == oxU7 && readU7 (oxU7) == osU7
+        check (stepsU7 (osU7, odU7) == 2 && otU7 == oxU7 && upic::exactlyEqual (readU7 (oxU7), osU7)
                    && odU7 - osU7 < 1.0e-15 && ! otU7.contains ("00000") && otU7.containsChar ('.'),
                "U37 another pair of neighbours writes as one decimal too and reads back home, so this file repairs what it collapsed",
                "slot 0 of the retrograde of (0.1, 0.3) is " + juce::String (odU7 - osU7, 20)
@@ -2352,8 +2353,8 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double zsU7 = zU7.points[1].t, zdU7 = zR.points[1].t;
         const juce::String ztU7 = writeU7 (zsU7), zxU7 = writeU7 (zdU7);
         upic::Arc zF = thruFileU7 (zR);
-        check (stepsU7 (zsU7, zdU7) == 1 && ztU7 != zxU7 && readU7 (ztU7) == zsU7 && readU7 (zxU7) == zdU7
-                   && zdU7 - zsU7 > 1.0e-15 && timesHoldU7 (zF, zR) && osU7 != odU7 && odU7 - osU7 < 1.0e-15,
+        check (stepsU7 (zsU7, zdU7) == 1 && ztU7 != zxU7 && upic::exactlyEqual (readU7 (ztU7), zsU7) && upic::exactlyEqual (readU7 (zxU7), zdU7)
+                   && zdU7 - zsU7 > 1.0e-15 && timesHoldU7 (zF, zR) && ! upic::exactlyEqual (osU7, odU7) && odU7 - osU7 < 1.0e-15,
                "U37 the same one-neighbour drift survives the file at one magnitude and is erased at another, and the cut is the fifteenth decimal",
                "at 1800 s one neighbour is " + juce::String (zdU7 - zsU7, 20)
                    + " s, which is coarser than the 1e-15 print step, so the stored time writes \"" + ztU7 + "\" and the "
@@ -2374,9 +2375,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         upic::Arc dF = thruFileU7 (dR);
         upic::Arc sF = thruFileU7 (dU7);
         const juce::String dtU7 = writeU7 (dR.points[0].t);
-        check (dtU7 == writeU7 (dR.points[1].t) && dF.points.size() == 2 && dF.points[0].freq == 880.0
-                   && dF.points[1].freq == 440.0 && dF.points[0].t == 1.0 && dF.points[1].t == 1.0
-                   && dF.freqAt (1.0) == 880.0 && sF.freqAt (1.0) == 440.0,
+        check (dtU7 == writeU7 (dR.points[1].t) && dF.points.size() == 2 && upic::exactlyEqual (dF.points[0].freq, 880.0)
+                   && upic::exactlyEqual (dF.points[1].freq, 440.0) && upic::exactlyEqual (dF.points[0].t, 1.0) && upic::exactlyEqual (dF.points[1].t, 1.0)
+                   && upic::exactlyEqual (dF.freqAt (1.0), 880.0) && upic::exactlyEqual (sF.freqAt (1.0), 440.0),
                "U37 a shared instant crosses the file with its order, so which point is first is stored and not remembered",
                "both tied times write as the one text \"" + dtU7
                    + "\", because an exactly integral double takes the one-decimal branch at juce_String.cpp:2283 rather "
@@ -2395,9 +2396,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const juce::String qT = writeU7 (hsU7);
         const juce::var qBare = juce::JSON::parse (qT);
         const juce::var qWrap = juce::JSON::parse (juce::String ("[") + qT + "]");
-        check (qBare.isVoid() && ! qBare.isDouble() && static_cast<double> (qBare) == 0.0
-                   && qWrap.isArray() && qWrap[0].isDouble() && static_cast<double> (qWrap[0]) == readU7 (qT)
-                   && readU7 (qT) != 0.0 && stepsU7 (readU7 (qT), hdU7) == 2,
+        check (qBare.isVoid() && ! qBare.isDouble() && upic::exactlyEqual (static_cast<double> (qBare), 0.0)
+                   && qWrap.isArray() && qWrap[0].isDouble() && upic::exactlyEqual (static_cast<double> (qWrap[0]), readU7 (qT))
+                   && ! upic::exactlyEqual (readU7 (qT), 0.0) && stepsU7 (readU7 (qT), hdU7) == 2,
                "U37 the same decimal read bare is void and reads as zero, so a file number only survives a reader that expects a container",
                "\"" + qT + "\" is the text the file writes for the stored 2/3. Sent to JSON::parse by itself it comes back "
                    "void - isVoid " + juce::String (qBare.isVoid() ? "yes" : "no") + ", isDouble "
@@ -2480,7 +2481,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double bU8 = 1.0e-5, bUp = upU8 (bU8, 3);
         const juce::String bT = writeU8 (bU8), uT = writeU8 (bUp);
         const int bC = crowdU8 (bU8), uC = crowdU8 (bUp);
-        check (bT == "1.0e-5" && bC == 1 && readU8 (bT) == bU8 && uC > 100000 && ! uT.contains ("e")
+        check (bT == "1.0e-5" && bC == 1 && upic::exactlyEqual (readU8 (bT), bU8) && uC > 100000 && ! uT.contains ("e")
                    && stepsU8 (bU8, bUp) == 3 && bUp > bU8,
                "U38 the writer's escape hatch is a cliff: at 1e-5 a text covers one double and three neighbours above it covers hundreds of thousands",
                "\"" + bT + "\" is the file's text for one hundred microseconds, because juce_String.cpp:2278 sends"
@@ -2501,9 +2502,9 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const upic::Arc rU8F = thruFileU8 (mkArcU8 ({ { rU8, 440.0 }, { 1801.0, 880.0 } }));
         const upic::Arc sU8F = thruFileU8 (mkArcU8 ({ { sU8, 440.0 }, { 1801.0, 880.0 } }));
         check (stepsU8 (xU8, yU8) == 1 && writeU8 (xU8) == writeU8 (yU8) && pU8.points.size() == 2
-                   && qU8.points.size() == 2 && qU8.points[0].t == yU8
-                   && pU8.points[0].t == xU8 && crowdU8 (xU8) > 1000
-                   && rU8F.points[0].t == rU8 && sU8F.points[0].t == sU8,
+                   && qU8.points.size() == 2 && upic::exactlyEqual (qU8.points[0].t, yU8)
+                   && upic::exactlyEqual (pU8.points[0].t, xU8) && crowdU8 (xU8) > 1000
+                   && upic::exactlyEqual (rU8F.points[0].t, rU8) && upic::exactlyEqual (sU8F.points[0].t, sU8),
                "U38 exact point times survive even when neighbouring numbers share their legacy decimal");
 
         // Four: U37's hand-off, asked of the whole arc rather than of one double.
@@ -2512,13 +2513,13 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const upic::Arc tF = thruFileU8 (tR);
         const double tsU8 = tU8.points[1].t, tdU8 = tR.points[1].t, tfU8 = tF.points[1].t;
         check (stepsU8 (tsU8, tdU8) == 1 && bitsU8 (tfU8) == bitsU8 (tdU8)
-                   && thruFileU8 (tF).points[1].t == tdU8,
+                   && upic::exactlyEqual (thruFileU8 (tF).points[1].t, tdU8),
                "U38 two saves retain the exact retrograde time");
         auto edited = upic::arcToVar (tR);
         if (auto* points = edited.getProperty ("points", {}).getArray())
             points->getReference (1).getDynamicObject()->setProperty ("t", 0.875);
         const auto changed = upic::arcFromVar (edited);
-        check (changed.points.size() == 2 && changed.points.back().t == 0.875,
+        check (changed.points.size() == 2 && upic::exactlyEqual (changed.points.back().t, 0.875),
                "M83 an external numeric time edit takes precedence over stale precision data");
 
         // Five: the two zeros. The trimer collapses an all-zero exponent, and the codec's fallback for a missing time
@@ -2571,7 +2572,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         auto writeU9 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
         auto readU9 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
         auto canonU9 = [&writeU9, &readU9] (double v) { return readU9 (writeU9 (v)); };
-        auto ceilU9 = [srU9] (double t) { return (juce::int64) std::ceil (t * srU9); };
+        auto ceilU9 = [srU9] (double timeSec) { return (juce::int64) std::ceil (timeSec * srU9); };
         auto crowdU9 = [&writeU9, &upU9] (double v) { const juce::String w = writeU9 (v); int k = 1;
             while (k < 200000 && writeU9 (upU9 (v, k)) == w) ++k; return k; };
         // The engine's own arithmetic, quoted as a string: an amplitude printed as 1e-28 needs its exponent, and the
@@ -2604,7 +2605,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         auto diffU9 = [] (const std::vector<float>& x, const std::vector<float>& y) { double m = 0.0;
             for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i])); return m; };
         auto ndiffU9 = [] (const std::vector<float>& x, const std::vector<float>& y) { int n = 0;
-            for (size_t i = 0; i < x.size(); ++i) if (x[i] != y[i]) ++n; return n; };
+            for (size_t i = 0; i < x.size(); ++i) if (! upic::exactlyEqual (x[i], y[i])) ++n; return n; };
 
         // One: the collapse, heard. A start time and the double the file gives back for it.
         const double vU9 = upU9 (6615.0 / srU9, -7);
@@ -2655,7 +2656,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                 exact = upic::arcFromVar (juce::JSON::parse (juce::JSON::toString (upic::arcToVar (exact))));
             std::vector<float> replay (bHitA.size(), 0.0f);
             renderU9 (exact, replay);
-            check (exact.points.front().t == hitV && replay == bHitA,
+            check (upic::exactlyEqual (exact.points.front().t, hitV) && replay == bHitA,
                    "M83 two saves preserve the onset and every rendered sample");
         }
         const double dCliff = diffU9 (bHitA, bHitB);
@@ -2696,14 +2697,14 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         double bU9 = 0.0;
         const double candU9[7] = { 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 9.0 };
         for (int i = 0; i < 7; ++i)
-            if (bU9 == 0.0 && crowdU9 (candU9[i]) == 1) bU9 = candU9[i];
+            if (upic::exactlyEqual (bU9, 0.0) && crowdU9 (candU9[i]) == 1) bU9 = candU9[i];
         const double fU9 = 220.1;
         const double fcU9 = canonU9 (fU9);
         std::vector<float> bDetA (lenU9, 0.0f), bDetB (lenU9, 0.0f);
         renderU9 (mkArcU9 (0.15, 0.20, fU9), bDetA);
         renderU9 (mkArcU9 (0.15, 0.20, fU9), bDetB);
         check (bU9 >= 2.0 && bU9 <= 9.0 && crowdU9 (1.25) >= 2 && bitsU9 (fcU9) == bitsU9 (fU9)
-                   && crowdU9 (fU9) == 1 && diffU9 (bDetA, bDetB) == 0.0,
+                   && crowdU9 (fU9) == 1 && upic::exactlyEqual (diffU9 (bDetA, bDetB), 0.0),
                "U39 the merge lives below four seconds and never touches a frequency, and the engine is deterministic",
                "the first of 1, 1.5, 2, 3, 4, 6, 9 s whose text stands for one double only is "
                    + juce::String (bU9, 1) + " (at 1.25 s the crowd is " + juce::String (crowdU9 (1.25))
@@ -2795,15 +2796,15 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         auto writeU0 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
         auto readU0 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
         auto canonU0 = [&writeU0, &readU0] (double v) { return readU0 (writeU0 (v)); };
-        auto ceilU0 = [srU0] (double t) { return (juce::int64) std::ceil (t * srU0); };
+        auto ceilU0 = [srU0] (double timeSec) { return (juce::int64) std::ceil (timeSec * srU0); };
         // UpicEngine.cpp:367-369, on the block that holds the onset: subtract the block's own start time first.
-        auto engI0U0 = [srU0, blkU0] (double t) -> juce::int64
+        auto engI0U0 = [=] (double timeSec) -> juce::int64
         {
-            const juce::int64 absU0 = (juce::int64) std::ceil (t * srU0);
+            const juce::int64 absU0 = (juce::int64) std::ceil (timeSec * srU0);
             const juce::int64 doneU0 = (absU0 / blkU0) * blkU0;
-            return doneU0 + (juce::int64) std::ceil ((t - (double) doneU0 / srU0) * srU0);
+            return doneU0 + (juce::int64) std::ceil ((timeSec - (double) doneU0 / srU0) * srU0);
         };
-        auto stradU0 = [&canonU0, &ceilU0] (double t) { return ceilU0 (canonU0 (t)) != ceilU0 (t); };
+        auto stradU0 = [&canonU0, &ceilU0] (double timeSec) { return ceilU0 (canonU0 (timeSec)) != ceilU0 (timeSec); };
         // 60 * (k / 4) * 44100 = 661,500 * k, so a quarter-beat time is an exact sample count iff bpm divides that.
         auto idealU0 = [] (int bpm, int k) -> long long
         {
@@ -2836,7 +2837,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         auto diffU0 = [] (const std::vector<float>& x, const std::vector<float>& y) { double m = 0.0;
             for (size_t i = 0; i < x.size(); ++i) m = juce::jmax (m, (double) std::abs (x[i] - y[i])); return m; };
         auto ndiffU0 = [] (const std::vector<float>& x, const std::vector<float>& y) { int n = 0;
-            for (size_t i = 0; i < x.size(); ++i) if (x[i] != y[i]) ++n; return n; };
+            for (size_t i = 0; i < x.size(); ++i) if (! upic::exactlyEqual (x[i], y[i])) ++n; return n; };
 
         // One: the live grid. The importer's own division, over the whole legal tempo range and the quarter-beat grid
         // to 16 beats, with the exact-sample test done in integers so no floating point decides which times count.
@@ -2910,17 +2911,17 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         double edgeU0 = 1e30;
         for (int x = 0; x <= 2000; ++x)
         {
-            const double t = mpU0.xToTime ((float) x);       // ScoreCoordinateMapper.h:57-61
+            const double timeSec = mpU0.xToTime ((float) x);       // ScoreCoordinateMapper.h:57-61
             ++totCanvasU0;
-            if (! (t >= 0.0 && t <= 30.0)) inPageU0 = false;
-            const double c = canonU0 (t);
-            if (bitsU0 (c) != bitsU0 (t))
+            if (! (timeSec >= 0.0 && timeSec <= 30.0)) inPageU0 = false;
+            const double c = canonU0 (timeSec);
+            if (bitsU0 (c) != bitsU0 (timeSec))
             {
                 ++noncanonU0;
-                const double eU0 = t * srU0;
+                const double eU0 = timeSec * srU0;
                 edgeU0 = juce::jmin (edgeU0, std::abs (eU0 - (double) std::llround (eU0)));
             }
-            if (ceilU0 (c) != ceilU0 (t)) ++stradCanvasU0;
+            if (ceilU0 (c) != ceilU0 (timeSec)) ++stradCanvasU0;
         }
         check (stradCanvasU0 == 0 && noncanonU0 == 220 && totCanvasU0 == 2001
                    && inPageU0 && edgeU0 >= 1e-6 && edgeU0 <= 1e-2,
@@ -3058,19 +3059,19 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const std::vector<upic::SampleSlot> noSlotsU1;
 
         auto bitsU1 = [] (double v) { juce::uint64 b = 0; std::memcpy (&b, &v, sizeof (b)); return b; };
-        auto ceilU1 = [srU1] (double t) { return (juce::int64) std::ceil (t * srU1); };
-        auto sampU1 = [srU1] (double t) { return (juce::int64) std::llround (t * srU1); };
-        auto engI0U1 = [srU1, blkU1] (double t) -> juce::int64
+        auto ceilU1 = [srU1] (double timeSec) { return (juce::int64) std::ceil (timeSec * srU1); };
+        auto sampU1 = [srU1] (double timeSec) { return (juce::int64) std::llround (timeSec * srU1); };
+        auto engI0U1 = [=] (double timeSec) -> juce::int64
         {
-            const juce::int64 absU1 = (juce::int64) std::ceil (t * srU1);
+            const juce::int64 absU1 = (juce::int64) std::ceil (timeSec * srU1);
             const juce::int64 doneU1 = (absU1 / blkU1) * blkU1;
-            return doneU1 + (juce::int64) std::ceil ((t - (double) doneU1 / srU1) * srU1);
+            return doneU1 + (juce::int64) std::ceil ((timeSec - (double) doneU1 / srU1) * srU1);
         };
         auto writeU1 = [] (double v) { return juce::JSON::toString (juce::var (v)); };
         auto readU1 = [] (const juce::String& s) { return static_cast<double> (juce::JSON::fromString (s)); };
         // the widget's own two expressions, verbatim from ScoreViewBar.h:160 and :378
-        auto msTextU1 = [] (double t) { return juce::String (t * 1000.0, 1); };
-        auto fieldU1 = [&msTextU1] (double t) { return msTextU1 (t).getDoubleValue () / 1000.0; };
+        auto msTextU1 = [] (double timeSec) { return juce::String (timeSec * 1000.0, 1); };
+        auto fieldU1 = [&msTextU1] (double timeSec) { return msTextU1 (timeSec).getDoubleValue () / 1000.0; };
         auto mkArcU1 = [] (double s, double e, double hz, int id)
         {
             upic::Arc a;
@@ -3096,7 +3097,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         auto diffU1 = [] (const std::vector<float>& a, const std::vector<float>& b) { double m = 0.0;
             for (size_t i = 0; i < a.size(); ++i) m = juce::jmax (m, (double) std::abs (a[i] - b[i])); return m; };
         auto ndiffU1 = [] (const std::vector<float>& a, const std::vector<float>& b) { int c = 0;
-            for (size_t i = 0; i < a.size(); ++i) if (a[i] != b[i]) ++c; return c; };
+            for (size_t i = 0; i < a.size(); ++i) if (! upic::exactlyEqual (a[i], b[i])) ++c; return c; };
 
         ScoreViewBar timeBar;
         int timeWrites = 0;
@@ -3126,7 +3127,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                     if (sampU1 (tv) % 441 == 0) ++keptIntU1;      // 441 samples = 10 ms = a hundred grid steps
                     if (ceilU1 (tv) % 441 == 0) ++keptCeilU1;
                     if (ceilU1 (tv) != sampU1 (tv)) ++ceilOverKeptU1;
-                    if (fv != tv) keptExactU1 = false;
+                    if (! upic::exactlyEqual (fv, tv)) keptExactU1 = false;
                     continue;
                 }
                 ++movedU1;
@@ -3446,7 +3447,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
                 check (startU2.size() == 3 && wroteU2.size() == 3 && bitsU1 (atU2 (startU2, 2)) == bitsU1 (durU2)
                            && bitsU1 (atU2 (wroteU2, 0)) == bitsU1 (t1U2)
                            && bitsU1 (atU2 (wroteU2, 1)) == bitsU1 (durU2) && bitsU1 (atU2 (wroteU2, 2)) == bitsU1 (durU2)
-                           && std::abs (gapBeforeU2 - 0.441) < 0.001 && gapAfterU2 == 0.0
+                           && std::abs (gapBeforeU2 - 0.441) < 0.001 && upic::exactlyEqual (gapAfterU2, 0.0)
                            && backU2.size() == 3 && bitsU1 (atU2 (backU2, 0)) == bitsU1 (atU2 (startU2, 0))
                            && bitsU1 (atU2 (backU2, 1)) == bitsU1 (atU2 (startU2, 1))
                            && bitsU1 (atU2 (backU2, 2)) == bitsU1 (atU2 (startU2, 2))
@@ -3622,7 +3623,7 @@ void upic::runArcOverrideChecks (upic::SelfTest& t)
         const double dsOrderU = maxDiffU (distinctU, distinctRevU);
         const double shRevPeakU = peakU (sharedRevU);
         const double dsRevPeakU = peakU (distinctRevU);
-        check (shOrderU > 0.001 && dsOrderU == 0.0
+        check (shOrderU > 0.001 && upic::exactlyEqual (dsOrderU, 0.0)
                    && shPeakU > 0.001 && dsPeakU > 0.001
                    && shRevPeakU > 0.001 && dsRevPeakU > 0.001,
                "U43 a duplicate id makes the sum depend on arc order, where distinct ids add to the same bits",

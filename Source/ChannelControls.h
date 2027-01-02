@@ -89,6 +89,7 @@ namespace upic::channel_controls
                 return "The mixer channel the selected arcs play on";
             case Control::Open:
                 return "The mixer: channel levels, mute/solo and routing";
+            case Control::count:
             default:
                 return "";
         }

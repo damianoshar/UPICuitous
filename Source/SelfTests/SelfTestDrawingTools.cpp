@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -160,7 +161,7 @@ void upic::runDrawingToolChecks (upic::SelfTest& t)
             if (dt <= 1.0e-12) continue;
             const double rate = (std::log2 (arcs[i].freq)
                                  - std::log2 (arcs[i - 1].freq)) / dt;
-            if (firstRate == 0.0) firstRate = rate;
+            if (upic::exactlyEqual (firstRate, 0.0)) firstRate = rate;
             if (std::abs (rate - firstRate) > 1.0e-6) constantRate = false;
         }
         check (constantRate, "D2 the exponential glissando has constant octaves per second",

@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -167,7 +168,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
         std::vector<float> a, b;
         const double ra = render (pg, nullptr, &a);
         const double rb = render (pg, &bank, &b);
-        check (ra == rb && a == b,
+        check (upic::exactlyEqual (ra, rb) && a == b,
                "channels: a bank with no routing is bit-identical to legacy",
                juce::String (ra, 6) + " vs " + juce::String (rb, 6));
     }
@@ -213,7 +214,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
         c.name = "A";
         c.muted = true;
         bank.push_back (c);
-        check (render (pg, &bank) == 0.0, "channels: a muted channel is silent");
+        check (upic::exactlyEqual (render (pg, &bank), 0.0), "channels: a muted channel is silent");
 
         bank[0].muted = false;
         bank[0].solo = true;
@@ -222,7 +223,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
         auto mutedPage = makePage (0);
         std::vector<upic::Channel> soloBank = bank;
         const double mainOnly = render (mutedPage, &soloBank, &mutedBuf);
-        check (solo > 0.0 && mainOnly == 0.0,
+        check (solo > 0.0 && upic::exactlyEqual (mainOnly, 0.0),
                "channels: a solo silences Main",
                juce::String (mainOnly, 6));
     }
@@ -448,7 +449,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
         };
         const double inChannel = rmsWithFilter (1);   // the bank's first channel
         const double inMain = rmsWithFilter (0);      // Main
-        check (inChannel > 0.0 && inMain == 0.0,
+        check (inChannel > 0.0 && upic::exactlyEqual (inMain, 0.0),
                "M7 the group's channel override routes its arcs",
                juce::String (inChannel, 6) + " in the channel, "
                  + juce::String (inMain, 6) + " in Main");
@@ -649,7 +650,7 @@ void upic::runChannelRoutingChecks (upic::SelfTest& t)
         check (plain > 0.0 && std::abs (curved / plain - 0.5) < 0.02,
                "M2 the channel's gain follows the curve at the block's position",
                juce::String (curved / plain, 4));
-        check (rmsAt (&bank, 0.0) == 0.0,
+        check (upic::exactlyEqual (rmsAt (&bank, 0.0), 0.0),
                "M2 the curve's value at x = 0 silences the channel",
                juce::String (rmsAt (&bank, 0.0), 6));
     }

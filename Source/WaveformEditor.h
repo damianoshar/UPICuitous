@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "CanvasTheme.h"
@@ -147,11 +148,11 @@ public:
             if (rStart > 0 || rEnd < n)
                 info += "  (trim " + juce::String(rStart) + ".." + juce::String(rEnd) + " of "
                       + juce::String(n) + ")";
-            if (s->gain != 1.0f)
+            if (! upic::exactlyEqual (s->gain, 1.0f))
                 info += "  x" + juce::String(s->gain, 2);
             // M5: the slot's level and the material's Ref are in the line
             // too, so the view says what the slot is set to.
-            if (s->level != 1.0f)
+            if (! upic::exactlyEqual (s->level, 1.0f))
                 info += "  level " + juce::String(s->level, 2);
             if (s->refFreq > 0.0)
                 info += "  ref " + juce::String(s->refFreq, 0) + "Hz";

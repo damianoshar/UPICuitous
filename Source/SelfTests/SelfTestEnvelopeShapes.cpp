@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 
 #include "SelfTest.h"
@@ -42,7 +43,7 @@ namespace
     {
         if (a.size() != b.size()) return false;
         for (size_t i = 0; i < a.size(); ++i)
-            if (a[i].x != b[i].x || a[i].y != b[i].y) return false;
+            if (! upic::exactlyEqual (a[i].x, b[i].x) || ! upic::exactlyEqual (a[i].y, b[i].y)) return false;
         return true;
     }
 

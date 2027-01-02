@@ -23,6 +23,7 @@
 // order, the optional keys a default page does not write and the clamps a
 // crafted file gets are the file format itself, and the suite
 // (Source/SelfTestPageCodec.cpp) pins them.
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include <algorithm>
@@ -58,7 +59,7 @@ namespace upic
         auto* o = new juce::DynamicObject();
         if (p.id > 0 && p.id != positionalId) o->setProperty ("id", p.id);
         o->setProperty("duration", p.durationSec);
-        if (p.tempoBpm != 120.0) o->setProperty("tempo", p.tempoBpm);
+        if (! upic::exactlyEqual (p.tempoBpm, 120.0)) o->setProperty("tempo", p.tempoBpm);
         o->setProperty("nextArcId", p.nextArcId);
         juce::Array<juce::var> arr;
         for (auto& a : p.arcs) arr.add(arcToVar (a));
@@ -74,7 +75,7 @@ namespace upic
         // v1.33: the ambitus and the four spaces. Omitted when they are
         // the defaults, so an old piece's file is byte-for-byte what it
         // was.
-        if (p.pitchLo != kDefaultPitchLo || p.pitchHi != kDefaultPitchHi)
+        if (! upic::exactlyEqual (p.pitchLo, kDefaultPitchLo) || ! upic::exactlyEqual (p.pitchHi, kDefaultPitchHi))
         {
             o->setProperty("ambLo", p.pitchLo);
             o->setProperty("ambHi", p.pitchHi);
@@ -98,7 +99,7 @@ namespace upic
                 o->setProperty ("spaceTables", tarr);
         }
         // v1.33: the page's acceleration (omitted when it is zero)
-        if (p.warp != 0.0) o->setProperty("warp", p.warp);
+        if (! upic::exactlyEqual (p.warp, 0.0)) o->setProperty("warp", p.warp);
         // U9: the page's grains (omitted when continuous, so a piece written
         // before the grain existed keeps its file and its sound).
         if (p.pitchGrain > 0) o->setProperty ("pg", p.pitchGrain);

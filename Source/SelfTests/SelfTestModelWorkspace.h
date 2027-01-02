@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -56,7 +57,7 @@ void upic::runWP9CurveChecks (upic::SelfTest& t)
         check (c.size() == 2,
                "WP9 a curve drops the points that are not finite",
                juce::String (c.size()));
-        check (c.points.size() == 2 && c.points[0].x == 0.1 && c.points[1].x == 0.5,
+        check (c.points.size() == 2 && upic::exactlyEqual (c.points[0].x, 0.1) && upic::exactlyEqual (c.points[1].x, 0.5),
                "WP9 a curve's points are sorted by x");
         check (c.domainName() == "normalised",
                "WP9 a curve says what its x axis means",
@@ -413,7 +414,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
                juce::String ((int) SelfTestAccess::envelopes (mc).size() - envsBefore));
         check ((int) SelfTestAccess::waveforms (mc).size() == wavesBefore,
                "WP9 the conversion leaves the wavetable bank alone");
-        check (SelfTestAccess::waveformSample (mc, 0, 10) == sampleBefore,
+        check (upic::exactlyEqual (SelfTestAccess::waveformSample (mc, 0, 10), sampleBefore),
                "WP9 the wavetable stays the wavetable");
     }
 
@@ -436,7 +437,7 @@ void upic::runWP9ConvertChecks (upic::SelfTest& t)
         const auto ptsAfter = SelfTestAccess::envelopePoints (mc, 0);
         bool same = ptsAfter.size() == ptsBefore.size();
         for (size_t i = 0; same && i < ptsAfter.size(); ++i)
-            same = ptsAfter[i].x == ptsBefore[i].x && ptsAfter[i].y == ptsBefore[i].y;
+            same = upic::exactlyEqual (ptsAfter[i].x, ptsBefore[i].x) && upic::exactlyEqual (ptsAfter[i].y, ptsBefore[i].y);
         check (same, "WP9 the envelope stays the envelope");
     }
 

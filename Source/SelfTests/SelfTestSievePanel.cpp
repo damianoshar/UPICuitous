@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -325,7 +326,7 @@ void upic::runSievePanelChecks (upic::SelfTest& t)
            "R5.7 the stickiness reaches the canvas",
            juce::String (score.getStickiness(), 3));
 
-    check (stickSlider->getMinimum() == 0.0 && stickSlider->getMaximum() == 1.0
+    check (upic::exactlyEqual (stickSlider->getMinimum(), 0.0) && upic::exactlyEqual (stickSlider->getMaximum(), 1.0)
            && std::abs (stickSlider->getInterval() - 0.05) < 1e-9,
            "R5.7 the stickiness runs from 0 to 1 in steps of 0.05",
            juce::String (stickSlider->getMinimum(), 2) + " - "
@@ -397,10 +398,10 @@ void upic::runSievePanelChecks (upic::SelfTest& t)
             }
             std::sort (texts.begin(), texts.end());
             juce::String out;
-            for (auto& t : texts)
+            for (auto& labelText : texts)
             {
                 if (out.isNotEmpty()) out += ", ";
-                out += t;
+                out += labelText;
             }
             return out;
         };

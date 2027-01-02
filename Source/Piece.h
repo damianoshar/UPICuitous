@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <map>
 #include <vector>
@@ -99,12 +100,12 @@ namespace upic
                 && sampleGrainMs == other.sampleGrainMs
                 && liveGrainMs == other.liveGrainMs && sieveOn == other.sieveOn
                 && sieveM == other.sieveM && sieveR == other.sieveR
-                && stickiness == other.stickiness && timeGrid == other.timeGrid
-                && masterGain == other.masterGain
+                && upic::exactlyEqual (stickiness, other.stickiness) && upic::exactlyEqual (timeGrid, other.timeGrid)
+                && upic::exactlyEqual (masterGain, other.masterGain)
                 && samplePitchMode == other.samplePitchMode
                 && livePitchMode == other.livePitchMode && tuning == other.tuning
                 && workspacePages == other.workspacePages
-                && workspaceSplit == other.workspaceSplit;
+                && upic::exactlyEqual (workspaceSplit, other.workspaceSplit);
         }
         bool operator!= (const PieceModel& other) const { return ! (*this == other); }
     };

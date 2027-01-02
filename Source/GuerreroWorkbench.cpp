@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "GuerreroWorkbench.h"
 
 #if GUERRERO_INTEGRATION
@@ -322,7 +323,7 @@ namespace upic
                 }
                 event.flags = (std::uint32_t) juce::jmax (0, tokens[5].getIntValue());
             }
-            if (grace ? (duration != 0.0 || event.isRest()) : duration == 0.0)
+            if (grace ? (! upic::exactlyEqual (duration, 0.0) || event.isRest()) : upic::exactlyEqual (duration, 0.0))
             {
                 error = "a grace note needs pitch and zero duration; other events need positive duration";
                 return false;
@@ -2028,7 +2029,7 @@ namespace upic
                     row << " steps " << juce::String ((int) m.resampleSteps);
                 if (! m.splineKind.empty())
                     row << " " << juce::String (m.splineKind);
-                if (m.tension != 0.0)
+                if (! upic::exactlyEqual (m.tension, 0.0))
                     row << " tension " << juce::String (m.tension, 2);
                 line (row);
             }
@@ -2385,7 +2386,7 @@ namespace upic
 
     void GuerreroWorkbench::setEventFormForTest (int start, int duration, bool rest,
                                                 int pitch, double dynamics,
-                                                int articulation, int flags)
+                                                int articulation, int eventFlagsValue)
     {
         eventStartField.setValue ((double) start, false);
         eventDurationField.setValue ((double) duration, false);
@@ -2394,7 +2395,7 @@ namespace upic
         eventPitchField.setValue ((double) pitch, false);
         eventDynamicsField.setValue (dynamics, false);
         eventArticulationField.setValue ((double) articulation, false);
-        eventFlagsField.setValue ((double) flags, false);
+        eventFlagsField.setValue ((double) eventFlagsValue, false);
         eventChordField.setItems ({});
         eventFormError.clear();
     }
@@ -3175,8 +3176,8 @@ namespace upic
                 event.startTime = edited.startTime;
                 event.duration = edited.duration;
                 event.pitch = edited.pitch;
-                if (event.dynamics != edited.dynamics)
-                    event.notationFlags &= ~guerrero::MusicalEvent::kFlagHideDynamicMark;
+                if (! upic::exactlyEqual (event.dynamics, edited.dynamics))
+                    event.notationFlags &= (std::uint8_t) ~guerrero::MusicalEvent::kFlagHideDynamicMark;
                 event.dynamics = edited.dynamics;
                 event.articulation = edited.articulation;
                 event.flags = edited.flags;
@@ -3924,7 +3925,7 @@ namespace upic
                     t.id = nextId;
                     t.name = "Thread " + std::to_string (nextId);
                     t.sourceSeedId = composition.seeds.front().id;
-                    t.voiceId = nextVoice;
+                    t.voiceId = static_cast<decltype (t.voiceId)> (nextVoice);
                     t.knots = { guerrero::CurveKnot{ 0.0, std::log2 (220.0), 1.0, 0 } };
                     composition.threads.push_back (std::move (t));
                 }

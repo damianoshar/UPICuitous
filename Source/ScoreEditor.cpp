@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "ScoreEditor.h"
 
 #include <cstdlib>
@@ -340,7 +341,7 @@ void ScoreEditor::setCurrentVoice(int wid, int eid, float inten, int matMode, in
       // U10: a level that is one of the named dynamics is a label; a dial
       // reading between them is not, and stays unnamed.
       curDyn = upic::dynamics::indexOf (inten);
-      const bool refChanged = (curRef != refFreq);
+      const bool refChanged = (! upic::exactlyEqual (curRef, refFreq));
       curMatMode = matMode; curSampleId = sampleId; curRef = refFreq;
       // the Sample and Live grids are both Ref-relative ratio grids
       if (refChanged && (layer == 1 || layer == 2)) repaint(); }
@@ -682,6 +683,7 @@ void ScoreEditor::updateDrawingTone (const juce::MouseEvent& e, bool dragging)
                 intensity = *pressure;
                 break;
             }
+            case Select: case Erase: case Zone: case Cut: case Measure:
             default: return;
         }
 
@@ -1532,8 +1534,8 @@ bool ScoreEditor::joinArcs (int idA, int idB)
         upic::Arc* second = b;
         const auto earlier = [] (const upic::Arc& x, const upic::Arc& y)
         {
-            if (x.startTime() != y.startTime()) return x.startTime() < y.startTime();
-            if (x.endTime() != y.endTime()) return x.endTime() < y.endTime();
+            if (! upic::exactlyEqual (x.startTime(), y.startTime())) return x.startTime() < y.startTime();
+            if (! upic::exactlyEqual (x.endTime(), y.endTime())) return x.endTime() < y.endTime();
             return x.id < y.id;
         };
         if (! earlier (*first, *second)) std::swap (first, second);
@@ -2267,7 +2269,7 @@ void ScoreEditor::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWhe
 {
         if (! page) return;
         const float d = (std::abs(w.deltaY) >= std::abs(w.deltaX)) ? w.deltaY : w.deltaX;
-        if (d == 0.0f) return;
+        if (upic::exactlyEqual (d, 0.0f)) return;
         const double dur = page->durationSec;
         constexpr double kStep = 1.12;
 
@@ -2751,7 +2753,7 @@ void ScoreEditor::showArrayDialog()
             const auto count = arrayParameter (dialog->getTextEditorContents ("count"));
             const auto interval = arrayParameter (dialog->getTextEditorContents ("interval"));
             const auto pitch = arrayParameter (dialog->getTextEditorContents ("pitch"));
-            if (! count || *count < 1.0 || *count != std::floor (*count)
+            if (! count || *count < 1.0 || ! upic::exactlyEqual (*count, std::floor (*count))
                 || *count > upic::limits::kMaxArcsPerPage || ! interval || *interval < 0.0
                 || ! pitch || std::abs (*pitch) > 120.0)
             {
@@ -2853,7 +2855,7 @@ void ScoreEditor::arrayArcs (int totalCount, double seconds, double semitones)
 {
         if (totalCount <= 1 || ! std::isfinite (seconds) || seconds < 0.0
             || ! std::isfinite (semitones) || std::abs (semitones) > 120.0
-            || (seconds == 0.0 && semitones == 0.0)) return;
+            || (upic::exactlyEqual (seconds, 0.0) && upic::exactlyEqual (semitones, 0.0))) return;
         const auto arcs = layoutSelection();
         if (arcs.empty()) return;
         const size_t count = arcs.size() * (size_t) (totalCount - 1);
@@ -2980,7 +2982,7 @@ bool ScoreEditor::applyBeautify (int command, const BeautifyRanges* ranges)
             }
             const auto samePoint = [] (const upic::ArcPoint& a, const upic::ArcPoint& b)
             {
-                return a.t == b.t && a.freq == b.freq && a.i == b.i;
+                return upic::exactlyEqual (a.t, b.t) && upic::exactlyEqual (a.freq, b.freq) && upic::exactlyEqual (a.i, b.i);
             };
             if (std::equal (fit->points.begin(), fit->points.end(), begin, end, samePoint)) continue;
 
@@ -3056,7 +3058,7 @@ void ScoreEditor::showArcMenu(int id)
 #else
             const juce::String shortcut = "Ctrl+Shift+";
 #endif
-            const juce::String label = juce::String (entry.text) + "  (" + shortcut + juce::String::charToString (entry.key) + ")";
+            const juce::String label = juce::String (entry.text) + "  (" + shortcut + juce::String::charToString ((juce::juce_wchar) entry.key) + ")";
             layout.addItem ((int) entry.command, label, count >= entry.minimumSelection && (! entry.needsGrid || timeGrid > 0.0));
         }
         m.addSubMenu ("Layout", layout, count != 0);

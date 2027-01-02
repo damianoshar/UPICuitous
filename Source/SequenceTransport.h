@@ -119,6 +119,7 @@ namespace upic::sequence_transport
                 return "Loop the performance";
             case Control::Open:
                 return "Open the sequence panel";
+            case Control::count:
             default:
                 return "";
         }

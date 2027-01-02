@@ -65,8 +65,8 @@ namespace
                     ++steps;
                     lastStepLabel = label;
                 },
-                [this] (bool) {},
-                [this] {});
+                [] (bool) {},
+                [] {});
 
             ed.onEditStart = [this] (const juce::String& what)
             {

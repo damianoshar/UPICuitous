@@ -590,9 +590,9 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
                 // not a shorter loop.
                 if (i >= (int) juce::numElementsInArray (names))
                 { ok = false; detail = "the edge carries a material this row does not name"; break; }
-                const auto& d = mi::describe (modes[i]);
+                const auto& d = mi::describe (modes[(size_t) i]);
                 if (juce::String (d.name) != names[i]) { ok = false; detail = d.name; }
-                if (d.material != (mi::Material) modes[i])
+                if (d.material != (mi::Material) modes[(size_t) i])
                 { ok = false; detail = "the description is not the mode it answers"; }
                 if (d.hint == nullptr || *d.hint == '\0') { ok = false; detail = "no hint"; }
                 if (d.tooltip == nullptr || *d.tooltip == '\0') { ok = false; detail = "no tooltip"; }
@@ -609,7 +609,7 @@ void upic::runMaterialInspectorChecks (upic::SelfTest& t)
             bool ascending = true, ownDoor = true;
             for (size_t i = 0; i < modes.size(); ++i)
             {
-                const int m = modes[i];
+                const int m = modes[(size_t) i];
                 if (mi::canvasModeFor (m) != m || mi::describe (m).material != (mi::Material) m)
                     ownDoor = false;
                 if (i > 0 && m <= modes[i - 1]) ascending = false;

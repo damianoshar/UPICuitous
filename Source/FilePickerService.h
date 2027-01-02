@@ -65,11 +65,11 @@ namespace upic::file_picker
         auto chooser = std::make_shared<juce::FileChooser> (request.title, request.initial,
                                                            request.pattern);
         chooser->launchAsync (request.flags,
-                              [chooser, completion = std::move (completion)]
+                              [chooser, done = std::move (completion)]
                               (const juce::FileChooser& c)
                               {
-                                  if (completion)
-                                      completion (c.getURLResult());
+                                  if (done)
+                                      done (c.getURLResult());
                               });
     }
 

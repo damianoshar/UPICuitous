@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "UpicModel.h"
 #include "Ids.h"
@@ -659,7 +660,7 @@ bool writeWavFile (const juce::File& target,
 inline bool wavLengthFits (double frames, int channels = 2, int bitsPerSample = 16)
 {
     if (channels <= 0 || bitsPerSample <= 0 || bitsPerSample % 8 != 0
-        || ! std::isfinite (frames) || std::floor (frames) != frames) return false;
+        || ! std::isfinite (frames) || ! upic::exactlyEqual (std::floor (frames), frames)) return false;
     const double bytes = frames * (double) channels * (double) bitsPerSample / 8.0;
     return frames >= 1.0 && frames <= 2147483647.0
            && bytes <= 4294967295.0 - 65536.0;

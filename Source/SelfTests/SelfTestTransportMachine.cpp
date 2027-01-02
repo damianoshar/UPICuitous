@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -147,7 +148,7 @@ void upic::runTransportMachineChecks (upic::SelfTest& t)
     // only the stop posted by the audio thread knows where the run landed.
     mc.seekPlayheadForTest (1.0);
     SelfTestAccess::stopPlayback (mc);
-    check (SelfTestAccess::playhead (mc) == 1.0,
+    check (upic::exactlyEqual (SelfTestAccess::playhead (mc), 1.0),
            "R6.1 Stop while Stopped leaves the message playhead alone",
            juce::String (SelfTestAccess::playhead (mc), 4));
     mc.seekPlayheadForTest (0.0);

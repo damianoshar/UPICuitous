@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 #include "ApplicationPaths.h"
 #include "DocumentRepository.h"
@@ -461,16 +462,12 @@ void MainComponent::saveFile (std::function<void (bool)> onDone)
             const juce::uint64 savedEpoch = sp->document.epoch();
 #if GUERRERO_INTEGRATION
             const auto scoreIdentity = sp->guerreroDocument.identity();
-            const auto score = sp->guerreroDocument.hasDocument()
+            const auto composition = sp->guerreroDocument.hasDocument()
                 ? std::make_shared<const guerrero::Composition> (sp->guerreroDocument.composition())
                 : nullptr;
 #endif
             sp->startJob ("Saving the piece",
-                [model, url, maxBytes
-#if GUERRERO_INTEGRATION
-                 , score, scoreIdentity
-#endif
-                ] (Job& job)
+                [=] (Job& job)
                 {
                     // R4.2: the file adapter writes the piece (Source/
                     // DocumentRepository.h) - the JSON is built from the
@@ -478,7 +475,7 @@ void MainComponent::saveFile (std::function<void (bool)> onDone)
                     // measured, and the destination is only touched when
                     // the whole piece is on disk.
 #if GUERRERO_INTEGRATION
-                    const auto written = writePieceWithGuerrero (url, *model, maxBytes, score.get(), scoreIdentity);
+                    const auto written = writePieceWithGuerrero (url, *model, maxBytes, composition.get(), scoreIdentity);
 #else
                     const auto written = upic::writeDocument (url, *model, maxBytes);
 #endif
@@ -540,8 +537,8 @@ bool MainComponent::savePieceToURL (const juce::URL& url, juce::int64 maxBytes)
     // synchronous form the selftest drives.
     const auto model = capturePieceModel();
 #if GUERRERO_INTEGRATION
-    const auto* score = guerreroDocument.hasDocument() ? &guerreroDocument.composition() : nullptr;
-    const auto written = writePieceWithGuerrero (url, model, maxBytes, score, guerreroDocument.identity());
+    const auto* composition = guerreroDocument.hasDocument() ? &guerreroDocument.composition() : nullptr;
+    const auto written = writePieceWithGuerrero (url, model, maxBytes, composition, guerreroDocument.identity());
 #else
     const auto written = upic::writeDocument (url, model, maxBytes);
 #endif
@@ -622,6 +619,11 @@ bool MainComponent::loadFromURL (const juce::URL& url, bool reportToUser)
                 report ("The file is too large to load - the current piece was kept");
                 break;
 
+            case upic::DocumentReadFailure::none:
+            case upic::DocumentReadFailure::noFile:
+            case upic::DocumentReadFailure::missing:
+            case upic::DocumentReadFailure::tooLarge:
+            case upic::DocumentReadFailure::unreadable:
             default:
                 if (read.error.isNotEmpty())
                     report (read.error);
@@ -947,7 +949,7 @@ juce::String MainComponent::buildPmPresetText (bool native)
                         if (*reference <= 0)
                             continue;
                         const auto foundCurve = std::find_if (envelopes.begin(), envelopes.end(),
-                            [id = *reference] (const upic::Envelope& curve) { return curve.id == id; });
+                            [envelopeId = *reference] (const upic::Envelope& curve) { return curve.id == envelopeId; });
                         if (foundCurve == envelopes.end())
                             return {};
                         curves.add (upic::envelopeToVar (*foundCurve));
@@ -1055,7 +1057,7 @@ void MainComponent::applyPmPresetFile (const juce::File& f)
                 return candidate.id > 0 && candidate.name == imported.name && candidate.colour == imported.colour
                     && std::equal (candidate.points.begin(), candidate.points.end(),
                                    imported.points.begin(), imported.points.end(),
-                                   [] (auto a, auto b) { return a.x == b.x && a.y == b.y; });
+                                   [] (auto a, auto b) { return upic::exactlyEqual (a.x, b.x) && upic::exactlyEqual (a.y, b.y); });
             });
             if (existing != bank.end())
                 remap.emplace (id, existing->id);

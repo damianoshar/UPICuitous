@@ -59,7 +59,16 @@ void upic::SelfTest::writeLine (const juce::String& line)
     // A run that dies (a stack overflow, a crash in a device callback) can be
     // asked to echo every line to stderr as well: the debugger's console then
     // shows the check it died in, while the file keeps the same lines.
-    if (std::getenv ("UPIC_SELFTEST_ECHO") != nullptr)
+   #if JUCE_WINDOWS
+    static const bool echo = []
+    {
+        size_t length = 0;
+        return getenv_s (&length, nullptr, 0, "UPIC_SELFTEST_ECHO") == 0 && length != 0;
+    }();
+   #else
+    static const bool echo = std::getenv ("UPIC_SELFTEST_ECHO") != nullptr;
+   #endif
+    if (echo)
     {
         const auto utf8 = line.toUTF8();
         std::fwrite (utf8.getAddress(), 1, (size_t) utf8.sizeInBytes() - 1, stderr);

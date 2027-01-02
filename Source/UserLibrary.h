@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include <cmath>
@@ -268,7 +269,7 @@ namespace upic
             if (! readNumber (value, number)) return false;
             if (number < (double) std::numeric_limits<int>::min()
                 || number > (double) std::numeric_limits<int>::max()
-                || std::floor (number) != number)
+                || ! upic::exactlyEqual (std::floor (number), number))
                 return false;
             out = (int) number;
             return true;

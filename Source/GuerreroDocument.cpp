@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "GuerreroDocument.h"
 
 #if GUERRERO_INTEGRATION
@@ -512,7 +513,7 @@ namespace upic
                 h.integer (projection.compressOutOfRange);
                 h.integer (projection.scaleDurations);
                 if (! legacy && (projection.joinCoincidentPitches || projection.onsetGridTicks != 1
-                    || projection.perspective != 0.0 || projection.oneTickDurations
+                    || ! upic::exactlyEqual (projection.perspective, 0.0) || projection.oneTickDurations
                     || projection.pitchReading != guerrero::station::PitchReading::Spatial
                     || projection.preserveTime || projection.splitVoices))
                 {

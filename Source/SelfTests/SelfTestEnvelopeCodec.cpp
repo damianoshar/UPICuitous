@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -95,8 +96,8 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
         check (argbOf (e) == 0xffffa500u,
                "a new envelope has the orange of the palette");
         check (e.points.size() == 2
-               && e.points[0].x == 0.0f && e.points[0].y == 1.0f
-               && e.points[1].x == 1.0f && e.points[1].y == 1.0f,
+               && upic::exactlyEqual (e.points[0].x, 0.0f) && upic::exactlyEqual (e.points[0].y, 1.0f)
+               && upic::exactlyEqual (e.points[1].x, 1.0f) && upic::exactlyEqual (e.points[1].y, 1.0f),
                "a new envelope is the flat curve",
                juce::String ((int) e.points.size()));
     }
@@ -122,8 +123,8 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
             check (names (first).joinIntoString (",") == "x,y",
                    "a point writes its x and its y",
                    names (first).joinIntoString (","));
-            check ((float) first.getProperty ("x", -1.0) == 0.0f
-                   && (float) first.getProperty ("y", -1.0) == 1.0f,
+            check (upic::exactlyEqual ((float) first.getProperty ("x", -1.0), 0.0f)
+                   && upic::exactlyEqual ((float) first.getProperty ("y", -1.0), 1.0f),
                    "the flat curve's first point is at 0, 1");
         }
     }
@@ -140,9 +141,9 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
                && argbOf (back) == argbOf (e),
                "an envelope with everything comes back the way it went");
         check (back.points.size() == 3
-               && back.points[0].x == 0.0f && back.points[0].y == 0.0f
-               && back.points[1].x == 0.25f && back.points[1].y == 1.0f
-               && back.points[2].x == 1.0f && back.points[2].y == 0.0f,
+               && upic::exactlyEqual (back.points[0].x, 0.0f) && upic::exactlyEqual (back.points[0].y, 0.0f)
+               && upic::exactlyEqual (back.points[1].x, 0.25f) && upic::exactlyEqual (back.points[1].y, 1.0f)
+               && upic::exactlyEqual (back.points[2].x, 1.0f) && upic::exactlyEqual (back.points[2].y, 0.0f),
                "the curve comes back the way it went",
                juce::String ((int) back.points.size()));
     }
@@ -176,20 +177,20 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
     // --- the points ------------------------------------------------------------------
     {
         const auto e = fromJson (R"({"points":[{"x":0.5,"y":0.25}]})");
-        check (e.points.size() == 1 && e.points[0].x == 0.5f && e.points[0].y == 0.25f,
+        check (e.points.size() == 1 && upic::exactlyEqual (e.points[0].x, 0.5f) && upic::exactlyEqual (e.points[0].y, 0.25f),
                "one point is one point",
                juce::String ((int) e.points.size()));
     }
     {
         // a point without its x or its y takes the defaults: 0 and 1
         const auto e = fromJson (R"({"points":[{}]})");
-        check (e.points.size() == 1 && e.points[0].x == 0.0f && e.points[0].y == 1.0f,
+        check (e.points.size() == 1 && upic::exactlyEqual (e.points[0].x, 0.0f) && upic::exactlyEqual (e.points[0].y, 1.0f),
                "a point without a position takes the start of the flat curve");
     }
     {
         // the values are clamped to the curve's own range
         const auto e = fromJson (R"({"points":[{"x":-1,"y":2}]})");
-        check (e.points.size() == 1 && e.points[0].x == 0.0f && e.points[0].y == 1.0f,
+        check (e.points.size() == 1 && upic::exactlyEqual (e.points[0].x, 0.0f) && upic::exactlyEqual (e.points[0].y, 1.0f),
                "a point outside the curve is pulled back into it");
     }
     {
@@ -202,7 +203,7 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
         auto* o = new juce::DynamicObject();
         o->setProperty ("points", points);
         const auto e = decode (juce::var (o));
-        check (e.points.size() == 1 && e.points[0].x == 0.0f && e.points[0].y == 0.0f,
+        check (e.points.size() == 1 && upic::exactlyEqual (e.points[0].x, 0.0f) && upic::exactlyEqual (e.points[0].y, 0.0f),
                "a point that is not a number falls to 0",
                juce::String ((int) e.points.size()));
     }
@@ -210,7 +211,7 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
         // the points come back in time order, whatever the file said
         const auto e = fromJson (R"({"points":[{"x":0.8,"y":0.8},{"x":0.2,"y":0.2},{"x":0.5,"y":0.5}]})");
         check (e.points.size() == 3
-               && e.points[0].x == 0.2f && e.points[1].x == 0.5f && e.points[2].x == 0.8f,
+               && upic::exactlyEqual (e.points[0].x, 0.2f) && upic::exactlyEqual (e.points[1].x, 0.5f) && upic::exactlyEqual (e.points[2].x, 0.8f),
                "the points come back in order",
                juce::String ((int) e.points.size()));
     }
@@ -218,8 +219,8 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
         // no points at all is the flat curve
         const auto e = fromJson (R"({"points":[]})");
         check (e.points.size() == 2
-               && e.points[0].x == 0.0f && e.points[0].y == 1.0f
-               && e.points[1].x == 1.0f && e.points[1].y == 1.0f,
+               && upic::exactlyEqual (e.points[0].x, 0.0f) && upic::exactlyEqual (e.points[0].y, 1.0f)
+               && upic::exactlyEqual (e.points[1].x, 1.0f) && upic::exactlyEqual (e.points[1].y, 1.0f),
                "an envelope with no points is the flat curve",
                juce::String ((int) e.points.size()));
     }
@@ -242,7 +243,7 @@ void upic::runEnvelopeCodecChecks (upic::SelfTest& t)
         check ((int) e.points.size() == upic::limits::kMaxPointsPerEnvelope,
                "the curve is capped",
                juce::String ((int) e.points.size()));
-        check (e.points.back().x == 1.0f,
+        check (upic::exactlyEqual (e.points.back().x, 1.0f),
                "the cap drops the last points of the file, before the sort",
                juce::String ((double) e.points.back().x));
         check (e.points.front().x > 0.0f,

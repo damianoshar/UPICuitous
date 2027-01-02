@@ -5,6 +5,7 @@
  #include <windows.h>
 #endif
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 
 #include <array>
@@ -131,7 +132,7 @@ namespace
     {
         for (int c = 0; c < buffer.getNumChannels(); ++c)
             for (int i = 0; i < buffer.getNumSamples(); ++i)
-                if (buffer.getSample (c, i) != 0.0f)
+                if (! upic::exactlyEqual (buffer.getSample (c, i), 0.0f))
                     return false;
         return true;
     }
@@ -250,7 +251,7 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         };
         runtime.setDrawingTone (440.0, 1.0f);
         block();
-        const auto silence = [&] { return std::all_of (left.begin(), left.end(), [] (float a) { return a == 0.0f; }); };
+        const auto silence = [&] { return std::all_of (left.begin(), left.end(), [] (float a) { return upic::exactlyEqual (a, 0.0f); }); };
         check (silence(), "D11 drawing audition is silent before preparation");
         runtime.publishPreparation (runtime.requestPreparation());
         block();
@@ -285,7 +286,7 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
         block();
         runtime.stopDrawingTone();
         block();
-        check (peak() > 0.0f && left[480] == 0.0f,
+        check (peak() > 0.0f && upic::exactlyEqual (left[480], 0.0f),
                "D11 releasing a sounding tone fades it out within the block");
         runtime.setDrawingTone (440.0, 1.0f);
         runtime.invalidatePreparation();
@@ -339,7 +340,7 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                && SelfTestAccess::audioPreparationGeneration (mc) == 1,
                "R6.4 a message-thread preparation publishes one generation",
                juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
-        check (mc.getAudioSampleRate() == sr,
+        check (upic::exactlyEqual (mc.getAudioSampleRate(), sr),
                "R6.4 the preparation publishes the device's rate",
                juce::String (mc.getAudioSampleRate()));
 
@@ -427,7 +428,7 @@ void upic::runAudioRuntimeChecks (upic::SelfTest& t)
                && SelfTestAccess::audioPreparationGeneration (mc) == 2,
                "R6.4 two off-thread requests publish once, the newest",
                juce::String (SelfTestAccess::audioPreparationGeneration (mc)));
-        check (mc.getAudioSampleRate() == 96000.0,
+        check (upic::exactlyEqual (mc.getAudioSampleRate(), 96000.0),
                "R6.4 the stale preparation did not apply its rate",
                juce::String (mc.getAudioSampleRate()));
     }

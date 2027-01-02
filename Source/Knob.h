@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "UpicTheme.h"
 #include "ControlTheme.h"
@@ -100,7 +101,7 @@ public:
     void setDesignScale (float scale)
     {
         const float s = juce::jlimit (0.3f, 2.5f, scale);
-        if (designScale == s)
+        if (upic::exactlyEqual (designScale, s))
             return;
         designScale = s;
         repaint();

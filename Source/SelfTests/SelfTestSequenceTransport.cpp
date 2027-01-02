@@ -213,6 +213,7 @@ void upic::runSequenceTransportChecks (upic::SelfTest& t)
             case st::Control::Play:     sameWidgets = sameWidgets && w == seqPlayBtn; break;
             case st::Control::Loop:     sameWidgets = sameWidgets && w == seqLoopBtn; break;
             case st::Control::Open:     sameWidgets = sameWidgets && w == seqEditBtn; break;
+            case st::Control::count:
             default: break;
         }
     }

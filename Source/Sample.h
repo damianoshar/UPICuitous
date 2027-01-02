@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <cmath>
 #include <cstddef>
@@ -68,11 +69,11 @@ namespace upic
         bool operator== (const SampleSlot& other) const
         {
             return id == other.id && name == other.name
-                && sampleRate == other.sampleRate && data == other.data
-                && reversed == other.reversed && refFreq == other.refFreq
-                && level == other.level && gain == other.gain
+                && upic::exactlyEqual (sampleRate, other.sampleRate) && data == other.data
+                && reversed == other.reversed && upic::exactlyEqual (refFreq, other.refFreq)
+                && upic::exactlyEqual (level, other.level) && upic::exactlyEqual (gain, other.gain)
                 && loopStart == other.loopStart && loopEnd == other.loopEnd
-                && fadeInSec == other.fadeInSec && fadeOutSec == other.fadeOutSec;
+                && upic::exactlyEqual (fadeInSec, other.fadeInSec) && upic::exactlyEqual (fadeOutSec, other.fadeOutSec);
         }
 
         bool loaded() const

@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 #include "UserLibrary.h"
 #include "LibraryRepository.h"
@@ -694,7 +695,7 @@ bool MainComponent::convertAs (int op)
                     unique.reserve (table.size());
                     for (const auto& p : table)
                     {
-                        if (! unique.empty() && unique.back().x == p.x) unique.back() = p;
+                        if (! unique.empty() && upic::exactlyEqual (unique.back().x, p.x)) unique.back() = p;
                         else unique.push_back (p);
                     }
                     if ((int) unique.size() > upic::limits::kMaxTablePoints)
@@ -2738,9 +2739,9 @@ upic::GuerreroRecipe defaultGuerreroRecipe()
 bool sameEnvelopeRecipe (const upic::GuerreroEnvelopeRecipe& a,
                          const upic::GuerreroEnvelopeRecipe& b)
 {
-    return a.roughness == b.roughness && a.depth == b.depth
-        && a.freqLo == b.freqLo && a.freqHi == b.freqHi
-        && a.timeStart == b.timeStart && a.timeEnd == b.timeEnd
+    return upic::exactlyEqual (a.roughness, b.roughness) && a.depth == b.depth
+        && upic::exactlyEqual (a.freqLo, b.freqLo) && upic::exactlyEqual (a.freqHi, b.freqHi)
+        && upic::exactlyEqual (a.timeStart, b.timeStart) && upic::exactlyEqual (a.timeEnd, b.timeEnd)
         && a.allowDegenerateRangeExpansion == b.allowDegenerateRangeExpansion;
 }
 
@@ -2750,11 +2751,11 @@ bool sameRecipe (const upic::GuerreroRecipe& a, const upic::GuerreroRecipe& b)
         && a.generator == b.generator
         && sameEnvelopeRecipe (a.lower, b.lower)
         && sameEnvelopeRecipe (a.upper, b.upper)
-        && a.seed.roughness == b.seed.roughness && a.seed.depth == b.seed.depth
+        && upic::exactlyEqual (a.seed.roughness, b.seed.roughness) && a.seed.depth == b.seed.depth
         && a.lowerSeed == b.lowerSeed
         && a.upperSeed == b.upperSeed
         && a.seedSeed == b.seedSeed
-        && a.bpm == b.bpm
+        && upic::exactlyEqual (a.bpm, b.bpm)
         && a.frequencyPolicy == b.frequencyPolicy
         && a.pointsPolicy == b.pointsPolicy
         && a.maxPoints == b.maxPoints;
@@ -3249,7 +3250,7 @@ bool MainComponent::guerreroTargetUnchanged() const
 
     const auto& p = curPage();
     return (int) p.arcs.size() == guerreroTargetArcCount
-        && p.durationSec == guerreroTargetDuration;
+        && upic::exactlyEqual (p.durationSec, guerreroTargetDuration);
 }
 #endif
 

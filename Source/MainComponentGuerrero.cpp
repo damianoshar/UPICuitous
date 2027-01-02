@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 
 #if GUERRERO_INTEGRATION
@@ -53,6 +54,8 @@ namespace
                 return upic::projectCompositionForm (c, pageSeconds);
             case upic::GuerreroProjectionKind::events:
                 return upic::projectCompositionEvents (c, pageSeconds, std::nullopt, maxArcs);
+            case upic::GuerreroProjectionKind::none:
+            case upic::GuerreroProjectionKind::adopted:
             case upic::GuerreroProjectionKind::threads:
                 break;
         }
@@ -67,6 +70,8 @@ namespace
                 return "Project the Guerrero form";
             case upic::GuerreroProjectionKind::events:
                 return "Project the Guerrero events (approximate)";
+            case upic::GuerreroProjectionKind::none:
+            case upic::GuerreroProjectionKind::adopted:
             case upic::GuerreroProjectionKind::threads:
                 break;
         }
@@ -485,7 +490,7 @@ bool MainComponent::isStaleGuerreroBinding (const upic::GuerreroDocumentBinding&
         && binding.projection != (int) upic::GuerreroProjectionKind::adopted
         && (binding.documentIdentity != identity
             || binding.pageId != page.id
-            || binding.pageDurationSec != page.durationSec);
+            || ! upic::exactlyEqual (binding.pageDurationSec, page.durationSec));
 }
 
 int MainComponent::freezeGuerreroProjection (bool frozen)
@@ -548,7 +553,7 @@ int MainComponent::rebindGuerreroProjection()
             if (! binding.bound) continue;
             const bool projected = binding.projection != (int) upic::GuerreroProjectionKind::adopted;
             const bool matchesPage = ! projected
-                || (binding.pageId == page.id && binding.pageDurationSec == page.durationSec);
+                || (binding.pageId == page.id && upic::exactlyEqual (binding.pageDurationSec, page.durationSec));
             if (binding.documentIdentity == identity
                 && binding.documentRevision == guerreroDocument.revision() && matchesPage)
                 continue;
@@ -948,9 +953,9 @@ bool MainComponent::importGuerreroStation (const juce::URL& url)
     std::size_t count = 0;
     std::string error;
     const std::string label = "Import station";
-    const auto import = [&] (guerrero::Composition& score, std::string& reason)
+    const auto import = [&] (guerrero::Composition& composition, std::string& reason)
     {
-        return guerrero::station::importStationScore (text, filename, score, count, reason);
+        return guerrero::station::importStationScore (text, filename, composition, count, reason);
     };
     bool success = false;
     if (guerreroDocument.hasDocument())
@@ -959,12 +964,12 @@ bool MainComponent::importGuerreroStation (const juce::URL& url)
     }
     else
     {
-        guerrero::Composition score;
-        score.name = filename;
-        score.tempoMap = {{guerrero::RationalBeatTime {}, 120.0}};
-        success = import (score, error);
+        guerrero::Composition composition;
+        composition.name = filename;
+        composition.tempoMap = {{guerrero::RationalBeatTime {}, 120.0}};
+        success = import (composition, error);
         if (success)
-            guerreroDocument.setComposition (std::move (score), label);
+            guerreroDocument.setComposition (std::move (composition), label);
     }
     if (! success)
     {

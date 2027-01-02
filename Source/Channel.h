@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <array>
 #include <vector>
@@ -48,7 +49,7 @@ namespace upic
         bool operator== (const Channel& other) const
         {
             return id == other.id && name == other.name && colour == other.colour
-                && gain == other.gain && muted == other.muted && solo == other.solo
+                && upic::exactlyEqual (gain, other.gain) && muted == other.muted && solo == other.solo
                 && envelope == other.envelope;
         }
 

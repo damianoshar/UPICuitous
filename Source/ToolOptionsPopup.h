@@ -440,7 +440,7 @@ struct ToolOptionsPopup : juce::Component
         // every existing row's size and the card's fixed rectangle.
         const int gap = upic::ui_metrics::inlineGap;
 
-        auto placeRow = [&inner, labelW, rowH, gap] (juce::Label& label,
+        auto placeRow = [&] (juce::Label& label,
                                                      juce::Component& control)
         {
             auto row = inner.removeFromTop (rowH);

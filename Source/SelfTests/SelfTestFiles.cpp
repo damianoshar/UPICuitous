@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -504,7 +505,7 @@ void upic::runPieceStateChecks (upic::SelfTest& t)
                             ? (*arcs)[0].getProperty ("points", juce::var()).getArray()
                             : nullptr;
             check (pts != nullptr && pts->size() == 2
-                   && static_cast<double> ((*pts)[1].getProperty ("f", 0.0)) == 990.0,
+                   && upic::exactlyEqual (static_cast<double> ((*pts)[1].getProperty ("f", 0.0)), 990.0),
                    "the second snapshot has the new curve");
         }
 
@@ -596,9 +597,9 @@ void upic::runUntrustedPieceChecks (upic::SelfTest& t)
         }
 
         // the clamp helper itself never returns NaN
-        check (upic::limits::clampFinite (std::numeric_limits<double>::quiet_NaN (), 0.0, 1.0) == 0.0,
+        check (upic::exactlyEqual (upic::limits::clampFinite (std::numeric_limits<double>::quiet_NaN (), 0.0, 1.0), 0.0),
                "clampFinite turns NaN into the lower bound");
-        check (upic::limits::clampGain (99.0f) == upic::limits::kMaxMasterGain,
+        check (upic::exactlyEqual (upic::limits::clampGain (99.0f), upic::limits::kMaxMasterGain),
                "clampGain caps the master gain at the slider's top");
     }
 
@@ -845,7 +846,7 @@ void upic::runExportChecks (upic::SelfTest& t)
                 for (int ch = 0; ch < 2; ++ch)
                     for (int i = 0; i < back.getNumSamples(); ++i)
                         peak = std::max (peak, std::abs (back.getSample (ch, i)));
-                readable = r->numChannels == 2 && r->sampleRate == 44100.0
+                readable = r->numChannels == 2 && upic::exactlyEqual (r->sampleRate, 44100.0)
                         && r->lengthInSamples == 4410 && peak > 0.4f && peak <= 0.51f;
             }
         }
@@ -1335,7 +1336,7 @@ void upic::runLegacyFixtureChecks (upic::SelfTest& t)
            juce::String (legacyPage.arcs.size()) + " arc(s)");
 
     const double identityProbe = 2000.0;
-    check (legacyPage.placeInSpace (identityProbe, 0) == identityProbe,
+    check (upic::exactlyEqual (legacyPage.placeInSpace (identityProbe, 0), identityProbe),
            "legacy fixture: the old page keeps the exact identity frequency map",
            juce::String (legacyPage.placeInSpace (identityProbe, 0), 9) + " Hz");
 

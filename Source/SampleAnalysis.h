@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include <algorithm>
@@ -366,7 +367,7 @@ namespace upic
             const int seamFrame = (i + lengthSamples) % numSamples;
             const double seam = std::abs ((double) data[i] - (double) data[seamFrame]);
             if (distance < bestDistance
-                || (distance == bestDistance && seam < bestSeam))
+                || (upic::exactlyEqual (distance, bestDistance) && seam < bestSeam))
             {
                 bestDistance = distance;
                 bestSeam = seam;

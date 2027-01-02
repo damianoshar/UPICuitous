@@ -366,29 +366,29 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
     // piece can name the unity point of material it has not got yet.
     {
         auto host = std::make_unique<MainComponent> (true);
-        auto& mc = *host;
-        mc.setSize (1280, 800);
+        auto& testHost = *host;
+        testHost.setSize (1280, 800);
 
         const juce::String json =
             "{\"master\":1,\"pages\":[{\"duration\":4,\"nextArcId\":2,\"arcs\":["
             "{\"id\":1,\"mode\":1,\"sampleId\":1,\"intensity\":1,\"refFreq\":220,"
             "\"points\":[{\"t\":0,\"f\":220},{\"t\":4,\"f\":220}]}]}]}";
-        check (mc.loadFromVar (juce::JSON::parse (json)),
+        check (testHost.loadFromVar (juce::JSON::parse (json)),
                "U7i the piece whose material was never loaded opens");
 
-        SelfTestAccess::sampleMaterialMode (mc);
-        SelfTestAccess::setScoreLayer (mc, 1);   // why both: SelfTestSnapshotPublisher.cpp:1388-1398
-        SelfTestAccess::selectSampleSlot (mc, 0);
-        const int sid = SelfTestAccess::slotId (mc, 0);
+        SelfTestAccess::sampleMaterialMode (testHost);
+        SelfTestAccess::setScoreLayer (testHost, 1);   // why both: SelfTestSnapshotPublisher.cpp:1388-1398
+        SelfTestAccess::selectSampleSlot (testHost, 0);
+        const int sid = SelfTestAccess::slotId (testHost, 0);
 
-        const auto untouched = mc.pieceToVar();
+        const auto untouched = testHost.pieceToVar();
         // U7l: the file carries no "samples" entry, so the slot the rig selects is one the
         // reader pre-built - and since U7l it comes back with the Ref of the arc that plays
         // it (220.0), which the writer then carries as an empty entry, because
         // sampleSlotHasSettings (SampleCodec.h:65-78) counts a Ref that differs from a fresh
         // slot's as a setting of its own. The row's point stands: nothing the user wrote put
         // it there; the piece's own arc did.
-        const double slotRef0 = SelfTestAccess::slotRefFreq (mc, 0);
+        const double slotRef0 = SelfTestAccess::slotRefFreq (testHost, 0);
         const auto entry0 = slotEntry (untouched, sid);
         check (sid == 1 && std::abs (slotRef0 - 220.0) < 1e-6 && ! entry0.isVoid()
                    && entryFrames (entry0) == 0 && ! entryHasAudio (entry0),
@@ -397,11 +397,11 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
                    + (entry0.isVoid() ? juce::String ("no entry") : juce::String ("an entry")));
 
         const double want = 751.63;
-        SelfTestAccess::editRef (mc, want);
+        SelfTestAccess::editRef (testHost, want);
 
         // Written at all, and written as an empty slot: the fix carries the
         // settings, not a phantom take.
-        const auto tuned = mc.pieceToVar();
+        const auto tuned = testHost.pieceToVar();
         const auto entry = slotEntry (tuned, sid);
         check (! entry.isVoid()
                    && std::abs ((double) entry.getProperty ("ref", 0.0) - want) < 1e-3
@@ -448,21 +448,21 @@ void upic::runDocumentCharacterizationChecks (upic::SelfTest& t)
         // captured - the default the format hands an unwritten slot is not.
         {
             const double beforeDrag = 500.0;
-            SelfTestAccess::editRef (mc, beforeDrag);
-            const double held = SelfTestAccess::slotRefFreq (mc, 0);
-            SelfTestAccess::beginRefDrag (mc);
+            SelfTestAccess::editRef (testHost, beforeDrag);
+            const double held = SelfTestAccess::slotRefFreq (testHost, 0);
+            SelfTestAccess::beginRefDrag (testHost);
             for (int i = 1; i <= 4; ++i)
-                SelfTestAccess::editRef (mc, held + 40.0 * (double) i);
-            SelfTestAccess::endRefDrag (mc);
-            const double dragged = SelfTestAccess::slotRefFreq (mc, 0);
-            SelfTestAccess::undoPiece (mc);
-            check (std::abs (SelfTestAccess::slotRefFreq (mc, 0) - beforeDrag) < 1e-3
-                       && std::abs (SelfTestAccess::arcRefFreq (mc, 0, 1) - beforeDrag) < 1e-3,
+                SelfTestAccess::editRef (testHost, held + 40.0 * (double) i);
+            SelfTestAccess::endRefDrag (testHost);
+            const double dragged = SelfTestAccess::slotRefFreq (testHost, 0);
+            SelfTestAccess::undoPiece (testHost);
+            check (std::abs (SelfTestAccess::slotRefFreq (testHost, 0) - beforeDrag) < 1e-3
+                       && std::abs (SelfTestAccess::arcRefFreq (testHost, 0, 1) - beforeDrag) < 1e-3,
                    "U7i undoing a Ref drag on an empty slot takes the Ref back",
                    juce::String (dragged, 2) + " -> "
-                       + juce::String (SelfTestAccess::slotRefFreq (mc, 0), 2) + " (wanted "
+                       + juce::String (SelfTestAccess::slotRefFreq (testHost, 0), 2) + " (wanted "
                        + juce::String (beforeDrag, 2) + "), arc at "
-                       + juce::String (SelfTestAccess::arcRefFreq (mc, 0, 1), 2));
+                       + juce::String (SelfTestAccess::arcRefFreq (testHost, 0, 1), 2));
         }
     }
 

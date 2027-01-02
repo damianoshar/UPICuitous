@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -131,7 +132,7 @@ void upic::runFreqSpaceCodecChecks (upic::SelfTest& t)
             check (names (p).joinIntoString (",") == "x,hz",
                    "a point writes two keys",
                    names (p).joinIntoString (","));
-            check ((double) p.getProperty ("x", -1.0) == 0.0
+            check (upic::exactlyEqual ((double) p.getProperty ("x", -1.0), 0.0)
                    && std::abs ((double) p.getProperty ("hz", -1.0) - 220.0) < 1e-3,
                    "the point carries its frequency in Hz",
                    juce::String ((double) p.getProperty ("hz", -1.0)));
@@ -227,7 +228,7 @@ void upic::runFreqSpaceCodecChecks (upic::SelfTest& t)
             o->setProperty ("editable", true);
             o->setProperty ("points", pts);
             const auto d = decode (juce::var (o));
-            check (d.points.size() == 2 && d.points[0].x == 0.0f
+            check (d.points.size() == 2 && upic::exactlyEqual (d.points[0].x, 0.0f)
                    && std::abs (std::exp2 ((double) d.points[0].log2Hz) - 440.0) < 1e-2,
                    "a point with nothing in it is at the start, at 440 Hz",
                    juce::String ((int) d.points.size()));

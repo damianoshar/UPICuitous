@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 
 #include "SelfTest.h"
@@ -59,7 +60,7 @@ namespace
     {
         return a.size() == b.size()
                && std::equal (a.begin(), a.end(), b.begin(),
-                              [] (float x, float y) { return x == y; });
+                              [] (float x, float y) { return upic::exactlyEqual (x, y); });
     }
 }
 
@@ -92,7 +93,7 @@ void upic::runWaveformShapeChecks (upic::SelfTest& t)
             sawOk = sawOk && near (saw[(size_t) i],
                                    2.0f * (float) i / (float) n - 1.0f, 1.0e-6f);
             squareOk = squareOk
-                && square[(size_t) i] == (i < n / 2 ? 1.0f : -1.0f);
+                && upic::exactlyEqual (square[(size_t) i], (i < n / 2 ? 1.0f : -1.0f));
 
             const float p = (float) i / (float) n;
             const float expected = p < 0.25f ? p * 4.0f
@@ -161,11 +162,11 @@ void upic::runWaveformShapeChecks (upic::SelfTest& t)
 
         const auto silent = ws::additiveCycleNormalized (
             { { 0.0f, 0.0f }, { 0.0f, 0.0f } }, n);
-        check (maxAbs (silent) == 0.0f && allFinite (silent),
+        check (upic::exactlyEqual (maxAbs (silent), 0.0f) && allFinite (silent),
                "D16 a silent partial sum stays silent");
 
         const auto empty = ws::additiveCycleNormalized ({}, n);
-        check (maxAbs (empty) == 0.0f && allFinite (empty),
+        check (upic::exactlyEqual (maxAbs (empty), 0.0f) && allFinite (empty),
                "D16 an empty partial list makes a silent cycle");
 
         const auto built = ws::partialsFromLists (3, { 1.0f, 0.5f }, { 0.25f });
@@ -186,36 +187,36 @@ void upic::runWaveformShapeChecks (upic::SelfTest& t)
     // --- the whole-wave arithmetic ----------------------------------------
     {
         std::vector<float> s { 0.5f, -0.5f, 0.25f, -0.25f };
-        auto t = s;
-        check (ws::normalize (t) && near (maxAbs (t), 1.0f),
+        auto cycle = s;
+        check (ws::normalize (cycle) && near (maxAbs (cycle), 1.0f),
                "D16 Normalize scales the peak to full scale");
-        check (near (t[0], 1.0f) && near (t[1], -1.0f)
-               && near (t[2], 0.5f) && near (t[3], -0.5f),
+        check (near (cycle[0], 1.0f) && near (cycle[1], -1.0f)
+               && near (cycle[2], 0.5f) && near (cycle[3], -0.5f),
                "D16 Normalize keeps the cycle's shape");
 
-        t = s;
-        ws::invert (t);
-        check (near (t[0], -0.5f) && near (t[1], 0.5f)
-               && near (t[2], -0.25f) && near (t[3], 0.25f),
+        cycle = s;
+        ws::invert (cycle);
+        check (near (cycle[0], -0.5f) && near (cycle[1], 0.5f)
+               && near (cycle[2], -0.25f) && near (cycle[3], 0.25f),
                "D16 Invert flips every sample");
 
-        t = { 1.0f, 2.0f, 3.0f, 4.0f };
-        ws::reverse (t);
-        check (t[0] == 4.0f && t[1] == 3.0f && t[2] == 2.0f && t[3] == 1.0f,
+        cycle = { 1.0f, 2.0f, 3.0f, 4.0f };
+        ws::reverse (cycle);
+        check (upic::exactlyEqual (cycle[0], 4.0f) && upic::exactlyEqual (cycle[1], 3.0f) && upic::exactlyEqual (cycle[2], 2.0f) && upic::exactlyEqual (cycle[3], 1.0f),
                "D16 Reverse mirrors the cycle");
 
-        t = { 1.0f, 2.0f, 3.0f, 4.0f };
-        ws::removeDc (t);
-        bool meanZero = near (t[0], -1.5f) && near (t[1], -0.5f)
-                        && near (t[2], 0.5f) && near (t[3], 1.5f);
+        cycle = { 1.0f, 2.0f, 3.0f, 4.0f };
+        ws::removeDc (cycle);
+        bool meanZero = near (cycle[0], -1.5f) && near (cycle[1], -0.5f)
+                        && near (cycle[2], 0.5f) && near (cycle[3], 1.5f);
         double sum = 0.0;
-        for (auto v : t) sum += (double) v;
+        for (auto v : cycle) sum += (double) v;
         meanZero = meanZero && std::abs (sum) < 1.0e-5;
         check (meanZero, "D16 Remove DC subtracts the cycle's mean");
 
-        t = { 0.0f, 1.0f, 4.0f };
-        ws::smooth (t, 1);
-        check (near (t[0], 1.25f) && near (t[1], 1.5f) && near (t[2], 2.25f),
+        cycle = { 0.0f, 1.0f, 4.0f };
+        ws::smooth (cycle, 1);
+        check (near (cycle[0], 1.25f) && near (cycle[1], 1.5f) && near (cycle[2], 2.25f),
                "D16 Smooth is the wrap-around weighted mean");
 
         // Silence and empty buffers are never a division by zero.
@@ -235,9 +236,9 @@ void upic::runWaveformShapeChecks (upic::SelfTest& t)
         ws::applyWholeWave (emptyBuffer, ws::WholeWave::Smooth);
         check (emptyBuffer.empty(), "D16 the whole-wave commands accept an empty buffer");
 
-        t = { 1.0f, 2.0f, 3.0f };
-        ws::applyWholeWave (t, ws::WholeWave::Smooth);
-        check (near (t[0], 1.984375f) && near (t[1], 2.0f) && near (t[2], 2.015625f),
+        cycle = { 1.0f, 2.0f, 3.0f };
+        ws::applyWholeWave (cycle, ws::WholeWave::Smooth);
+        check (near (cycle[0], 1.984375f) && near (cycle[1], 2.0f) && near (cycle[2], 2.015625f),
                "D16 the Smooth command is the editor's three passes");
     }
 

@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 #include <atomic>
 #include <cmath>
@@ -1324,7 +1325,7 @@ void MainComponent::applyTransportGain (float* const* scoreChannels, int channel
         transportSeenState = (int) state;
         const float target = (state == TransportState::starting
                            || state == TransportState::playing) ? 1.0f : 0.0f;
-        if (target != transportGain)
+        if (! upic::exactlyEqual (target, transportGain))
         {
             transportRampFrom = transportGain;
             transportRampTo = target;
@@ -1935,15 +1936,15 @@ void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, d
         return;
 
     const auto& samples = *snap->samples;
-    const int channels = juce::jmax (1, snap->channels);
-    const auto frameCount = (std::int64_t) (samples.size() / (size_t) channels);
+    const int channelCount = juce::jmax (1, snap->channels);
+    const auto frameCount = (std::int64_t) (samples.size() / (size_t) channelCount);
     if (frameCount <= 0)
         return;
 
     const double sourceRate = snap->sampleRate > 0.0 ? snap->sampleRate : sampleRate;
     const double step = sampleRate > 0.0 ? sourceRate / sampleRate : 1.0;
     const int chL = 0;
-    const int chR = channels > 1 ? 1 : 0;
+    const int chR = channelCount > 1 ? 1 : 0;
     const float gain = masterSmoothed;
     double pos = labPlaybackCursorFrames;
 
@@ -1967,10 +1968,10 @@ void MainComponent::mixLabPlayback (float* left, float* right, int numSamples, d
         const auto i0 = (std::int64_t) pos;
         const double frac = pos - (double) i0;
         const auto i1 = snap->repeat ? (i0 + 1) % frameCount : juce::jmin (i0 + 1, frameCount - 1);
-        const float aL = samples[(size_t) (i0 * channels + chL)];
-        const float bL = samples[(size_t) (i1 * channels + chL)];
-        const float aR = samples[(size_t) (i0 * channels + chR)];
-        const float bR = samples[(size_t) (i1 * channels + chR)];
+        const float aL = samples[(size_t) (i0 * channelCount + chL)];
+        const float bL = samples[(size_t) (i1 * channelCount + chL)];
+        const float aR = samples[(size_t) (i0 * channelCount + chR)];
+        const float bR = samples[(size_t) (i1 * channelCount + chR)];
         left[i] += (aL + (bL - aL) * (float) frac) * gain;
         if (right != nullptr)
             right[i] += (aR + (bR - aR) * (float) frac) * gain;

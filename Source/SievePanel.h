@@ -273,6 +273,7 @@ namespace upic::sieve_panel
                        "Off leaves the times free.\n"
                        "GLOBAL: a sieve zone can set its own time grid,\n"
                        "which applies inside the zone.";
+            case Control::count:
             default:
                 return "";
         }

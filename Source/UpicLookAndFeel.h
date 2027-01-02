@@ -21,6 +21,7 @@
 // owns the widgets' behaviour - what is painted, and how.
 //==============================================================================
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "Knob.h"
 #include "TypeTheme.h"   // R5.26: the app's typography, at an edge of its own
@@ -392,7 +393,7 @@ namespace upic
         struct ButtonCaptionLayout
         {
             juce::Rectangle<int> area;       // the caption's own room
-            juce::Font font;                  // the font the caption is drawn in
+            juce::Font font { juce::FontOptions {} }; // the font the caption is drawn in
             bool ellipsized = false;          // the caption does not fit
             bool iconBeside = false;          // the icon sits left of the caption
             int iconX = 0, iconSize = 0;      // the icon's place (iconBeside)
@@ -688,7 +689,7 @@ namespace upic
             juce::FontOptions opt (f.getHeight() * uiScale);
             if (f.getTypefaceName() != juce::Font::getDefaultSansSerifFontName())
                 opt = opt.withName (f.getTypefaceName());
-            if (f.getExtraKerningFactor() != 0.0f)
+            if (! upic::exactlyEqual (f.getExtraKerningFactor(), 0.0f))
                 opt = opt.withKerningFactor (f.getExtraKerningFactor());
             return withDefaultMetrics (opt);
         }

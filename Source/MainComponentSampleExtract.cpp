@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 #include "PitchContour.h"
 #include "UpicButtonIcons.h"   // U11: the pass that names a panel built on demand
@@ -178,7 +179,7 @@ void MainComponent::showPitchTraceDialog()
             const juce::ScopedLock lock (safe->dataLock);
             if (choice.index >= safe->sampleSlots.size()
                 || safe->sampleSlots[choice.index].data != choice.data.lock()
-                || safe->sampleSlots[choice.index].sampleRate != choice.rate)
+                || ! upic::exactlyEqual (safe->sampleSlots[choice.index].sampleRate, choice.rate))
             {
                 safe->flash ("The selected sample changed. Open the pitch trace again.");
                 return;
@@ -215,7 +216,7 @@ void MainComponent::startPitchTrace (size_t slotIndex, double start, double end,
     }
     const auto rate = sample.sampleRate;
     const int size = sample.totalFrames();
-    const auto bytes = (std::uint64_t) size * sample.data->getNumChannels() * sizeof (float);
+    const auto bytes = (std::uint64_t) size * (std::uint64_t) sample.data->getNumChannels() * sizeof (float);
     if (bytes > upic::limits::kMaxTotalSampleBytes)
     {
         flash ("The selected sample exceeds the sample memory limit");
@@ -229,7 +230,7 @@ void MainComponent::startPitchTrace (size_t slotIndex, double start, double end,
     }
     if (! std::isfinite (minHz) || ! std::isfinite (maxHz) || minHz < 20.0 || maxHz <= minHz
         || maxHz > std::min (8000.0, rate * 0.4) || ! std::isfinite (smoothing)
-        || smoothing < 0.0 || smoothing > 8.0 || std::floor (smoothing) != smoothing
+        || smoothing < 0.0 || smoothing > 8.0 || ! upic::exactlyEqual (std::floor (smoothing), smoothing)
         || ! std::isfinite (silenceDb) || silenceDb < -100.0 || silenceDb > 0.0)
     {
         flash ("Check the pitch limits, smoothing (0 to 8), and silence threshold (-100 to 0 dBFS)");
@@ -249,8 +250,8 @@ void MainComponent::startPitchTrace (size_t slotIndex, double start, double end,
         const auto current = safe->curPage().frame();
         const auto source = data.lock();
         return source && slotIndex < safe->sampleSlots.size() && safe->sampleSlots[slotIndex].data == source
-            && safe->sampleSlots[slotIndex].sampleRate == rate && current.duration == frame.duration
-            && current.pitchLo == frame.pitchLo && current.pitchHi == frame.pitchHi;
+            && upic::exactlyEqual (safe->sampleSlots[slotIndex].sampleRate, rate) && upic::exactlyEqual (current.duration, frame.duration)
+            && upic::exactlyEqual (current.pitchLo, frame.pitchLo) && upic::exactlyEqual (current.pitchHi, frame.pitchHi);
     };
     startJob ("Tracing pitch", [sampleData = std::move (sample.data), rate, first, count, options, frame, result] (Job& job)
     {

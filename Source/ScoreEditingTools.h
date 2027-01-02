@@ -21,6 +21,7 @@
 // tool is active. The right button is a tool's business (the arc's menu,
 // except with the Zone tool, which has its own).
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include <algorithm>
@@ -730,7 +731,7 @@ namespace upic
                     for (auto& point : points)
                     {
                         const auto updated = transform.apply (point, frame);
-                        changed = changed || updated.t != point.t || updated.freq != point.freq;
+                        changed = changed || ! upic::exactlyEqual (updated.t, point.t) || ! upic::exactlyEqual (updated.freq, point.freq);
                         point = updated;
                     }
                     if (changed) preview.emplace (id, std::move (points));
@@ -760,9 +761,9 @@ namespace upic
                     if (it == editor.moveStartMap.end()) continue;
                     if (a.points.size() != it->second.size()) return true;
                     for (size_t i = 0; i < a.points.size(); ++i)
-                        if (a.points[i].t != it->second[i].t
-                            || a.points[i].freq != it->second[i].freq
-                            || a.points[i].i != it->second[i].i) return true;
+                        if (! upic::exactlyEqual (a.points[i].t, it->second[i].t)
+                            || ! upic::exactlyEqual (a.points[i].freq, it->second[i].freq)
+                            || ! upic::exactlyEqual (a.points[i].i, it->second[i].i)) return true;
                 }
                 return false;
             }
@@ -925,8 +926,8 @@ namespace upic
 
                 const juce::ScopedLock modelSl (editor.modelLock != nullptr ? *editor.modelLock : editor.dummyLock);
                 if (auto* z = editor.findZone (editor.zoneDragId))
-                    return z->t0 != editor.zoneDragT0 || z->t1 != editor.zoneDragT1
-                        || z->f0 != editor.zoneDragF0 || z->f1 != editor.zoneDragF1;
+                    return ! upic::exactlyEqual (z->t0, editor.zoneDragT0) || ! upic::exactlyEqual (z->t1, editor.zoneDragT1)
+                        || ! upic::exactlyEqual (z->f0, editor.zoneDragF0) || ! upic::exactlyEqual (z->f1, editor.zoneDragF1);
                 return false;
             }
 
@@ -1669,8 +1670,8 @@ namespace upic
 
             Changes translated (double dt, double octaves, float di) const
             {
-                if (! editor.page || (dt == 0.0 && octaves == 0.0 && di == 0.0f)) return {};
-                if (dt != 0.0)
+                if (! editor.page || (upic::exactlyEqual (dt, 0.0) && upic::exactlyEqual (octaves, 0.0) && upic::exactlyEqual (di, 0.0f))) return {};
+                if (! upic::exactlyEqual (dt, 0.0))
                 {
                     constexpr double spacing = 1.0e-6;
                     double lo = std::min (0.0, dt), hi = std::max (0.0, dt);
@@ -1702,10 +1703,10 @@ namespace upic
                 {
                     auto updated = point;
                     updated.t += dt;
-                    if (octaves != 0.0)
+                    if (! upic::exactlyEqual (octaves, 0.0))
                         updated.freq = juce::jlimit (editor.page->pitchLo, editor.page->pitchHi, point.freq * pitchScale);
-                    if (di != 0.0f) updated.i = juce::jlimit (0.0f, 1.0f, point.i + di);
-                    if (updated.t != point.t || updated.freq != point.freq || updated.i != point.i)
+                    if (! upic::exactlyEqual (di, 0.0f)) updated.i = juce::jlimit (0.0f, 1.0f, point.i + di);
+                    if (! upic::exactlyEqual (updated.t, point.t) || ! upic::exactlyEqual (updated.freq, point.freq) || ! upic::exactlyEqual (updated.i, point.i))
                         changes.emplace (ref, updated);
                 });
                 return changes;
@@ -1806,7 +1807,7 @@ namespace upic
                     }
                     else
                         updated.i = 1.0f;
-                    if (updated.freq != point.freq || updated.i != point.i) changes.emplace (ref, updated);
+                    if (! upic::exactlyEqual (updated.freq, point.freq) || ! upic::exactlyEqual (updated.i, point.i)) changes.emplace (ref, updated);
                 });
                 return changes;
             }
@@ -1832,12 +1833,12 @@ namespace upic
                 const double time = editor.xToTime (pos.x);
                 const auto generation = ++menuGeneration;
                 menu.showMenuAsync (juce::PopupMenu::Options(), [safe = juce::Component::SafePointer<ScoreEditor> (&editor),
-                                                                 generation, segment, time, ranges = std::move (ranges)] (int item)
+                                                                 generation, segment, time, capturedRanges = std::move (ranges)] (int item)
                 {
                     if (safe == nullptr || safe->getTool() != ScoreEditor::Points) return;
                     auto& self = *safe->pointsTool;
                     if (self.menuGeneration != generation) return;
-                    if (safe->applyBeautify (item, &ranges)) return;
+                    if (safe->applyBeautify (item, &capturedRanges)) return;
                     if (item == 1) self.insert (segment, time);
                     if (item == 2) self.deletePoints();
                     if (item == 3) self.applyChanges (self.menuChanges (true), "Smooth points");

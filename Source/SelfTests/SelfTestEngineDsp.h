@@ -43,17 +43,17 @@ void upic::runDspChecks (upic::SelfTest& t)
             a.points.push_back({ (double) i * 0.02, 110.0 + (double) i * 0.5 });
 
         // the reference: the linear scan the binary search replaced
-        auto linearFreqAt = [&a] (double t) -> double
+        auto linearFreqAt = [&a] (double timeSec) -> double
         {
-            if (t <= a.points.front().t) return a.points.front().freq;
-            if (t >= a.points.back().t)  return a.points.back().freq;
+            if (timeSec <= a.points.front().t) return a.points.front().freq;
+            if (timeSec >= a.points.back().t)  return a.points.back().freq;
             for (size_t i = 1; i < a.points.size(); ++i)
-                if (t <= a.points[i].t)
+                if (timeSec <= a.points[i].t)
                 {
                     const double t0 = a.points[i-1].t, f0 = a.points[i-1].freq;
                     const double t1 = a.points[i].t,   f1 = a.points[i].freq;
                     if (t1 <= t0) return f1;
-                    const double f = (t - t0) / (t1 - t0);
+                    const double f = (timeSec - t0) / (t1 - t0);
                     const double l0 = std::log2(juce::jmax(1.0, f0));
                     const double l1 = std::log2(juce::jmax(1.0, f1));
                     return std::pow(2.0, l0 + (l1 - l0) * f);
@@ -75,16 +75,16 @@ void upic::runDspChecks (upic::SelfTest& t)
         for (int i = 0; i < 500; ++i)
             e.points.push_back({ (float) i * 0.002f, (float) (i % 100) / 100.0f });
 
-        auto linearValueAt = [&e] (float t) -> float
+        auto linearValueAt = [&e] (float timeSec) -> float
         {
-            if (t <= e.points.front().x) return e.points.front().y;
+            if (timeSec <= e.points.front().x) return e.points.front().y;
             for (size_t i = 1; i < e.points.size(); ++i)
-                if (t <= e.points[i].x)
+                if (timeSec <= e.points[i].x)
                 {
                     const float x0 = e.points[i-1].x, y0 = e.points[i-1].y;
                     const float x1 = e.points[i].x,   y1 = e.points[i].y;
                     if (x1 <= x0) return y1;
-                    const float f = (t - x0) / (x1 - x0);
+                    const float f = (timeSec - x0) / (x1 - x0);
                     return y0 + (y1 - y0) * f;
                 }
             return e.points.back().y;
@@ -309,7 +309,7 @@ void upic::runDspChecks (upic::SelfTest& t)
         // phase-vocoder voice needs two analysis windows before its first
         // output, longer than a scrub preview block; the engine pre-rolls
         // scrub voices so dragging is not silent.
-        auto scrubBlockPeak = [&](double t) {
+        auto scrubBlockPeak = [&](double timeSec) {
             upic::Page pg; pg.durationSec = 4.0;
             upic::Arc a; a.id = 1; a.mode = 1; a.sampleId = 1; a.refFreq = 220.0;
             a.intensity = 1.0f;
@@ -323,7 +323,7 @@ void upic::runDspChecks (upic::SelfTest& t)
             eng.setScrubPreview(true);
             const int block = 512;
             juce::AudioBuffer<float> b(2, block); b.clear();
-            eng.render(pg, t, waves, envs, withSlotRef (slots, 220.0),
+            eng.render(pg, timeSec, waves, envs, withSlotRef (slots, 220.0),
                        b.getWritePointer(0), b.getWritePointer(1),
                        block, 1.0f, 1.0);
             float pk = 0.0f;

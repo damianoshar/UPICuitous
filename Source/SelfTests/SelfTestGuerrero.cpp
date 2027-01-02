@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -848,9 +849,9 @@ void upic::runGuerreroChecks (SelfTest& t)
         {
             auto pv = upic::guerreroio::toVar (prov);
             auto recipe = pv.getProperty ("recipe", juce::var());
-            auto lower = recipe.getProperty ("lower", juce::var());
-            if (auto* lo = lower.getDynamicObject()) lo->setProperty ("depth", 4.5);
-            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lower);
+            auto lowerBound = recipe.getProperty ("lower", juce::var());
+            if (auto* lo = lowerBound.getDynamicObject()) lo->setProperty ("depth", 4.5);
+            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lowerBound);
             if (auto* o = pv.getDynamicObject()) o->setProperty ("recipe", recipe);
 
             const auto bad = upic::guerreroio::fromVar (pv);
@@ -873,10 +874,10 @@ void upic::runGuerreroChecks (SelfTest& t)
         {
             auto pv = upic::guerreroio::toVar (prov);
             auto recipe = pv.getProperty ("recipe", juce::var());
-            auto lower = recipe.getProperty ("lower", juce::var());
-            if (auto* lo = lower.getDynamicObject())
+            auto lowerBound = recipe.getProperty ("lower", juce::var());
+            if (auto* lo = lowerBound.getDynamicObject())
                 lo->setProperty ("depth", (juce::int64) 4294967300);      // wraps to 4
-            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lower);
+            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lowerBound);
             if (auto* o = pv.getDynamicObject()) o->setProperty ("recipe", recipe);
             const auto bad = upic::guerreroio::fromVar (pv);
             t.check (! bad.recipeValid && bad.malformed,
@@ -908,23 +909,23 @@ void upic::runGuerreroChecks (SelfTest& t)
         {
             auto pv = upic::guerreroio::toVar (prov);
             auto recipe = pv.getProperty ("recipe", juce::var());
-            auto lower = recipe.getProperty ("lower", juce::var());
-            if (auto* lo = lower.getDynamicObject())
+            auto lowerBound = recipe.getProperty ("lower", juce::var());
+            if (auto* lo = lowerBound.getDynamicObject())
             {
                 lo->setProperty ("freqLo", 440.0);
                 lo->setProperty ("freqHi", 440.0);
                 lo->setProperty ("expandDegenerate", false);
             }
-            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lower);
+            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lowerBound);
             if (auto* o = pv.getDynamicObject()) o->setProperty ("recipe", recipe);
 
             const auto rejected = upic::guerreroio::fromVar (pv);
             t.check (! rejected.recipeValid,
                      "Guerrero: a zero-width range without expansion is rejected");
 
-            if (auto* lo = lower.getDynamicObject())
+            if (auto* lo = lowerBound.getDynamicObject())
                 lo->setProperty ("expandDegenerate", true);
-            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lower);
+            if (auto* ro = recipe.getDynamicObject()) ro->setProperty ("lower", lowerBound);
             if (auto* o = pv.getDynamicObject()) o->setProperty ("recipe", recipe);
             const auto accepted = upic::guerreroio::fromVar (pv);
             t.check (accepted.recipeValid,
@@ -1253,7 +1254,7 @@ void upic::runGuerreroChecks (SelfTest& t)
     // cases pin that contract: unrelated seeds, seeds above INT64_MAX, an
     // out-of-range seed, and numbers that a fixed decimal format would truncate.
     {
-        auto recipeWith = [] (uint64_t lower, uint64_t upper, uint64_t seed,
+        auto recipeWith = [] (uint64_t lowerBound, uint64_t upperBound, uint64_t seedValue,
                               double bpm, double rough)
         {
             upic::GuerreroRecipe r;
@@ -1268,9 +1269,9 @@ void upic::runGuerreroChecks (SelfTest& t)
             r.upper.freqHi = 1760.0;
             r.seed.roughness = 0.55;
             r.seed.depth     = 7;
-            r.lowerSeed = lower;
-            r.upperSeed = upper;
-            r.seedSeed  = seed;
+            r.lowerSeed = lowerBound;
+            r.upperSeed = upperBound;
+            r.seedSeed  = seedValue;
             r.bpm = bpm;
             r.maxPoints = 1000;
             return r;
@@ -1344,7 +1345,7 @@ void upic::runGuerreroChecks (SelfTest& t)
         t.check (degDlg.collect (degOut, err),
                  "Guerrero dialog: a saved zero-width recipe with expansion stays valid", err);
         t.check (degOut.lower.allowDegenerateRangeExpansion
-                     && degOut.lower.freqHi == degOut.lower.freqLo,
+                     && upic::exactlyEqual (degOut.lower.freqHi, degOut.lower.freqLo),
                  "Guerrero dialog: the expansion flag survives the round trip");
     }
 
@@ -1535,7 +1536,7 @@ void upic::runGuerreroChecks (SelfTest& t)
             m127.setSize (1280, 800);
             std::vector<int> i127;
             m127.insertGuerreroArcs ({ ia127 }, "127 bpm", &i127);
-            const int id127 = i127.empty() ? -1 : i127.front();
+            check (! i127.empty() && i127.front() > 0, "Guerrero: the 127 BPM arc has a host ID");
 
             // Round-trip through a real file, exactly as a user would.
             const auto text = juce::JSON::toString (m127.pieceToVar(), false);
@@ -1813,7 +1814,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         juce::String err;
         t.check (dlg.collect (out, err),
                  "Guerrero dialog: a saved 0.5 BPM / 1000 point recipe stays editable", err);
-        t.check (out.bpm == 0.5 && out.maxPoints == 1000 && out.lower.depth == 20,
+        t.check (upic::exactlyEqual (out.bpm, 0.5) && out.maxPoints == 1000 && out.lower.depth == 20,
                  "Guerrero dialog: those saved values survive the round trip");
     }
 
@@ -1828,7 +1829,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         juce::String err;
         t.check (! dlg.collect (out, err),
                  "Guerrero dialog: an underflowing number is rejected");
-        t.check (out.lower.roughness == 0.35,
+        t.check (upic::exactlyEqual (out.lower.roughness, 0.35),
                  "Guerrero dialog: the rejected underflow leaves the value intact");
     }
 
@@ -1915,7 +1916,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         juce::String err;
         t.check (dlg.collect (edited, err),
                  "Guerrero dialog: edited values are accepted", err);
-        t.check (edited.lower.roughness == 0.42,
+        t.check (upic::exactlyEqual (edited.lower.roughness, 0.42),
                  "Guerrero dialog: the edited roughness reaches the recipe");
         t.check (edited.upperSeed == 12345u,
                  "Guerrero dialog: the edited seed reaches the recipe");
@@ -2009,7 +2010,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
             const juce::var piece = mcS.pieceToVar();
             findGuerreroProvenance (piece, id, after);
         }
-        t.check (after.recipe.bpm == 0.5 && after.recipe.maxPoints == 2000
+        t.check (upic::exactlyEqual (after.recipe.bpm, 0.5) && after.recipe.maxPoints == 2000
                      && after.recipe.lower.depth == 20,
                  "Guerrero: the non-default recipe is stored");
         t.check (after.geometryHash != hashBefore,
@@ -2023,7 +2024,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
             const juce::var piece = mcS.pieceToVar();
             findGuerreroProvenance (piece, id, undone);
         }
-        t.check (undone.recipe.bpm == ordinary.bpm && undone.geometryHash == hashBefore,
+        t.check (upic::exactlyEqual (undone.recipe.bpm, ordinary.bpm) && undone.geometryHash == hashBefore,
                  "Guerrero: undo restores the ordinary recipe and geometry");
 
         mcS.redo();
@@ -2032,7 +2033,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
             const juce::var piece = mcS.pieceToVar();
             findGuerreroProvenance (piece, id, redone);
         }
-        t.check (redone.recipe.bpm == 0.5,
+        t.check (upic::exactlyEqual (redone.recipe.bpm, 0.5),
                  "Guerrero: redo restores the non-default recipe");
     }
 
@@ -2224,7 +2225,7 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
                          && pageShape (other, replacementArcs, replacementDur),
                      "Guerrero: both pieces expose their first page");
         }
-        t.check (originalArcs == replacementArcs && originalDur == replacementDur,
+        t.check (originalArcs == replacementArcs && upic::exactlyEqual (originalDur, replacementDur),
                  "Guerrero: the replacement matches the page arc count and duration",
                  juce::String (originalArcs) + "/" + juce::String (originalDur, 3)
                      + " vs " + juce::String (replacementArcs) + "/" + juce::String (replacementDur, 3));
@@ -2508,7 +2509,7 @@ void upic::runGuerreroDocumentChecks (SelfTest& t)
 void upic::runGuerreroScheduleChecks (SelfTest& t)
 {
 #if GUERRERO_INTEGRATION
-    auto note = [] (std::int64_t id, std::int64_t voice,
+    auto note = [] (decltype (guerrero::MusicalEvent::id) id, decltype (guerrero::MusicalEvent::voiceId) voice,
                     std::int64_t startNum, std::int64_t startDen,
                     std::int64_t durNum, std::int64_t durDen,
                     bool rest, double hz)
@@ -2832,7 +2833,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
             &liveSnap, nullptr, true, 100,
             audio.getWritePointer (0), audio.getWritePointer (1));
 
-        t.check (! produced && audio.getMagnitude (0, 0, 100) == 0.0f,
+        t.check (! produced && upic::exactlyEqual (audio.getMagnitude (0, 0, 100), 0.0f),
                  "Scheduled Live: a note starting without input is silent");
     }
 
@@ -2850,7 +2851,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         abi.configure = [] (gendyn_oscillator* handle, int, float, float, float hz)
         {
             reinterpret_cast<TestOscillator*> (handle)->frequency = hz;
-            return hz == 450.0f ? 1 : 0;
+            return upic::exactlyEqual (hz, 450.0f) ? 1 : 0;
         };
         abi.reset = [] (gendyn_oscillator* handle, std::uint32_t seed)
         {
@@ -2878,9 +2879,9 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
             oscillator->setFrequency (20000.0);
             oscillator->reset (7);
             for (unsigned i = 0; i < 160; ++i)
-                continuous = (oscillator->nextSample() == (float) ((i + 7) % 128) / 128.0f) && continuous;
+                continuous = (upic::exactlyEqual (oscillator->nextSample(), (float) ((i + 7) % 128) / 128.0f)) && continuous;
             oscillator->reset (7);
-            continuous = continuous && oscillator->nextSample() == 7.0f / 128.0f;
+            continuous = continuous && upic::exactlyEqual (oscillator->nextSample(), 7.0f / 128.0f);
         }
         t.check (continuous, "GENDYN C ABI: retune bounds, seeded reset and block continuity");
     }
@@ -3009,7 +3010,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         output.fill (0.0f);
         const bool missingProduced = renderer->render (&live, nullptr, true, sampleCount,
                                                        output.data(), nullptr);
-        t.check (! missingProduced && std::all_of (output.begin(), output.end(), [] (float x) { return x == 0.0f; }),
+        t.check (! missingProduced && std::all_of (output.begin(), output.end(), [] (float x) { return upic::exactlyEqual (x, 0.0f); }),
                  "Scheduled Live: disconnected input is silent");
     }
 
@@ -3042,7 +3043,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         bank.envelopes.push_back (flatZero);
 
         auto render = [&schedule] (const upic::GuerreroHostMaterial& material,
-                                   const ModelSnapshot& bank,
+                                   const ModelSnapshot& voiceBank,
                                    juce::AudioBuffer<float>& out)
         {
             upic::GuerreroScheduleSnapshot snap;
@@ -3053,7 +3054,7 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
             upic::GuerreroEventRenderer renderer;
             renderer.prepare (1000.0);
             out.clear();
-            renderer.render (&snap, &bank, true, 100,
+            renderer.render (&snap, &voiceBank, true, 100,
                              out.getWritePointer (0), out.getWritePointer (1));
         };
 
@@ -3193,11 +3194,11 @@ void upic::runGuerreroScheduleChecks (SelfTest& t)
         // A PM arc is only selectable on the PM layer - the score filters the
         // selection by the material layer, as the R5.10 checks do it.
         std::function<juce::Component* (juce::Component&, const juce::String&)> findByName =
-            [&findByName] (juce::Component& c, const juce::String& n) -> juce::Component*
+            [&findByName] (juce::Component& child, const juce::String& n) -> juce::Component*
         {
-            if (c.getName() == n) return &c;
-            for (int i = 0; i < c.getNumChildComponents(); ++i)
-                if (auto* r = findByName (*c.getChildComponent (i), n)) return r;
+            if (child.getName() == n) return &child;
+            for (int i = 0; i < child.getNumChildComponents(); ++i)
+                if (auto* r = findByName (*child.getChildComponent (i), n)) return r;
             return nullptr;
         };
 
@@ -3709,9 +3710,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
     // --- the Layers tab is editable ----------------------------------------
     {
         upic::GuerreroDocument doc;
-        guerrero::Composition seed;
-        seed.name = "layer edits";
-        doc.setComposition (seed);
+        guerrero::Composition seedValue;
+        seedValue.name = "layer edits";
+        doc.setComposition (seedValue);
 
         upic::GuerreroWorkbench wb;
         wb.setDocument (&doc);
@@ -3879,14 +3880,14 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             t.check (bindingOfFirstArc (piece, readBack) && readBack.bound
                          && readBack.documentIdentity == binding.documentIdentity
                          && readBack.pageId == staleMc.pageForTest().id
-                         && readBack.pageDurationSec == staleMc.pageForTest().durationSec,
+                         && upic::exactlyEqual (readBack.pageDurationSec, staleMc.pageForTest().durationSec),
                      "Guerrero stale: the document and page binding survive the save");
             auto legacy = upic::guerreroio::bindingToVar (readBack);
             legacy.getDynamicObject()->removeProperty ("pageId");
             legacy.getDynamicObject()->removeProperty ("pageDuration");
             const auto imported = upic::guerreroio::bindingFromVar (legacy);
             t.check (imported.bound && imported.documentIdentity == binding.documentIdentity
-                         && imported.pageId == 0 && imported.pageDurationSec == 0.0,
+                         && imported.pageId == 0 && upic::exactlyEqual (imported.pageDurationSec, 0.0),
                      "Guerrero stale: a legacy binding retains its document link");
         }
 
@@ -3966,7 +3967,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             const auto stamped = std::find_if (page.arcs.begin(), page.arcs.end(), [&page] (const auto& arc)
             {
                 return arc.documentBinding.bound && arc.documentBinding.pageId == page.id
-                    && arc.documentBinding.pageDurationSec == page.durationSec;
+                    && upic::exactlyEqual (arc.documentBinding.pageDurationSec, page.durationSec);
             });
             t.check (stamped != page.arcs.end(),
                      "Guerrero multi-page re-bake: the refreshed arc records its page and edited duration");
@@ -4258,40 +4259,40 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         // Two more MainComponents would overflow this function's stack frame;
         // they live on the heap like the other large fixtures.
         auto mcHolder = std::make_unique<MainComponent>();
-        auto& mc = *mcHolder;
-        mc.setSize (1280, 800);
-        mc.setGuerreroCompositionForTest (c);
-        t.check (mc.projectGuerreroCompositionForTest() == 1,
+        auto& testHost = *mcHolder;
+        testHost.setSize (1280, 800);
+        testHost.setGuerreroCompositionForTest (c);
+        t.check (testHost.projectGuerreroCompositionForTest() == 1,
                  "Guerrero freeze: the projection is inserted");
 
         guerrero::Composition changed = c;
         changed.name = "freeze-changed";
-        mc.setGuerreroCompositionForTest (changed);
-        t.check (mc.staleGuerreroArcCount() == 1,
+        testHost.setGuerreroCompositionForTest (changed);
+        t.check (testHost.staleGuerreroArcCount() == 1,
                  "Guerrero freeze: the changed document makes it stale");
 
-        const int frozenChanged = mc.freezeGuerreroProjectionForTest (true);
-        const int frozenStale = mc.staleGuerreroArcCount();
+        const int frozenChanged = testHost.freezeGuerreroProjectionForTest (true);
+        const int frozenStale = testHost.staleGuerreroArcCount();
         t.check (frozenChanged == 1 && frozenStale == 0,
                  "Guerrero freeze: a frozen projection is not stale",
                  juce::String (frozenStale));
 
-        const int unfrozenChanged = mc.freezeGuerreroProjectionForTest (false);
-        const int unfrozenStale = mc.staleGuerreroArcCount();
+        const int unfrozenChanged = testHost.freezeGuerreroProjectionForTest (false);
+        const int unfrozenStale = testHost.staleGuerreroArcCount();
         t.check (unfrozenChanged == 1 && unfrozenStale == 1,
                  "Guerrero freeze: unfreezing brings the stale state back",
                  juce::String (unfrozenStale));
 
-        const int rebound = mc.rebindGuerreroProjectionForTest();
-        const int reboundStale = mc.staleGuerreroArcCount();
+        const int rebound = testHost.rebindGuerreroProjectionForTest();
+        const int reboundStale = testHost.staleGuerreroArcCount();
         t.check (rebound == 1 && reboundStale == 0,
                  "Guerrero rebind: the arcs adopt the current document",
                  juce::String (reboundStale));
 
         // A frozen binding survives a save and a load: a DIFFERENT document
         // after the load still leaves it fresh.
-        mc.freezeGuerreroProjectionForTest (true);
-        const auto frozenPiece = mc.pieceToVar();
+        testHost.freezeGuerreroProjectionForTest (true);
+        const auto frozenPiece = testHost.pieceToVar();
 
         auto mc2Holder = std::make_unique<MainComponent>();
         auto& mc2 = *mc2Holder;
@@ -4307,16 +4308,16 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         // Migration: an arc saved before the binding existed is adopted, and an
         // adopted arc is never stale.
-        t.check (mc.clearGuerreroBindingsForTest() == 1,
+        t.check (testHost.clearGuerreroBindingsForTest() == 1,
                  "Guerrero migration: the fixture has one bound arc");
-        t.check (mc.adoptUnboundGuerreroArcsForTest() == 1,
+        t.check (testHost.adoptUnboundGuerreroArcsForTest() == 1,
                  "Guerrero migration: the unbound arc is adopted");
         guerrero::Composition adopted = c;
         adopted.name = "adopt-changed";
-        mc.setGuerreroCompositionForTest (adopted);
-        t.check (mc.staleGuerreroArcCount() == 0,
+        testHost.setGuerreroCompositionForTest (adopted);
+        t.check (testHost.staleGuerreroArcCount() == 0,
                  "Guerrero migration: an adopted arc is never stale",
-                 juce::String (mc.staleGuerreroArcCount()));
+                 juce::String (testHost.staleGuerreroArcCount()));
     }
 
     // --- P2/H9 M1: the workbench shell -------------------------------------
@@ -4493,12 +4494,12 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             // them the way it reads its own.
             int tabCount = 0, wrongTabs = 0;
             std::function<void (juce::Component&)> walkTabs =
-                [&] (juce::Component& c)
+                [&] (juce::Component& child)
             {
-                for (int i = 0; i < c.getNumChildComponents(); ++i)
-                    walkTabs (*c.getChildComponent (i));
+                for (int i = 0; i < child.getNumChildComponents(); ++i)
+                    walkTabs (*child.getChildComponent (i));
 
-                auto* b = dynamic_cast<juce::TextButton*> (&c);
+                auto* b = dynamic_cast<juce::TextButton*> (&child);
                 if (b == nullptr) return;
 
                 for (int i = 0; i < upic::GuerreroWorkbench::kTabCount; ++i)
@@ -4546,18 +4547,18 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                 int ellipsized = 0, missing = 0;
                 juce::String missingList;
                 std::function<void (juce::Component&)> walkCaptions =
-                    [&] (juce::Component& c)
+                    [&] (juce::Component& child)
                 {
-                    for (int i = 0; i < c.getNumChildComponents(); ++i)
-                        walkCaptions (*c.getChildComponent (i));
+                    for (int i = 0; i < child.getNumChildComponents(); ++i)
+                        walkCaptions (*child.getChildComponent (i));
 
-                    if (! c.isVisible() || c.getWidth() <= 0) return;
-                    auto* b = dynamic_cast<juce::TextButton*> (&c);
+                    if (! child.isVisible() || child.getWidth() <= 0) return;
+                    auto* b = dynamic_cast<juce::TextButton*> (&child);
                     if (b == nullptr) return;
 
                     const auto caption = b->getButtonText();
                     if (caption.isEmpty()) return;
-                    if (! narrowLaf.captionIsEllipsized (c)) return;
+                    if (! narrowLaf.captionIsEllipsized (child)) return;
 
                     ++ellipsized;
                     if (! b->getTooltip().contains (caption))
@@ -4722,11 +4723,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         {
             auto constant = document.composition();
-            auto& thread = constant.threads.front();
-            thread.rhythmicMaterial = {};
-            for (auto& knot : thread.knots)
+            auto& testThread = constant.threads.front();
+            testThread.rhythmicMaterial = {};
+            for (auto& knot : testThread.knots)
                 knot.log2Hz = std::log2 (180.0);
-            const auto threadId = thread.id;
+            const auto threadId = testThread.id;
             upic::GuerreroDocument rhythmDoc;
             rhythmDoc.setComposition (constant);
             auto rhythm = std::make_unique<upic::GuerreroWorkbench>();
@@ -4768,7 +4769,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                 {
                     rhythmDoc.setComposition (loaded.composition);
                     rhythm->setDocument (&rhythmDoc);
-                    const auto preview = rhythm->previewAssignedMaterial (0);
+                    const auto materialPreview = rhythm->previewAssignedMaterial (0);
                     const bool realizedC = rhythm->realiseSelectedThreadToEvents (status);
                     const auto& repeated = rhythmDoc.composition().events;
                     bool exact = realizedC && repeated.size() == 6;
@@ -4784,7 +4785,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                                 && attack.voiceId == original.voiceId && ! attack.rhythmicProvenance.has_value();
                         }
                     const auto schedule = upic::buildGuerreroSchedule (rhythmDoc.composition(), {48000.0});
-                    t.check (exact && preview.contains ("6 event(s)") && schedule.success
+                    t.check (exact && materialPreview.contains ("6 event(s)") && schedule.success
                                  && schedule.commands.size() == 12 && rhythmDoc.identity() != initialIdentity,
                              "Assigned rhythm: reopening C produces the previewed six exact attacks in the schedule", status);
                 }
@@ -5060,18 +5061,18 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         upic::a11y::collect (workbench, wbTree);
         int interactive = 0, nameless = 0;
         juce::String namelessList;
-        for (auto* c : wbTree)
+        for (auto* child : wbTree)
         {
-            if (c == nullptr || ! upic::a11y::isInteractive (*c)) continue;
+            if (child == nullptr || ! upic::a11y::isInteractive (*child)) continue;
             ++interactive;
-            if (c->getTitle().isNotEmpty() || ! c->isVisible()) continue;
+            if (child->getTitle().isNotEmpty() || ! child->isVisible()) continue;
             ++nameless;
             if (namelessList.isNotEmpty()) namelessList += ", ";
-            namelessList += (c->getName().isNotEmpty() ? c->getName()
-                             : (dynamic_cast<juce::Slider*> (c) != nullptr ? "a slider"
-                                : dynamic_cast<juce::ComboBox*> (c) != nullptr ? "a combo"
+            namelessList += (child->getName().isNotEmpty() ? child->getName()
+                             : (dynamic_cast<juce::Slider*> (child) != nullptr ? "a slider"
+                                : dynamic_cast<juce::ComboBox*> (child) != nullptr ? "a combo"
                                                                                : "a button"))
-                          + " @" + juce::String (c->getX()) + "," + juce::String (c->getY());
+                          + " @" + juce::String (child->getX()) + "," + juce::String (child->getY());
         }
         t.note ("guerrero workbench: " + juce::String (interactive)
                 + " interactive controls under its own root, "
@@ -5903,13 +5904,13 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             event.dynamics = 0.8;
             return event;
         };
-        guerrero::Composition seed;
-        seed.name = "lab pour";
+        guerrero::Composition seedValue;
+        seedValue.name = "lab pour";
         for (int i = 0; i < 16; ++i)
-            seed.events.push_back (note ((guerrero::EventId) (i + 1), i));
+            seedValue.events.push_back (note ((guerrero::EventId) (i + 1), i));
 
         upic::GuerreroDocument doc;
-        doc.setComposition (seed);
+        doc.setComposition (seedValue);
         auto lab = std::make_unique<CompositionLabComponent>();
         lab->setSize (1280, 800);
         lab->setDocument (&doc);
@@ -5950,7 +5951,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                  savedPour.error + loadedPour.error);
 
         // Two reloaded segments, each owning its own second-layer events.
-        guerrero::Composition two = seed;
+        guerrero::Composition two = seedValue;
         auto layerEvent = [&note] (guerrero::EventId id, int beat)
         {
             auto event = note (id, 0);
@@ -6040,7 +6041,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         // Two pours in a row: Undo poured removes only the newest segment and
         // its own second-layer events.
         upic::GuerreroDocument doc3;
-        doc3.setComposition (seed);
+        doc3.setComposition (seedValue);
         auto lab3 = std::make_unique<CompositionLabComponent>();
         lab3->setSize (1280, 800);
         lab3->setDocument (&doc3);
@@ -6088,7 +6089,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         // Multi-selection: Shift/Ctrl tap builds a set, Delete removes the whole
         // set in one undo revision.
         upic::GuerreroDocument doc4;
-        doc4.setComposition (seed);
+        doc4.setComposition (seedValue);
         auto lab4 = std::make_unique<CompositionLabComponent>();
         lab4->setSize (1280, 800);
         lab4->setDocument (&doc4);
@@ -6184,7 +6185,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                 grid.measures = {{0, {4, 4, 4, 4}}};
                 return grid;
             };
-            guerrero::Composition multi = seed;
+            guerrero::Composition multi = seedValue;
             for (int i = 0; i < 4; ++i)
             {
                 auto event = note ((guerrero::EventId) (17 + i), i);
@@ -6377,11 +6378,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             // to silence.
             lab.togglePlayback();
             t.check (! ws.labPlaybackActiveForTest()
-                         && ws.labPlaybackPositionForTest() == 0.0,
+                         && upic::exactlyEqual (ws.labPlaybackPositionForTest(), 0.0),
                      "Lab audio: Stop releases the lab buffer");
             audio.clear();
             ws.getNextAudioBlock (info);
-            t.check (audio.getMagnitude (0, 0, 256) == 0.0f,
+            t.check (upic::exactlyEqual (audio.getMagnitude (0, 0, 256), 0.0f),
                      "Lab audio: a stopped lab is silent in the host callback",
                      juce::String (audio.getMagnitude (0, 0, 256)));
 
@@ -6970,7 +6971,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
             const auto& y = b[i];
             if (x.id != y.id || x.voiceId != y.voiceId
                 || x.startTime != y.startTime || x.duration != y.duration
-                || x.dynamics != y.dynamics || x.materialId != y.materialId)
+                || ! upic::exactlyEqual (x.dynamics, y.dynamics) || x.materialId != y.materialId)
                 return false;
             if (x.pitch.has_value() != y.pitch.has_value())
                 return false;
@@ -7303,10 +7304,10 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                  gen.getMatrixPresetTextForTest());
         const auto bezierHash0 = gen.previewHashForTest();
         t.check (gen.applyMatrixPresetForTest ("Shrink 0.5")
-                     && gen.getParameterNumberForTest ("m00") == 0.5
-                     && gen.getParameterNumberForTest ("m11") == 0.5
-                     && gen.getParameterNumberForTest ("m01") == 0.0
-                     && gen.getParameterNumberForTest ("m10") == 0.0
+                     && upic::exactlyEqual (gen.getParameterNumberForTest ("m00"), 0.5)
+                     && upic::exactlyEqual (gen.getParameterNumberForTest ("m11"), 0.5)
+                     && upic::exactlyEqual (gen.getParameterNumberForTest ("m01"), 0.0)
+                     && upic::exactlyEqual (gen.getParameterNumberForTest ("m10"), 0.0)
                      && gen.getMatrixPresetTextForTest() == "Shrink 0.5"
                      && gen.previewHashForTest() != bezierHash0
                      && doc.revision() == revision0 && doc.undoCount() == undo0
@@ -7315,8 +7316,8 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                  gen.statusTextForTest());
         t.check (gen.applyMatrixPresetForTest ("Identity")
                      && gen.getMatrixPresetTextForTest() == "Identity"
-                     && gen.getParameterNumberForTest ("m00") == 1.0
-                     && gen.getParameterNumberForTest ("m11") == 1.0
+                     && upic::exactlyEqual (gen.getParameterNumberForTest ("m00"), 1.0)
+                     && upic::exactlyEqual (gen.getParameterNumberForTest ("m11"), 1.0)
                      && gen.previewHashForTest() == bezierHash0,
                  "W3 Generate: applying the Bezier identity preset restores the preview",
                  gen.statusTextForTest());
@@ -7495,7 +7496,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         auto& mod = lab->modulationPanelForTest();
 
         t.check (mod.setSwatchForTest (3, false)
-                     && mod.materialForTest() == 3.0,
+                     && upic::exactlyEqual (mod.materialForTest(), 3.0),
                  "W3 Modulate: a palette swatch selects the target material");
 
         mod.setOperationForTest (9);
@@ -7593,7 +7594,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                      && doc.composition().modulations[0].operation
                             == "random-weighted-pitch"
                      && doc.composition().modulations[0].seed == 12345
-                     && doc.composition().modulations[0].scale == 0.5
+                     && upic::exactlyEqual (doc.composition().modulations[0].scale, 0.5)
                      && doc.composition().modulations[0].amount == 4,
                  "W3 Modulate: random pitch Apply persists the seed and weight",
                  lab->statusTextForTest());
@@ -7605,7 +7606,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
             t.check (saved.success && loaded.success
                          && loaded.composition.modulations.size() == 1
                          && loaded.composition.modulations[0].seed == 12345
-                         && loaded.composition.modulations[0].scale == 0.5,
+                         && upic::exactlyEqual (loaded.composition.modulations[0].scale, 0.5),
                      "W3 Modulate: the random pitch record round-trips through V8",
                      saved.error + loaded.error);
         }
@@ -7653,7 +7654,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                      && doc.composition().modulations[0].resampleSteps == 8
                      && doc.composition().modulations[0].splineKind
                             == "catmull-rom"
-                     && doc.composition().modulations[0].tension == 0.2
+                     && upic::exactlyEqual (doc.composition().modulations[0].tension, 0.2)
                      && doc.composition().events.size() == 8,
                  "W3 Modulate: spline resample Apply persists steps, kind and tension",
                  lab->statusTextForTest());
@@ -7667,7 +7668,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                          && loaded.composition.modulations[0].resampleSteps == 8
                          && loaded.composition.modulations[0].splineKind
                                 == "catmull-rom"
-                         && loaded.composition.modulations[0].tension == 0.2,
+                         && upic::exactlyEqual (loaded.composition.modulations[0].tension, 0.2),
                      "W3 Modulate: the spline resample record round-trips through V8",
                      saved.error + loaded.error);
         }
@@ -8040,7 +8041,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         station.setFilterListsForTest ({}, {}, true);
         station.setOptionalNumberForTest ("colour", 20.0, true);
         t.check (station.displayedPointCountForTest() == 2
-                     && station.getNumberForTest ("colour") == 20.0
+                     && upic::exactlyEqual (station.getNumberForTest ("colour"), 20.0)
                      && ! station.statusTextForTest().startsWith ("Preview refused")
                      && station.hasPreview() && station.previewEventCount() == 2,
                  "W4 3D station: the colour filter keeps only matching material ids",
@@ -8049,7 +8050,7 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         station.setOptionalNumberForTest ("colour", std::nullopt, true);
         station.setOptionalNumberForTest ("zoneMaxX", 0.25, true);
         t.check (station.displayedPointCountForTest() == 2
-                     && station.getNumberForTest ("zoneMaxX") == 0.25
+                     && upic::exactlyEqual (station.getNumberForTest ("zoneMaxX"), 0.25)
                      && ! station.statusTextForTest().startsWith ("Preview refused"),
                  "W4 3D station: the zone maximum filters points inclusively",
                  station.statusTextForTest());
@@ -8114,20 +8115,20 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         const auto arbitraryPoint = view.projectPointForTest (sample);
         t.check (arbitraryChosen && yawSet && pitchSet
                      && view.axisViewForTest() == Station3DView::AxisView::Arbitrary
-                     && view.getViewYawDegrees() == 45.0
-                     && view.getViewPitchDegrees() == 30.0
-                     && station.getNumberForTest ("yaw") == 45.0
+                     && upic::exactlyEqual (view.getViewYawDegrees(), 45.0)
+                     && upic::exactlyEqual (view.getViewPitchDegrees(), 30.0)
+                     && upic::exactlyEqual (station.getNumberForTest ("yaw"), 45.0)
                      && (std::abs (arbitraryPoint.x - xyPoint.x) > 1.0f
                          || std::abs (arbitraryPoint.y - xyPoint.y) > 1.0f)
                      && ! station.setViewChoiceForTest ("axis", "bad"),
                  "W4 3D station: arbitrary view angles change the projection and reject unknown choices");
 
         station.resetViewForTest();
-        t.check (view.getViewYawDegrees() == 0.0
-                     && view.getViewPitchDegrees() == 0.0
-                     && view.zoomForTest() == 1.0
-                     && view.panForTest().x == 0.0f
-                     && view.panForTest().y == 0.0f,
+        t.check (upic::exactlyEqual (view.getViewYawDegrees(), 0.0)
+                     && upic::exactlyEqual (view.getViewPitchDegrees(), 0.0)
+                     && upic::exactlyEqual (view.zoomForTest(), 1.0)
+                     && upic::exactlyEqual (view.panForTest().x, 0.0f)
+                     && upic::exactlyEqual (view.panForTest().y, 0.0f),
                  "W4 3D station: Reset view clears zoom, pan and angles");
 
         const bool materialChosen =
@@ -8191,8 +8192,8 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
         view.pointerMove (0, {140.0f, 110.0f});
         view.pointerUp (0, {140.0f, 110.0f});
         t.check (onePointer && view.activePointerCountForTest() == 0
-                     && station.getNumberForTest ("rotY") == 20.0
-                     && station.getNumberForTest ("rotX") == 5.0
+                     && upic::exactlyEqual (station.getNumberForTest ("rotY"), 20.0)
+                     && upic::exactlyEqual (station.getNumberForTest ("rotX"), 5.0)
                      && station.isPreviewPending()
                      && doc.revision() == revisionBeforeGestures
                      && sameEvents (doc.composition().events, eventsBeforeGestures),
@@ -8226,9 +8227,9 @@ void upic::runLabLivePreviewChecks (SelfTest& t)
                      && doc.revision() == revisionBeforeGestures,
                  "W4 3D station: a two-pointer pinch zooms and pans the viewport");
         station.resetViewForTest();
-        t.check (view.zoomForTest() == 1.0
-                     && view.panForTest().x == 0.0f
-                     && view.panForTest().y == 0.0f,
+        t.check (upic::exactlyEqual (view.zoomForTest(), 1.0)
+                     && upic::exactlyEqual (view.panForTest().x, 0.0f)
+                     && upic::exactlyEqual (view.panForTest().y, 0.0f),
                  "W4 3D station: Reset view restores zoom and pan after gestures");
     }
 

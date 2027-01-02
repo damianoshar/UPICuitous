@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <limits>
@@ -124,7 +125,7 @@ void upic::runAudioThreadChecks (upic::SelfTest& t)
             const float d1 = std::abs(liveL[(size_t) i] - snapL[(size_t) i]);
             const float d2 = std::abs(liveR[(size_t) i] - snapR[(size_t) i]);
             maxDiff = juce::jmax(maxDiff, juce::jmax(d1, d2));
-            if (d1 != 0.0f || d2 != 0.0f) identical = false;
+            if (! upic::exactlyEqual (d1, 0.0f) || ! upic::exactlyEqual (d2, 0.0f)) identical = false;
         }
         check(identical, "snapshot render is bit-identical to the live model render",
               "max diff " + juce::String(maxDiff, 8));
@@ -476,10 +477,10 @@ void upic::runThreadValueChecks (upic::SelfTest& t)
 
         // the device's rate is the rate the app uses
         mc.prepareToPlay (512, 48000.0);
-        check (mc.getAudioSampleRate() == 48000.0,
+        check (upic::exactlyEqual (mc.getAudioSampleRate(), 48000.0),
                "the prepared sample rate is the device's rate",
                juce::String (mc.getAudioSampleRate(), 1));
-        check (mc.exportSampleRate() == 48000.0,
+        check (upic::exactlyEqual (mc.exportSampleRate(), 48000.0),
                "the export uses the prepared rate",
                juce::String (mc.exportSampleRate(), 1));
 

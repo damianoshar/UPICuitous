@@ -54,6 +54,7 @@
 // sight of the screen, because those are the facts here the canvas cannot say.
 //==============================================================================
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include <algorithm>
@@ -182,7 +183,7 @@ namespace upic::tableau
             for (int i = 1; i < pageCount(); ++i)
             {
                 const double t = starts[(size_t) i];
-                if (out.empty() || out.back() != t) out.push_back (t);
+                if (out.empty() || ! upic::exactlyEqual (out.back(), t)) out.push_back (t);
             }
             return out;
         }

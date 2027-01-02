@@ -92,6 +92,9 @@ namespace upic::sample_material
             case Control::Extract:
                 return "Find the repeating cycle in the selected material,\n"
                        "preview it, and save it as a wavetable or envelope";
+            case Control::Slot:
+            case Control::LoadSample:
+            case Control::count:
             default:
                 return "";
         }

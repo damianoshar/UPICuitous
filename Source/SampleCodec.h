@@ -12,6 +12,7 @@
 // something, the clamps a crafted file gets, the size checks the payload
 // gets and the PCM conversion are the file format itself, and they did not
 // change by a character.
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include "PieceLimits.h"
@@ -66,15 +67,15 @@ namespace upic
     {
         const SampleSlot fresh;
         return s.name != fresh.name
-            || s.sampleRate != fresh.sampleRate
+            || ! upic::exactlyEqual (s.sampleRate, fresh.sampleRate)
             || s.reversed != fresh.reversed
-            || s.refFreq != fresh.refFreq
-            || s.level != fresh.level
-            || s.gain != fresh.gain
+            || ! upic::exactlyEqual (s.refFreq, fresh.refFreq)
+            || ! upic::exactlyEqual (s.level, fresh.level)
+            || ! upic::exactlyEqual (s.gain, fresh.gain)
             || s.loopStart != fresh.loopStart
             || s.loopEnd != fresh.loopEnd
-            || s.fadeInSec != fresh.fadeInSec
-            || s.fadeOutSec != fresh.fadeOutSec;
+            || ! upic::exactlyEqual (s.fadeInSec, fresh.fadeInSec)
+            || ! upic::exactlyEqual (s.fadeOutSec, fresh.fadeOutSec);
     }
 
     // The slot as a piece file carries it. With includeAudio = false the

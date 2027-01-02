@@ -112,6 +112,8 @@ $juceFreeGroups = @(
         Name    = "the domain's numeric core"
         Message = "B1/B2 the domain's numeric core stays JUCE-free and knows only the domain"
         Files   = @(
+            "Source/ExactValue.h",
+            "Source/PmMatrix.h",
             "Source/UpicConstants.h",
             "Source/PieceLimits.h",
             "Source/UpicMath.h",
@@ -133,6 +135,8 @@ $juceFreeGroups = @(
         # and the lookups. The codec (Source/ArcCodec.h) is the edge, and it
         # is not in the group: it is where the JUCE value types live.
         Allowed = @(
+            "ExactValue.h",
+            "PmMatrix.h",
             "UpicConstants.h",
             "PieceLimits.h",
             "UpicMath.h",
@@ -151,6 +155,7 @@ $juceFreeGroups = @(
         # The arc it moves, and the domain's headers. The geometry does not
         # know the codec, the shell or anything else.
         Allowed = @(
+            "ExactValue.h",
             "Arc.h",
             "UpicConstants.h",
             "PieceLimits.h",
@@ -173,6 +178,7 @@ $juceFreeGroups = @(
         # group's name and colour), not from its own code. That is the
         # next step of the wave.
         Allowed = @(
+            "ExactValue.h",
             "Arc.h",
             "ArcGeometry.h",
             "ArcGroup.h",

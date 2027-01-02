@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <vector>
 
@@ -43,7 +44,7 @@ namespace upic
         {
             return id == other.id && name == other.name && colour == other.colour
                 && arcIds == other.arcIds && muted == other.muted && solo == other.solo
-                && gain == other.gain && transposeSemitones == other.transposeSemitones
+                && upic::exactlyEqual (gain, other.gain) && upic::exactlyEqual (transposeSemitones, other.transposeSemitones)
                 && waveformId == other.waveformId && envelopeId == other.envelopeId
                 && amplitudeTableId == other.amplitudeTableId && channelId == other.channelId;
         }

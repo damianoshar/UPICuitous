@@ -405,7 +405,7 @@ void MainComponent::sessionSettingsFromVar (const juce::var& v)
 // because the layout is computed from the same inputs again.
 void MainComponent::updateFocusButtons()
 {
-    auto set = [this] (juce::TextButton& b, bool on, const juce::String& what)
+    auto set = [] (juce::TextButton& b, bool on, const juce::String& what)
     {
         b.setButtonText (on ? "Exit" : "Focus");
         b.setTooltip (on ? "Leave the focus view"
@@ -745,7 +745,7 @@ void MainComponent::buildScoreArea()
         cancelScrubFreezeRoute();
         waveEd.setPlayhead(-1.0);
     };
-    score.onScrubDragRelease = [this](double /*t*/){
+    score.onScrubDragRelease = [](double /*t*/){
         // intentionally no-op: releasing a drag does not start playback
     };
     score.onSelect = [this](int id){ syncControlsToArc(id); updateStatus(); refreshPointFields(); };
@@ -965,11 +965,11 @@ void MainComponent::buildEditors()
                                                   std::vector<float> amplitudes,
                                                   std::vector<float> phases)
     {
-        editWave ([count, amplitudes = std::move (amplitudes),
-                   phases = std::move (phases)] (upic::Waveform& w)
+        editWave ([count, capturedAmplitudes = std::move (amplitudes),
+                   capturedPhases = std::move (phases)] (upic::Waveform& w)
         {
             const auto partials = upic::wave_shapes::partialsFromLists (
-                count, amplitudes, phases);
+                count, capturedAmplitudes, capturedPhases);
             w.samples = upic::wave_shapes::additiveCycleNormalized (
                 partials, upic::kWaveSize);
         });
@@ -2140,9 +2140,9 @@ void MainComponent::resized()
         c.overflowWidth = (int) std::lround (36.0f * sc);
         c.pinnedBands.clear();
         if (snapUi)
-            for (int b = 0; b < 4; ++b)
-                if (bandPins[(size_t) b].isNotEmpty())
-                    c.pinnedBands.push_back (b);
+            for (int bandIndex = 0; bandIndex < 4; ++bandIndex)
+                if (bandPins[(size_t) bandIndex].isNotEmpty())
+                    c.pinnedBands.push_back (bandIndex);
 
         const auto result = upic::layout::layoutCards (specsOf (list), c);
         if (rowsOut != nullptr) *rowsOut = result.rows;
@@ -2401,8 +2401,8 @@ void MainComponent::resized()
         // v1.34: one card per group, wrapped into rows. In snap mode a group
         // that does not fit becomes a compact chip with its own 3-dot; no
         // group is globally hidden.
-        for (auto& b : bandOverflowBtns)
-            if (b != nullptr) b->setVisible (false);
+        for (auto& button : bandOverflowBtns)
+            if (button != nullptr) button->setVisible (false);
         for (auto& hidden : bandHiddenCards) hidden.clear();
 
         int cardRows = 0;
@@ -2647,8 +2647,8 @@ void MainComponent::resized()
         for (int i = 0; i < count; ++i)
         {
             juce::String caption;
-            if (auto* b = dynamic_cast<juce::TextButton*> (buttons[i]))
-                caption = b->getButtonText();
+            if (auto* button = dynamic_cast<juce::TextButton*> (buttons[i]))
+                caption = button->getButtonText();
             ideals.push_back (appLaf.designWidthFor (buttons[i], caption));
         }
         return ideals;
@@ -3212,7 +3212,7 @@ void MainComponent::wireWorkspaceCanvas (ScoreEditor& ed)
         cancelScrubFreezeRoute();
         waveEd.setPlayhead(-1.0);
     };
-    ed.onScrubDragRelease = [this](double /*t*/){
+    ed.onScrubDragRelease = [](double /*t*/){
         // intentionally no-op: releasing a drag does not start playback
     };
     // the undo transaction (one gesture, one step)

@@ -96,6 +96,7 @@ namespace upic::modulation_controls
             case Control::Depth:
                 return "The modulation depth "
                        "(1 = +/- one octave at the contour extremes)";
+            case Control::count:
             default:
                 return "";
         }

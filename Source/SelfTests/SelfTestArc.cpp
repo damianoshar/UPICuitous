@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../UpicEngine.h"
 #include "SelfTest.h"
@@ -50,17 +51,17 @@ void upic::runArcChecks (upic::SelfTest& t)
         const upic::Arc a;
         check (a.id == 0 && a.waveformId == 0 && a.envelopeId == 0,
                "a new arc has no id and no material");
-        check (a.intensity == 0.8f,
+        check (upic::exactlyEqual (a.intensity, 0.8f),
                "a new arc is at the default intensity", juce::String (a.intensity, 2));
         check (! a.muted && a.mode == 0 && a.sampleId == 1,
                "a new arc is an oscillator on the first sample slot");
-        check (a.refFreq == 261.63,
+        check (upic::exactlyEqual (a.refFreq, 261.63),
                "a new arc's unison is C4", juce::String (a.refFreq, 2));
         check (a.waveUse == upic::Arc::waveAsOscillator,
                "a new arc is only the timbre");
-        check (a.modRate == 1.0 && a.modDepth == 0.0,
+        check (upic::exactlyEqual (a.modRate, 1.0) && upic::exactlyEqual (a.modDepth, 0.0),
                "a new arc has no modulation");
-        check (a.pmRatio == 2.0 && a.pmIndex == 1.5 && a.pmOps == 2,
+        check (upic::exactlyEqual (a.pmRatio, 2.0) && upic::exactlyEqual (a.pmIndex, 1.5) && a.pmOps == 2,
                "a new arc is a 2-operator phase modulator");
         check (a.stepDivisions == 0,
                "a new arc is played in the continuum");
@@ -70,7 +71,7 @@ void upic::runArcChecks (upic::SelfTest& t)
                "a new arc is on the main channel, in the page's own space");
         check (a.pitchMode == -1 && ! a.reversed,
                "a new arc follows the tab and plays forward");
-        check (a.points.empty() && a.startTime() == 0.0 && a.endTime() == 0.0,
+        check (a.points.empty() && upic::exactlyEqual (a.startTime(), 0.0) && upic::exactlyEqual (a.endTime(), 0.0),
                "a new arc has no points and no span");
     }
 
@@ -78,7 +79,7 @@ void upic::runArcChecks (upic::SelfTest& t)
     {
         upic::Arc a;
         a.points = { { 0.0, 440.0, 1.0f }, { 2.0, 880.0, 0.5f } };
-        check (a.startTime() == 0.0 && a.endTime() == 2.0,
+        check (upic::exactlyEqual (a.startTime(), 0.0) && upic::exactlyEqual (a.endTime(), 2.0),
                "the span is the first and the last point");
     }
 
@@ -93,13 +94,13 @@ void upic::runArcChecks (upic::SelfTest& t)
                "a transposition moves every drawn pitch by the semitones",
                juce::String (a.points[0].freq, 1) + " / "
                + juce::String (a.points[1].freq, 1) + " Hz");
-        check (a.refFreq == 261.63,
+        check (upic::exactlyEqual (a.refFreq, 261.63),
                "a transposition leaves the material's unison where it is");
 
         upic::Arc none;
         none.points = { { 0.0, 440.0, 1.0f } };
         none.transpose (0.0);
-        check (none.points[0].freq == 440.0,
+        check (upic::exactlyEqual (none.points[0].freq, 440.0),
                "a transposition of zero semitones changes nothing");
 
         upic::Arc empty;
@@ -110,7 +111,7 @@ void upic::runArcChecks (upic::SelfTest& t)
         upic::Arc top;
         top.points = { { 0.0, upic::kMaxFreq, 1.0f } };
         top.transpose (12.0);
-        check (top.points[0].freq == upic::kMaxFreq,
+        check (upic::exactlyEqual (top.points[0].freq, upic::kMaxFreq),
                "a transposed pitch stays inside the model's range");
     }
 
@@ -132,7 +133,7 @@ void upic::runArcChecks (upic::SelfTest& t)
         upic::Arc one;
         one.points = { { 0.0, 440.0, 1.0f } };
         one.invertPitch();
-        check (one.points[0].freq == 440.0,
+        check (upic::exactlyEqual (one.points[0].freq, 440.0),
                "a single-point arc is not inverted");
     }
 
@@ -142,18 +143,18 @@ void upic::runArcChecks (upic::SelfTest& t)
         a.points = { { 0.0, 220.0, 1.0f }, { 1.0, 880.0, 1.0f }, { 2.0, 440.0, 1.0f } };
         a.retrograde();
         check (a.points.size() == 3
-               && a.points[0].t == 0.0 && a.points[1].t == 1.0 && a.points[2].t == 2.0,
+               && upic::exactlyEqual (a.points[0].t, 0.0) && upic::exactlyEqual (a.points[1].t, 1.0) && upic::exactlyEqual (a.points[2].t, 2.0),
                "a retrograde turns the curve back inside its own span");
-        check (a.points[0].freq == 440.0 && a.points[2].freq == 220.0,
+        check (upic::exactlyEqual (a.points[0].freq, 440.0) && upic::exactlyEqual (a.points[2].freq, 220.0),
                "a retrograde reads the contour backwards");
         a.retrograde();
-        check (a.points[0].t == 0.0 && a.points[0].freq == 220.0,
+        check (upic::exactlyEqual (a.points[0].t, 0.0) && upic::exactlyEqual (a.points[0].freq, 220.0),
                "a retrograde is its own inverse");
 
         upic::Arc one;
         one.points = { { 0.0, 440.0, 1.0f } };
         one.retrograde();
-        check (one.points[0].t == 0.0,
+        check (upic::exactlyEqual (one.points[0].t, 0.0),
                "a single-point arc is not retrograde");
     }
 
@@ -162,30 +163,30 @@ void upic::runArcChecks (upic::SelfTest& t)
         upic::Arc stretch;
         stretch.points = { { 1.0, 440.0, 1.0f }, { 2.0, 880.0, 1.0f } };
         stretch.scaleTime (2.0);
-        check (stretch.points[0].t == 1.0 && stretch.points[1].t == 3.0,
+        check (upic::exactlyEqual (stretch.points[0].t, 1.0) && upic::exactlyEqual (stretch.points[1].t, 3.0),
                "a time scale stretches the curve from its own start",
                juce::String (stretch.points[1].t, 2) + " s");
 
         upic::Arc squeeze;
         squeeze.points = { { 1.0, 440.0, 1.0f }, { 2.0, 880.0, 1.0f } };
         squeeze.scaleTime (0.5);
-        check (squeeze.points[0].t == 1.0 && squeeze.points[1].t == 1.5,
+        check (upic::exactlyEqual (squeeze.points[0].t, 1.0) && upic::exactlyEqual (squeeze.points[1].t, 1.5),
                "a time scale compresses the curve from its own start",
                juce::String (squeeze.points[1].t, 2) + " s");
 
         upic::Arc none;
         none.points = { { 1.0, 440.0, 1.0f }, { 2.0, 880.0, 1.0f } };
         none.scaleTime (0.0);
-        check (none.points[1].t == 2.0,
+        check (upic::exactlyEqual (none.points[1].t, 2.0),
                "a time scale of zero changes nothing");
         none.scaleTime (std::numeric_limits<double>::quiet_NaN());
-        check (none.points[1].t == 2.0,
+        check (upic::exactlyEqual (none.points[1].t, 2.0),
                "a time scale that is not a number changes nothing");
 
         upic::Arc longArc;
         longArc.points = { { 0.0, 440.0, 1.0f }, { upic::kMaxPageSeconds, 880.0, 1.0f } };
         longArc.scaleTime (4.0);
-        check (longArc.points[1].t == upic::kMaxPageSeconds,
+        check (upic::exactlyEqual (longArc.points[1].t, upic::kMaxPageSeconds),
                "a stretched curve stays inside the page");
     }
 
@@ -196,29 +197,29 @@ void upic::runArcChecks (upic::SelfTest& t)
         check (std::abs (a.freqAt (0.5) - std::sqrt (440.0 * 880.0)) < 1e-6,
                "the pitch is interpolated in the log domain",
                juce::String (a.freqAt (0.5), 4) + " Hz");
-        check (a.freqAt (-1.0) == 440.0,
+        check (upic::exactlyEqual (a.freqAt (-1.0), 440.0),
                "before the first point the pitch is the first point's");
-        check (a.freqAt (2.0) == 880.0,
+        check (upic::exactlyEqual (a.freqAt (2.0), 880.0),
                "after the last point the pitch is the last point's");
 
         const upic::Arc empty;
-        check (empty.freqAt (1.0) == 440.0,
+        check (upic::exactlyEqual (empty.freqAt (1.0), 440.0),
                "an empty arc sounds the middle of the range");
 
         check (std::abs (a.lifeAt (0.0) - 0.0f) < 1e-6f
                && std::abs (a.lifeAt (0.5) - 0.5f) < 1e-6f
                && std::abs (a.lifeAt (1.0) - 1.0f) < 1e-6f,
                "the life runs from 0 to 1 over the arc's own span");
-        check (a.lifeAt (-1.0) == 0.0f && a.lifeAt (9.0) == 1.0f,
+        check (upic::exactlyEqual (a.lifeAt (-1.0), 0.0f) && upic::exactlyEqual (a.lifeAt (9.0), 1.0f),
                "the life is clamped outside the span");
-        check (empty.lifeAt (1.0) == 0.0f,
+        check (upic::exactlyEqual (empty.lifeAt (1.0), 0.0f),
                "an empty arc has no life");
 
         check (std::abs (a.intensityAt (0.5) - 0.5f) < 1e-6f,
                "the pressure is interpolated linearly");
-        check (a.intensityAt (-1.0) == 0.2f && a.intensityAt (2.0) == 0.8f,
+        check (upic::exactlyEqual (a.intensityAt (-1.0), 0.2f) && upic::exactlyEqual (a.intensityAt (2.0), 0.8f),
                "the pressure is held outside the span");
-        check (empty.intensityAt (1.0) == 1.0f,
+        check (upic::exactlyEqual (empty.intensityAt (1.0), 1.0f),
                "an empty arc has no pressure");
     }
 
@@ -258,7 +259,7 @@ void upic::runArcChecks (upic::SelfTest& t)
             for (const auto& p : a.points) exact = exact && near (pitch (p.t), p.freq);
             exact = exact && near (pitch (-1.0), 100.0) && near (pitch (4.0), 800.0);
             for (const double time : { 0.125, 0.99, 1.0, 1.25, 2.98, 1.0, 0.99, 0.2 })
-                cursors = cursors && pitch (time) == UpicEngine::arcPitch (a, time, identity);
+                cursors = cursors && upic::exactlyEqual (pitch (time), UpicEngine::arcPitch (a, time, identity));
             pressure = pressure && std::abs (a.intensityAt (0.5, cursor) - 0.5f) < 1e-6f
                                 && std::abs (a.intensityAt (2.0, cursor) - 0.6f) < 1e-6f;
         }
@@ -268,7 +269,7 @@ void upic::runArcChecks (upic::SelfTest& t)
                "D13 intensity stays linear and interpolation is outside the geometry fingerprint");
 
         a.interp = Arc::stepped;
-        check (a.freqAt (0.99999) == 100.0 && a.freqAt (1.0) == 400.0 && a.freqAt (2.99999) == 400.0,
+        check (upic::exactlyEqual (a.freqAt (0.99999), 100.0) && upic::exactlyEqual (a.freqAt (1.0), 400.0) && upic::exactlyEqual (a.freqAt (2.99999), 400.0),
                "D13 stepped pitch holds the left frequency until the next knot");
         a.interp = Arc::smooth;
         const double dt = 1e-5;
@@ -296,7 +297,7 @@ void upic::runArcChecks (upic::SelfTest& t)
         }
         check (staysInside, "D13 PCHIP stays monotone on rises, falls and flats, including sub-Hz points");
         a.points = { { 0.0, 100.0 }, { 1.0, 200.0 }, { 1.0, 400.0 }, { 2.0, 800.0 } };
-        check (a.freqAt (1.0) == 200.0 && a.freqAt (1.0 + dt) >= 400.0 && a.freqAt (1.0 - dt) < 200.0,
+        check (upic::exactlyEqual (a.freqAt (1.0), 200.0) && a.freqAt (1.0 + dt) >= 400.0 && a.freqAt (1.0 - dt) < 200.0,
                "D13 a repeated time keeps the pitch discontinuity and a deterministic exact-knot value");
     }
 
@@ -397,14 +398,14 @@ void upic::runArcChecks (upic::SelfTest& t)
         const upic::Arc a = decode (juce::JSON::parse ("{}"));
         check (a.id == 0 && a.points.empty(),
                "an arc that is not there is an empty arc");
-        check (a.intensity == 0.8f && ! a.muted && a.mode == 0,
+        check (upic::exactlyEqual (a.intensity, 0.8f) && ! a.muted && a.mode == 0,
                "an arc that is not there is a plain oscillator");
         check (a.sampleId == 1 && std::abs (a.refFreq - 261.63) < 1e-9,
                "an arc that is not there is on the first slot, at C4");
         check (a.waveUse == upic::Arc::waveAsOscillator
-               && a.modRate == 1.0 && a.modDepth == 0.0,
+               && upic::exactlyEqual (a.modRate, 1.0) && upic::exactlyEqual (a.modDepth, 0.0),
                "an arc that is not there has no modulation");
-        check (a.pmRatio == 2.0 && a.pmIndex == 1.5 && a.pmOps == 2,
+        check (upic::exactlyEqual (a.pmRatio, 2.0) && upic::exactlyEqual (a.pmIndex, 1.5) && a.pmOps == 2,
                "an arc that is not there is a 2-operator modulator");
         check (a.stepDivisions == 0 && a.amplitudeTableId == -1
                && a.modulatorArcId == -1,
@@ -434,8 +435,8 @@ void upic::runArcChecks (upic::SelfTest& t)
         // reads the constant rather than repeating 64 - a second literal here would
         // pass while the two drifted apart.
         check (a.addCount == upic::additive::kMaxPartials
-               && a.addRatioBase == upic::additive::kRatioMax
-               && a.addRolloff == upic::additive::kRolloffMin,
+               && upic::exactlyEqual (a.addRatioBase, upic::additive::kRatioMax)
+               && upic::exactlyEqual (a.addRolloff, upic::additive::kRolloffMin),
                "an impossible bank is clamped to the ceiling the voice owns",
                juce::String (a.addCount) + ", " + juce::String (a.addRatioBase, 2)
                + ", " + juce::String (a.addRolloff, 2));
@@ -443,7 +444,7 @@ void upic::runArcChecks (upic::SelfTest& t)
         // never heard of the bank must not silently become an unbounded one.
         check (a.addNormalise && ! a.addOddOnly,
                "a file that omits the bank's switches keeps the bank inside full scale");
-        check (a.intensity == 1.0f,
+        check (upic::exactlyEqual (a.intensity, 1.0f),
                "an out-of-range intensity is clamped");
         check (a.sampleId == 1,
                "a sample slot below the first is clamped");
@@ -460,8 +461,8 @@ void upic::runArcChecks (upic::SelfTest& t)
                "an impossible number of divisions is clamped");
         check (std::abs (a.refFreq - 4000.0) < 1e-9,
                "an out-of-range unison is clamped");
-        check (a.points.size() == 1 && a.points[0].t == 0.0
-               && a.points[0].freq == upic::kMaxFreq && a.points[0].i == 1.0f,
+        check (a.points.size() == 1 && upic::exactlyEqual (a.points[0].t, 0.0)
+               && upic::exactlyEqual (a.points[0].freq, upic::kMaxFreq) && upic::exactlyEqual (a.points[0].i, 1.0f),
                "an out-of-range point is clamped");
     }
 
@@ -469,8 +470,8 @@ void upic::runArcChecks (upic::SelfTest& t)
     {
         const upic::Arc a = decode (juce::JSON::parse (
             "{\"points\":[{\"t\":2,\"f\":440},{\"t\":0,\"f\":880},{\"t\":1,\"f\":220}]}"));
-        check (a.points.size() == 3 && a.points[0].t == 0.0
-               && a.points[1].t == 1.0 && a.points[2].t == 2.0,
+        check (a.points.size() == 3 && upic::exactlyEqual (a.points[0].t, 0.0)
+               && upic::exactlyEqual (a.points[1].t, 1.0) && upic::exactlyEqual (a.points[2].t, 2.0),
                "the points are sorted by the time they are read");
     }
 

@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 #include <algorithm>
 #include <cmath>
@@ -362,7 +363,7 @@ void MainComponent::updateMidiScrub()
             prevPlayRate.store (playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
             startPlayback();
         }
-        if (v != playRate.load (std::memory_order_relaxed))
+        if (! upic::exactlyEqual (v, playRate.load (std::memory_order_relaxed)))
         {
             prevPlayRate.store (playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
             playRate.store (v, std::memory_order_relaxed);
@@ -377,7 +378,7 @@ void MainComponent::updateMidiScrub()
         // a stale jog can remain armed indefinitely.
         scrubActive = false;
         const double base = basePlayRate();
-        if (playRate.load (std::memory_order_relaxed) != base)
+        if (! upic::exactlyEqual (playRate.load (std::memory_order_relaxed), base))
         {
             prevPlayRate.store (playRate.load (std::memory_order_relaxed), std::memory_order_relaxed);
             playRate.store (base, std::memory_order_relaxed);

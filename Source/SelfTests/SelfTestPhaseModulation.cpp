@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -142,7 +143,7 @@ void upic::runPhaseModulationChecks (upic::SelfTest& t)
             arc.pmLocal[0] = {{0, 0}, {1, 0}};
             const auto muted = render (arc);
             check (std::all_of (heard.begin(), heard.end(), [] (float x) { return std::isfinite (x); })
-                   && heard != muted && std::all_of (muted.begin(), muted.end(), [] (float x) { return x == 0; }),
+                   && heard != muted && std::all_of (muted.begin(), muted.end(), [] (float x) { return upic::exactlyEqual (x, 0); }),
                    "M10 carrier envelope on routing " + juce::String (id));
         }
     }

@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -96,8 +97,8 @@ void upic::runWaveCodecChecks (upic::SelfTest& t)
         check (w.samples.size() == (size_t) upic::kWaveSize,
                "a new wave has the default table",
                juce::String ((int) w.samples.size()));
-        check (! w.samples.empty() && w.samples.front() == 0.0f
-               && w.samples.back() == 0.0f,
+        check (! w.samples.empty() && upic::exactlyEqual (w.samples.front(), 0.0f)
+               && upic::exactlyEqual (w.samples.back(), 0.0f),
                "a new wave is a table of zeros");
     }
 
@@ -138,7 +139,7 @@ void upic::runWaveCodecChecks (upic::SelfTest& t)
                juce::String ((int) back.samples.size()));
         bool same = back.samples.size() == w.samples.size();
         for (size_t i = 0; same && i < w.samples.size(); ++i)
-            same = back.samples[i] == w.samples[i];
+            same = upic::exactlyEqual (back.samples[i], w.samples[i]);
         check (same, "the samples come back the way they went");
     }
 
@@ -175,8 +176,8 @@ void upic::runWaveCodecChecks (upic::SelfTest& t)
                "the table keeps the length the file gave it",
                juce::String ((int) w.samples.size()));
         check (w.samples.size() == 3
-               && w.samples[0] == 0.25f && w.samples[1] == -0.5f
-               && w.samples[2] == 0.75f,
+               && upic::exactlyEqual (w.samples[0], 0.25f) && upic::exactlyEqual (w.samples[1], -0.5f)
+               && upic::exactlyEqual (w.samples[2], 0.75f),
                "the samples come back in order");
     }
     {
@@ -209,7 +210,7 @@ void upic::runWaveCodecChecks (upic::SelfTest& t)
         // the samples are not clamped: the file's number is the wave's number
         const auto w = fromJson (R"({"samples":[2.0,-3.0]})");
         check (w.samples.size() == 2
-               && w.samples[0] == 2.0f && w.samples[1] == -3.0f,
+               && upic::exactlyEqual (w.samples[0], 2.0f) && upic::exactlyEqual (w.samples[1], -3.0f),
                "a sample outside -1..1 is not pulled back into it");
     }
     {

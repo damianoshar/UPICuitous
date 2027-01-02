@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -291,7 +292,7 @@ namespace upic::curve_beautify
         for (const auto& point : input)
         {
             const Point normal { frame.normX (point.t), frame.normY (point.freq) };
-            if (! knots.empty() && knots.back().x == normal.x)
+            if (! knots.empty() && upic::exactlyEqual (knots.back().x, normal.x))
             {
                 ++counts.back();
                 knots.back().y += (normal.y - knots.back().y) / (double) counts.back();
@@ -364,7 +365,7 @@ namespace upic::curve_beautify
                 const auto right = std::upper_bound (input.begin(), input.end(), time,
                     [] (double t, const ArcPoint& point) { return t < point.t; });
                 const auto& a = *std::prev (right);
-                if (time == a.t) continue;
+                if (upic::exactlyEqual (time, a.t)) continue;
                 const float intensity = (float) (a.i + (time - a.t) / (right->t - a.t) * (right->i - a.i));
                 output.push_back ({ time, pitchAt (time), intensity });
             }

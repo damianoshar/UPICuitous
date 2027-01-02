@@ -67,6 +67,7 @@ namespace upic
                 case Generator::Decay: return "Decay";
                 case Generator::Ramp:  return "Ramp";
                 case Generator::Swell: return "Swell";
+                case Generator::count:
                 default:               return "";
             }
         }
@@ -144,6 +145,7 @@ namespace upic
                     case Generator::Swell:
                         p.y = curveAt (u, 0.0f, 1.0f, rate);
                         break;
+                    case Generator::count:
                     default:
                         p.y = 1.0f;
                         break;

@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -164,7 +165,7 @@ void upic::runKnobChecks (upic::SelfTest& t)
 
         // a value outside the range is refused
         const double before = inten->getValue();
-        check (! inten->applyTypedValue ("9.0") && inten->getValue() == before,
+        check (! inten->applyTypedValue ("9.0") && upic::exactlyEqual (inten->getValue(), before),
                "F11 a typed value outside the range is refused",
                juce::String (inten->getValue()));
     }

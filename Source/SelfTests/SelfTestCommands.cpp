@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -219,11 +220,11 @@ void upic::runCommandChecks (SelfTest& t)
         // undo has it to bring back. The written value is compared to the one
         // the command found, not to the number asked for: the slider's own
         // interval decides the exact value the handler stores.
-        check (SelfTestAccess::pageWarp (mc) != warp0,
+        check (! upic::exactlyEqual (SelfTestAccess::pageWarp (mc), warp0),
                "the command's handler moved the piece",
                juce::String (warp0) + " -> " + juce::String (SelfTestAccess::pageWarp (mc)));
         mc.undo();
-        check (SelfTestAccess::pageWarp (mc) == warp0,
+        check (upic::exactlyEqual (SelfTestAccess::pageWarp (mc), warp0),
                "the undo brings the earlier piece back",
                juce::String (SelfTestAccess::pageWarp (mc)));
         check (SelfTestAccess::document (mc).revision() > after.revision,
@@ -684,7 +685,7 @@ void upic::runCommandChecks (SelfTest& t)
             p.id = 1; p.durationSec = 12.5; p.tempoBpm = 96.0;
 
             upic::Arc a;
-            a.id = 1; a.waveformId = 1; a.envelopeId = 1; a.intensity = 0.7;
+            a.id = 1; a.waveformId = 1; a.envelopeId = 1; a.intensity = 0.7f;
             a.muted = true; a.mode = 1; a.sampleId = 1; a.refFreq = 330.0;
             a.points = { { 0.0, 220.0, 1.0f }, { 1.0, 440.0, 0.5f } };
             a.pitchMode = 2; a.reversed = true; a.waveUse = 1;
@@ -991,7 +992,7 @@ void upic::runCommandChecks (SelfTest& t)
         // --- the frequency space ------------------------------------------------------
         sees ("a space table's editability",[] (upic::PieceModel& m) { m.pages[0].spaceDefs[0].editable = false; });
         sees ("a space table's points",    [] (upic::PieceModel& m) { m.pages[0].spaceDefs[0].points.pop_back(); });
-        sees ("a space point's x",         [] (upic::PieceModel& m) { m.pages[0].spaceDefs[0].points[0].x = 0.4; });
+        sees ("a space point's x",         [] (upic::PieceModel& m) { m.pages[0].spaceDefs[0].points[0].x = 0.4f; });
         sees ("a space point's pitch",     [] (upic::PieceModel& m) { m.pages[0].spaceDefs[0].points[0].log2Hz = 9.5; });
         sees ("a space table's stepping",  [] (upic::PieceModel& m) { m.pages[0].spaceDefs[0].stepped = false; });
         sees ("a space table's divisions", [] (upic::PieceModel& m) { m.pages[0].spaceDefs[0].stepDivisions = 9; });
@@ -1032,7 +1033,7 @@ void upic::runCommandChecks (SelfTest& t)
         sees ("an arc's id",               [] (upic::PieceModel& m) { m.pages[0].arcs[0].id = 42; });
         sees ("an arc's waveform",         [] (upic::PieceModel& m) { m.pages[0].arcs[0].waveformId = 5; });
         sees ("an arc's envelope",         [] (upic::PieceModel& m) { m.pages[0].arcs[0].envelopeId = 6; });
-        sees ("an arc's intensity",        [] (upic::PieceModel& m) { m.pages[0].arcs[0].intensity = 0.2; });
+        sees ("an arc's intensity",        [] (upic::PieceModel& m) { m.pages[0].arcs[0].intensity = 0.2f; });
         sees ("an arc's mute",             [] (upic::PieceModel& m) { m.pages[0].arcs[0].muted = false; });
         sees ("an arc's mode",             [] (upic::PieceModel& m) { m.pages[0].arcs[0].mode = 0; });
         sees ("an arc's material",         [] (upic::PieceModel& m) { m.pages[0].arcs[0].sampleId = 3; });

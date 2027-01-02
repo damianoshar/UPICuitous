@@ -16,6 +16,7 @@
 // The module is pure: no JUCE header, no GUI, no app header beyond the arc
 // it moves. The page's own numbers - the units, the validation and the
 // lookups - are the domain's, and the gate checks the boundary.
+#include "ExactValue.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -129,7 +130,7 @@ namespace upic
     inline void transformRotate (const ArcRefs& arcs, const ArcFrame& frame,
                                  double anchorX, double anchorY, double angle)
     {
-        if (! std::isfinite (angle) || angle == 0.0) return;
+        if (! std::isfinite (angle) || upic::exactlyEqual (angle, 0.0)) return;
         const double c = std::cos (angle), s = std::sin (angle);
         for (auto* a : arcs)
         {
@@ -317,7 +318,7 @@ namespace upic
             {
                 const double pitch = point.freq * (double) harmonic;
                 point.freq = std::clamp (pitch, frame.pitchLo, frame.pitchHi);
-                result.clamped = result.clamped || pitch != point.freq;
+                result.clamped = result.clamped || ! upic::exactlyEqual (pitch, point.freq);
             }
             result.arcs.push_back (std::move (copy));
         }
@@ -366,8 +367,8 @@ namespace upic
                 const double x = frame.normX (point.t), y = frame.normY (point.freq);
                 const double nextX = x + (x - anchorX) * (scaleX - 1.0) + shiftX;
                 const double nextY = y + (y - anchorY) * (scaleY - 1.0) + shiftY;
-                if (nextX != x) point.t = frame.denormX (std::clamp (nextX, 0.0, 1.0));
-                if (nextY != y) point.freq = frame.denormY (std::clamp (nextY, 0.0, 1.0));
+                if (! upic::exactlyEqual (nextX, x)) point.t = frame.denormX (std::clamp (nextX, 0.0, 1.0));
+                if (! upic::exactlyEqual (nextY, y)) point.freq = frame.denormY (std::clamp (nextY, 0.0, 1.0));
                 return point;
             }
         };
@@ -468,7 +469,7 @@ namespace upic
             for (auto& point : copy.points)
             {
                 point.t = std::clamp (point.t + dt, 0.0, frame.duration);
-                if (semitones != 0.0)
+                if (! upic::exactlyEqual (semitones, 0.0))
                     point.freq = std::exp2 (std::clamp (std::log2 (point.freq) + semitones / 12.0,
                                                          frame.logLo(), frame.logHi()));
             }

@@ -59,6 +59,9 @@ void upic::runTuningChecks (upic::SelfTest& t)
         " 2/1\n";
     upic::Tuning tun;
     juce::String err;
+    double ratioCents = 0;
+    check (! upic::parseScalaValue ("9/8/7", 0.0, ratioCents)
+           && upic::parseScalaValue ("9/8", 0.0, ratioCents), "L19 Scala ratios require one slash");
     const bool parsed = upic::parseScalaTuning (twelveTone, tun, err);
     check (parsed, "scl: a 12-tone file parses", err);
     check (parsed && tun.custom && tun.degrees() == 12,

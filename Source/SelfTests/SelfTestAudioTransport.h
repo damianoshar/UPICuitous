@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <limits>
@@ -41,7 +42,7 @@ void upic::runTransportChecks (upic::SelfTest& t)
         a.points = { { 0.0, 220.0 }, { 1.0, 220.0 } };
         pg.arcs.push_back(a);
 
-        auto rampSlot = [N]() {
+        auto rampSlot = [=]() {
             upic::SampleSlot s;
             s.id = 1; s.name = "ramp"; s.sampleRate = 44100.0;
             s.refFreq = 220.0;   // M5: the material's Ref is the slot's
@@ -99,11 +100,11 @@ void upic::runTransportChecks (upic::SelfTest& t)
         s.data = std::make_shared<const juce::AudioBuffer<float>>(std::move(buf));
         std::vector<upic::SampleSlot> slots { std::move(s) };
 
-        auto firstSample = [&](double t, bool scrub) {
+        auto firstSample = [&](double timeSec, bool scrub) {
             UpicEngine e; e.prepare(44100.0, 8192);
             e.setScrubPreview(scrub);
             float out = 0.0f;
-            e.render(pg, t, waves, envs, slots, &out, nullptr, 1, 1.0f, 1.0);
+            e.render(pg, timeSec, waves, envs, slots, &out, nullptr, 1, 1.0f, 1.0);
             return out;
         };
         const float early = firstSample(0.5, true);
@@ -505,10 +506,10 @@ void upic::runTransportChecks (upic::SelfTest& t)
         e.prepare (sr, blk);
         e.setOverloadGuardEnabled (true);
         juce::AudioBuffer<float> buf (2, blk);
-        auto renderAt = [&] (double t)
+        auto renderAt = [&] (double timeSec)
         {
             buf.clear();
-            e.render (pg, t, waves, envs, noSlots, buf.getWritePointer (0),
+            e.render (pg, timeSec, waves, envs, noSlots, buf.getWritePointer (0),
                       buf.getWritePointer (1), blk, 0.8f, 1.0, false);
         };
         auto maxStep = [&] ()
@@ -531,7 +532,7 @@ void upic::runTransportChecks (upic::SelfTest& t)
         SelfTestAccess::setGuardLimit (e, 1);
         renderAt (1.0 + dt);
         const float stepFade = maxStep();
-        check (SelfTestAccess::guardGain (e, 2) == 0.0f && SelfTestAccess::guardGain (e, 1) == 1.0f,
+        check (upic::exactlyEqual (SelfTestAccess::guardGain (e, 2), 0.0f) && upic::exactlyEqual (SelfTestAccess::guardGain (e, 1), 1.0f),
                "the overload guard fades the quietest arc out and keeps the loud one",
                "gains " + juce::String (SelfTestAccess::guardGain (e, 1), 2) + " / "
                + juce::String (SelfTestAccess::guardGain (e, 2), 2));
@@ -550,7 +551,7 @@ void upic::runTransportChecks (upic::SelfTest& t)
         // the limit off: the arc fades back in and the energy returns
         SelfTestAccess::setGuardLimit (e, 0);
         renderAt (1.0 + 3.0 * dt);
-        check (SelfTestAccess::guardGain (e, 2) == 1.0f, "the guard lets the arc back in",
+        check (upic::exactlyEqual (SelfTestAccess::guardGain (e, 2), 1.0f), "the guard lets the arc back in",
                juce::String (SelfTestAccess::guardGain (e, 2), 2));
         renderAt (1.0 + 4.0 * dt);
         const float back = buf.getRMSLevel (0, 0, blk);
@@ -928,7 +929,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
                && SelfTestAccess::seekCount (mc) == seeksAtEnd + 1,
                "F1: Play at the end of a page rewinds",
                juce::String (SelfTestAccess::seekCount (mc) - seeksAtEnd) + " seek(s)");
-        check (SelfTestAccess::playhead (mc) == 0.0,
+        check (upic::exactlyEqual (SelfTestAccess::playhead (mc), 0.0),
                "F1: the rewind moves the message playhead to 0",
                juce::String (SelfTestAccess::playhead (mc), 4));
 
@@ -1207,7 +1208,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         const int seeksBeforeSingle = SelfTestAccess::seekCount (mc);
         SelfTestAccess::clickStop (mc);
         check (SelfTestAccess::seekCount (mc) == seeksBeforeSingle
-               && SelfTestAccess::playhead (mc) == 1.0,
+               && upic::exactlyEqual (SelfTestAccess::playhead (mc), 1.0),
                "F1: a single Stop does not rewind",
                juce::String (SelfTestAccess::seekCount (mc) - seeksBeforeSingle) + " seek(s)");
         for (int b = 0; b < 4; ++b) render();
@@ -1217,7 +1218,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         const int seeksBeforeSlow = SelfTestAccess::seekCount (mc);
         SelfTestAccess::clickStop (mc);
         check (SelfTestAccess::seekCount (mc) == seeksBeforeSlow
-               && SelfTestAccess::playhead (mc) == 1.0,
+               && upic::exactlyEqual (SelfTestAccess::playhead (mc), 1.0),
                "F1: a second Stop after 400 ms does not rewind",
                juce::String (SelfTestAccess::seekCount (mc) - seeksBeforeSlow) + " seek(s)");
 
@@ -1227,7 +1228,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         SelfTestAccess::clickPlay (mc);
         SelfTestAccess::clickStop (mc);
         check (SelfTestAccess::seekCount (mc) == seeksBeforeSlow
-               && SelfTestAccess::playhead (mc) == 1.0,
+               && upic::exactlyEqual (SelfTestAccess::playhead (mc), 1.0),
                "F1: Play between two Stops prevents the rewind",
                juce::String (SelfTestAccess::seekCount (mc) - seeksBeforeSlow) + " seek(s)");
         for (int b = 0; b < 4; ++b) render();
@@ -1241,7 +1242,7 @@ void upic::runTransportStateChecks (upic::SelfTest& t)
         check (SelfTestAccess::seekCount (mc) == seeksBeforeDouble + 1,
                "F1: a real double-click rewinds",
                juce::String (SelfTestAccess::seekCount (mc) - seeksBeforeDouble) + " seek(s)");
-        check (SelfTestAccess::playhead (mc) == 0.0,
+        check (upic::exactlyEqual (SelfTestAccess::playhead (mc), 0.0),
                "F1: the double-click rewind sets the playhead to 0",
                juce::String (SelfTestAccess::playhead (mc), 4));
 

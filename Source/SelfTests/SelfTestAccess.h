@@ -15,6 +15,7 @@
 // keep no `*ForTest` mirror for them.
 //==============================================================================
 
+#include "../ExactValue.h"
 #include "../MainComponent.h"
 #include "../LibraryRepository.h"
 #include "../FilePickerService.h"
@@ -2169,8 +2170,8 @@ static void closeAmpTableEditor (MainComponent& mc)           { mc.closeAmpTable
         // The original A/B side must contain one copy of the selected source
         // channel. It must not be a stereo average (which can cancel an
         // antiphase pair) and it must not come from the other channel.
-        return previewSlot.data->getSample (0, frame)
-                 == source.data->getSample (channel, sourceFrame);
+        return upic::exactlyEqual (previewSlot.data->getSample (0, frame)
+                 , source.data->getSample (channel, sourceFrame));
     }
     static bool sampleExtractRenderedMatchesIsolatedWave (const MainComponent& mc,
                                                           const juce::AudioBuffer<float>& rendered,

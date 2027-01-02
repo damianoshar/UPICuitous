@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -129,8 +130,8 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
     const auto stockShort = stock.getTextButtonFont (shortButton, 20);
     const auto stockTall  = stock.getTextButtonFont (tallButton, 40);
 
-    check (shortFont.getHeight() == tallFont.getHeight()
-           && stockShort.getHeight() != stockTall.getHeight(),
+    check (upic::exactlyEqual (shortFont.getHeight(), tallFont.getHeight())
+           && ! upic::exactlyEqual (stockShort.getHeight(), stockTall.getHeight()),
            "R5.22 the window installs a look and feel of its own",
            juce::String (shortFont.getHeight(), 2) + " px / "
              + juce::String (tallFont.getHeight(), 2) + " px, JUCE's "
@@ -140,7 +141,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
     // --- the fonts ------------------------------------------------------------
 
     const auto scale = SelfTestAccess::layoutScale (mc);
-    check (shortFont.getHeight() == designFontHeight (scale),
+    check (upic::exactlyEqual (shortFont.getHeight(), designFontHeight (scale)),
            "R5.22 the button's font is the design size",
            juce::String (shortFont.getHeight(), 2) + " px at scale "
              + juce::String (scale, 3));
@@ -148,7 +149,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
     juce::ComboBox box;
     box.setBounds (0, 0, 120, 20);
     const auto boxFont = laf.getComboBoxFont (box);
-    check (boxFont.getHeight() == shortFont.getHeight(),
+    check (upic::exactlyEqual (boxFont.getHeight(), shortFont.getHeight()),
            "R5.22 the combo box's font is the button's font",
            juce::String (boxFont.getHeight(), 2) + " px");
 
@@ -156,7 +157,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
         juce::Label label;
         label.setFont (juce::Font (juce::FontOptions (12.0f)));
         const auto labelFont = laf.getLabelFont (label);
-        check (labelFont.getHeight() == label.getFont().getHeight() * scale,
+        check (upic::exactlyEqual (labelFont.getHeight(), label.getFont().getHeight() * scale),
                "R5.22 the label's font follows the layout's scale",
                juce::String (labelFont.getHeight(), 2) + " px at scale "
                  + juce::String (scale, 3));
@@ -177,7 +178,7 @@ void upic::runLookAndFeelChecks (upic::SelfTest& t)
             const auto expected = designFontHeight (s);
             const auto actual = laf.getTextButtonFont (shortButton, 20).getHeight();
 
-            if (actual != expected)
+            if (! upic::exactlyEqual (actual, expected))
             {
                 followed = false;
                 detail = juce::String (actual, 2) + " px, expected "

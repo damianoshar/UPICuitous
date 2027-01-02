@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -284,7 +285,7 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
            "R5.7 the arc's space names the space it is", spaceBox->getItemText (0));
 
     // --- the acceleration ----------------------------------------------------
-    check (warpSlider->getMinimum() == -0.9 && warpSlider->getMaximum() == 0.9
+    check (upic::exactlyEqual (warpSlider->getMinimum(), -0.9) && upic::exactlyEqual (warpSlider->getMaximum(), 0.9)
            && std::abs (warpSlider->getInterval() - 0.05) < 1e-9,
            "R5.7 the acceleration runs from -0.9 to 0.9 in steps of 0.05",
            juce::String (warpSlider->getMinimum(), 2) + " - "
@@ -344,10 +345,10 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
             }
             std::sort (texts.begin(), texts.end());
             juce::String out;
-            for (auto& t : texts)
+            for (auto& labelText : texts)
             {
                 if (out.isNotEmpty()) out += ", ";
-                out += t;
+                out += labelText;
             }
             return out;
         };
@@ -404,8 +405,8 @@ void upic::runFrequencyInspectorChecks (upic::SelfTest& t)
                juce::String (customId));
 
         // the acceleration's range is the edge's
-        check (warpSlider->getMinimum() == fi::kMinWarp
-               && warpSlider->getMaximum() == fi::kMaxWarp
+        check (upic::exactlyEqual (warpSlider->getMinimum(), fi::kMinWarp)
+               && upic::exactlyEqual (warpSlider->getMaximum(), fi::kMaxWarp)
                && std::abs (warpSlider->getInterval() - fi::kWarpInterval) < 1e-9,
                "R5.7 the acceleration's range is the edge's",
                juce::String (warpSlider->getMinimum(), 2) + " - "

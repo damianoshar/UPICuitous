@@ -1,4 +1,5 @@
 #pragma once
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <cmath>
@@ -27,7 +28,7 @@ namespace upic
         double pos = 0.0;   // the page-local score position, seconds
 
         bool operator== (const PerformancePoint& other) const
-        { return t == other.t && page == other.page && pos == other.pos; }
+        { return upic::exactlyEqual (t, other.t) && page == other.page && upic::exactlyEqual (pos, other.pos); }
     };
 
     struct PerformanceSequence

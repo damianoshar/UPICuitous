@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <array>
@@ -176,7 +177,7 @@ namespace upic
     {
         float x = 0.0f; float log2Hz = 0.0f;
         bool operator== (const TablePoint& other) const
-        { return x == other.x && log2Hz == other.log2Hz; }
+        { return upic::exactlyEqual (x, other.x) && upic::exactlyEqual (log2Hz, other.log2Hz); }
     };
 
     struct FreqSpaceDef

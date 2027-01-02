@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -302,10 +303,10 @@ void upic::runWP10ArcChecks (upic::SelfTest& t)
         juce::AudioBuffer<float> buf (2, blk);
         eng.render (pg, 0.0, waves, envs, noSlots, buf.getWritePointer (0),
                     buf.getWritePointer (1), blk, 0.8f, 1.0, false);
-        check (SelfTestAccess::guardGain (eng, 1) == 1.0f,
+        check (upic::exactlyEqual (SelfTestAccess::guardGain (eng, 1), 1.0f),
                "WP10 the guard keeps the loudest arc of a full page",
                juce::String (SelfTestAccess::guardGain (eng, 1), 3));
-        check (SelfTestAccess::guardGain (eng, arcs) == 0.0f,
+        check (upic::exactlyEqual (SelfTestAccess::guardGain (eng, arcs), 0.0f),
                "WP10 the guard fades the quietest arc of a full page",
                juce::String (SelfTestAccess::guardGain (eng, arcs), 3));
 
@@ -397,7 +398,7 @@ void upic::runWP10WaveChecks (upic::SelfTest& t)
         check (mc.loadFromVar (upic::pieceToVar (m)),
                "WP10 the piece with a 4096-sample wave loads");
         check ((int) SelfTestAccess::waveforms (mc).size() == 7
-               && SelfTestAccess::waveformSample (mc, 6, 0) == 0.0f
+               && upic::exactlyEqual (SelfTestAccess::waveformSample (mc, 6, 0), 0.0f)
                && std::abs (SelfTestAccess::waveformSample (mc, 6, 2048) - 2048.0f / 4095.0f) < 2.0e-3f
                && std::abs (SelfTestAccess::waveformSample (mc, 6, upic::kMaxWaveSize - 1) - 1.0f) < 1.0e-6f,
                "WP10 the piece keeps every sample of the 4096-sample wave",
@@ -534,7 +535,7 @@ void upic::runWP10PageChecks (upic::SelfTest& t)
         t.check (ok, name, detail);
     };
 
-    check (upic::kMaxPageSeconds == 3600.0,
+    check (upic::exactlyEqual (upic::kMaxPageSeconds, 3600.0),
            "WP10 a page may last an hour",
            juce::String (upic::kMaxPageSeconds, 0) + " s");
 

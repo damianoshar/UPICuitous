@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -682,10 +683,10 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
             {
                 auto clickTab = [&](const char* n)
                 {
-                    if (auto* t = dynamic_cast<juce::Button*> (find (n)))
+                    if (auto* button = dynamic_cast<juce::Button*> (find (n)))
                     {
-                        t->setToggleState (true, juce::dontSendNotification);
-                        t->onClick();
+                        button->setToggleState (true, juce::dontSendNotification);
+                        button->onClick();
                     }
                 };
                 auto* in  = find ("inGainSlider");
@@ -870,8 +871,8 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     auto single = [&] (juce::Button* wanted)
                     {
                         int on = 0;
-                        for (auto* t : { mOsc, mSam, mLiv, mPm, mBank })
-                            if (t->getToggleState()) ++on;
+                        for (auto* modeButton : { mOsc, mSam, mLiv, mPm, mBank })
+                            if (modeButton->getToggleState()) ++on;
                         return on == 1 && wanted->getToggleState();
                     };
                     check(mOsc->getToggleState(), "Osc tab is the default layer");
@@ -1047,8 +1048,8 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
             mc.loadFromVar(juce::JSON::parse(
                 "{\"pages\":[{\"duration\":10,\"arcs\":[]}]}")); // legacy: no v1.1/v1.2 keys
             auto legacyOut = mc.pieceToVar();
-            check((double) legacyOut.getProperty("stickiness", -1.0) == 1.0
-                  && (double) legacyOut.getProperty("timeGrid", -1.0) == 0.0,
+            check(upic::exactlyEqual ((double) legacyOut.getProperty("stickiness", -1.0), 1.0)
+                  && upic::exactlyEqual ((double) legacyOut.getProperty("timeGrid", -1.0), 0.0),
                   "legacy piece defaults: full stickiness, no time grid");
             {
                 auto* pgArr = legacyOut.getProperty("pages", juce::var()).getArray();
@@ -1075,7 +1076,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                         const auto& z = zs->getReference(0);
                         zoneOk = (int) z.getProperty("m", 0) == 12
                               && std::abs((double) z.getProperty("timeGrid", 0.0) - 4.0) < 1e-9
-                              && (double) z.getProperty("t0", -1.0) == 1.0;
+                              && upic::exactlyEqual ((double) z.getProperty("t0", -1.0), 1.0);
                     }
                 check(zoneOk, "piece json round-trips sieve zones");
             }
@@ -1161,7 +1162,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // a piece with a backwards sample slot, an arc with its
                 // own algorithm, a second arc that follows the tab, and
                 // the global pitch modes
-                auto makePiece = [&b64, nFrames] (bool slotReversed, int arcPitchMode)
+                auto makePiece = [=, &b64] (bool slotReversed, int arcPitchMode)
                 {
                     auto* p = new juce::DynamicObject();
                     p->setProperty ("samplePitchMode", 1);   // granular (stretch)
@@ -1386,7 +1387,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 // the export (the same path the WAV render uses) and the
                 // file it wrote, read back
                 auto exportPage = [] (const upic::Page& pg, const juce::File& file,
-                                             juce::AudioBuffer<float>& out) -> bool
+                                             juce::AudioBuffer<float>& outputBuffer) -> bool
                 {
                     const auto waves = upic::defaultWaveforms();
                     const auto envs = upic::defaultEnvelopes();
@@ -1398,8 +1399,8 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     juce::WavAudioFormat fmt;
                     std::unique_ptr<juce::AudioFormatReader> reader (fmt.createReaderFor (in.release(), true));
                     if (reader == nullptr) return false;
-                    out.setSize ((int) reader->numChannels, (int) reader->lengthInSamples);
-                    reader->read (&out, 0, (int) reader->lengthInSamples, 0, true, false);
+                    outputBuffer.setSize ((int) reader->numChannels, (int) reader->lengthInSamples);
+                    reader->read (&outputBuffer, 0, (int) reader->lengthInSamples, 0, true, false);
                     return true;
                 };
 
@@ -1709,7 +1710,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     const bool ok = upic::loadSampleFile (f, loaded, error);
                     // the seamless loop eats the 50 ms crossfade
                     const double secs = loaded.data.getNumSamples() / loaded.sampleRate;
-                    check (ok && loaded.sampleRate == 192000.0 && std::abs (secs - 0.95) < 0.02,
+                    check (ok && upic::exactlyEqual (loaded.sampleRate, 192000.0) && std::abs (secs - 0.95) < 0.02,
                            "a 192 kHz file keeps its rate (it does not play at half speed)",
                            juce::String (loaded.sampleRate, 0) + " Hz, " + juce::String (secs, 3) + " s"
                                + (error.isEmpty() ? juce::String() : " - " + error));
@@ -1763,7 +1764,7 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                     slot.sampleRate = 192000.0;
                     slot.data = std::make_shared<const juce::AudioBuffer<float>>(buf);
                     const auto loadedSlot = upic::sampleSlotFromVar (upic::sampleSlotToVar (slot), 1);
-                    check (loadedSlot.sampleRate == 192000.0 && loadedSlot.loaded(),
+                    check (upic::exactlyEqual (loadedSlot.sampleRate, 192000.0) && loadedSlot.loaded(),
                            "a piece keeps the rate of the material it carries",
                            juce::String (loadedSlot.sampleRate, 0) + " Hz, "
                                + juce::String (loadedSlot.data != nullptr
@@ -1861,10 +1862,10 @@ void upic::runSnapshotChecks (upic::SelfTest& t)
                 check (okHalf && std::abs (half - 0.5f) < 1e-4f,
                        "the sample PCM survives 100 save/load cycles",
                        juce::String (half, 6));
-                check (half == firstHalf,
+                check (upic::exactlyEqual (half, firstHalf),
                        "the sample PCM stops changing after the first cycle",
                        juce::String (firstHalf, 6) + " -> " + juce::String (half, 6));
-                check (full == 1.0f && minus == -1.0f,
+                check (upic::exactlyEqual (full, 1.0f) && upic::exactlyEqual (minus, -1.0f),
                        "the sample PCM keeps full scale",
                        juce::String (full, 6) + "/" + juce::String (minus, 6));
             }

@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -124,13 +125,13 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         for (size_t i = 1; i < mapped.size(); ++i)
             ordered = ordered && mapped[i].t - mapped[i - 1].t >= 0.015
                       && mapped[i].freq >= 100.0 && mapped[i].freq <= 500.0;
-        check (ordered && mapped.front().freq == 100.0 && mapped.front().t == 0.0 && mapped.back().t == 120.0,
+        check (ordered && upic::exactlyEqual (mapped.front().freq, 100.0) && upic::exactlyEqual (mapped.front().t, 0.0) && upic::exactlyEqual (mapped.back().t, 120.0),
                "D15 trace mapping drops low confidence and caps, spaces and clamps score points");
 
         std::vector<Frame> noisy { { 0, 440, 1 }, { 1, 880, 1 }, { 2, 443, 1 },
                                    { 3, 0, 0 }, { 4, 223, 1 } };
         smoothVoicedFrames (noisy, 1);
-        check (noisy[1].hz == 443.0 && noisy[3].hz == 0.0 && noisy.back().hz == 223.0,
+        check (upic::exactlyEqual (noisy[1].hz, 443.0) && upic::exactlyEqual (noisy[3].hz, 0.0) && upic::exactlyEqual (noisy.back().hz, 223.0),
                "D15 median smoothing preserves unvoiced breaks");
     }
 
@@ -161,7 +162,7 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
     // --- the frame: its edges ---------------------------------------------
     {
         const upic::ArcFrame noTime { 0.0, upic::kDefaultPitchLo, upic::kDefaultPitchHi };
-        check (noTime.normX (5.0) == 0.0,
+        check (upic::exactlyEqual (noTime.normX (5.0), 0.0),
                "a frame without time puts everything at the start");
 
         const upic::ArcFrame noPitch { 30.0, 100.0, 100.0 };
@@ -225,7 +226,7 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
                "the pitch centre is the geometric mean of the pitches",
                juce::String (upic::arcPitchCentre (a), 4) + " Hz");
         const upic::Arc empty;
-        check (upic::arcPitchCentre (empty) == 0.0,
+        check (upic::exactlyEqual (upic::arcPitchCentre (empty), 0.0),
                "an arc without points has no pitch centre");
     }
 
@@ -233,22 +234,22 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
     {
         upic::ArcPoint p { 5.0, 440.0, 1.0f };
         upic::writeTransformedPoint (p, 7.0, 880.0, frame);
-        check (p.t == 7.0 && p.freq == 880.0,
+        check (upic::exactlyEqual (p.t, 7.0) && upic::exactlyEqual (p.freq, 880.0),
                "a moved point is written back");
 
         upic::writeTransformedPoint (p, -5.0, 1e300, frame);
-        check (p.t == 0.0 && p.freq == upic::kMaxFreq,
+        check (upic::exactlyEqual (p.t, 0.0) && upic::exactlyEqual (p.freq, upic::kMaxFreq),
                "a moved point stays inside the page and inside the model's range");
 
         upic::ArcPoint keep { 5.0, 440.0, 1.0f };
         upic::writeTransformedPoint (keep, std::numeric_limits<double>::quiet_NaN(),
                                      std::numeric_limits<double>::quiet_NaN(), frame);
-        check (keep.t == 5.0 && keep.freq == 440.0,
+        check (upic::exactlyEqual (keep.t, 5.0) && upic::exactlyEqual (keep.freq, 440.0),
                "a value that is not a number leaves the point as it was");
 
         upic::ArcPoint over { 5.0, 440.0, 1.0f };
         upic::writeTransformedPoint (over, 1000.0, 440.0, frame);
-        check (over.t == frame.duration,
+        check (upic::exactlyEqual (over.t, frame.duration),
                "a point that leaves the page is pulled back to its end");
     }
 
@@ -272,12 +273,12 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         still.points = { { 5.0, 220.0, 1.0f } };
         upic::ArcRefs stillArcs { &still };
         upic::transformRotate (stillArcs, frame, 0.5, 0.5, 0.0);
-        check (still.points[0].t == 5.0 && still.points[0].freq == 220.0,
+        check (upic::exactlyEqual (still.points[0].t, 5.0) && upic::exactlyEqual (still.points[0].freq, 220.0),
                "a rotation of no angle changes nothing");
 
         upic::transformRotate (stillArcs, frame, 0.5, 0.5,
                                std::numeric_limits<double>::quiet_NaN());
-        check (still.points[0].t == 5.0 && still.points[0].freq == 220.0,
+        check (upic::exactlyEqual (still.points[0].t, 5.0) && upic::exactlyEqual (still.points[0].freq, 220.0),
                "a rotation with a broken angle changes nothing");
     }
 
@@ -348,12 +349,12 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         check (pointsAreSound (a, frame),
                "the scale leaves the points sorted and in range");
 
-        const double t = a.points[0].t;
+        const double timeSec = a.points[0].t;
         upic::transformScale (arcs, frame, bounds.centreX(), bounds.centreY(), 0.0, 1.0);
-        check (a.points[0].t == t, "a scale of zero changes nothing");
+        check (upic::exactlyEqual (a.points[0].t, timeSec), "a scale of zero changes nothing");
         upic::transformScale (arcs, frame, bounds.centreX(), bounds.centreY(),
                               std::numeric_limits<double>::quiet_NaN(), 1.0);
-        check (a.points[0].t == t, "a scale that is not a number changes nothing");
+        check (upic::exactlyEqual (a.points[0].t, timeSec), "a scale that is not a number changes nothing");
     }
 
     // --- the alignment -----------------------------------------------------
@@ -435,9 +436,9 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         source.waveformId = 3;
         source.points = { { 1.0, 440.0, 0.25f }, { 2.0, 880.0, 0.75f } };
         const auto copy = arrayCopy (source, upic::ArcFrame { 8.0, 220.0, 1200.0 }, 9, 20.0, 12.0);
-        check (copy.id == 9 && copy.waveformId == 3 && copy.startTime() == 7.0 && copy.endTime() == 8.0
+        check (copy.id == 9 && copy.waveformId == 3 && upic::exactlyEqual (copy.startTime(), 7.0) && upic::exactlyEqual (copy.endTime(), 8.0)
                   && close (copy.points[0].freq, 880.0) && close (copy.points[1].freq, 1200.0)
-                  && copy.points[0].i == 0.25f,
+                  && upic::exactlyEqual (copy.points[0].i, 0.25f),
                "D9 array copies preserve arc material and duration, transpose, and stay in the page");
     }
 
@@ -472,9 +473,9 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         const auto noisyContour = makeCurve ([&] (double x) { return line (x) + 0.03 * std::sin (370.0 * x); });
         const auto straightened = beautify::rewrite (noisyContour, view, pixels, { Kind::line }, 1000);
         check (straightened && error (straightened->points, line) < 0.15 * error (noisyContour, line)
-                   && straightened->points.front().t == noisyContour.front().t
-                   && straightened->points.back().t == noisyContour.back().t
-                   && straightened->points[30].i == noisyContour[30].i,
+                   && upic::exactlyEqual (straightened->points.front().t, noisyContour.front().t)
+                   && upic::exactlyEqual (straightened->points.back().t, noisyContour.back().t)
+                   && upic::exactlyEqual (straightened->points[30].i, noisyContour[30].i),
                "D12 least-squares line reduces noise and retains start, end and pressure knots");
 
         const auto circleInput = makeCurve (circle, 0.26, 0.74);
@@ -497,14 +498,14 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         const auto heavy = beautify::rewrite (rough, view, pixels, { Kind::smooth, beautify::Strength::heavy }, 1000);
         check (light && heavy && error (heavy->points, curve) < error (light->points, curve)
                    && error (light->points, curve) < error (rough, curve)
-                   && heavy->points.front().freq == rough.front().freq && heavy->points.back().freq == rough.back().freq,
+                   && upic::exactlyEqual (heavy->points.front().freq, rough.front().freq) && upic::exactlyEqual (heavy->points.back().freq, rough.back().freq),
                "D12 spline strengths smooth a known contour and retain its end knots");
 
         const auto straight = makeCurve (line);
         const auto reduced = beautify::rewrite (straight, view, pixels, { Kind::reduce }, 1000);
-        check (reduced && reduced->points.size() == 2 && reduced->points.front().t == straight.front().t
-                   && reduced->points.back().t == straight.back().t
-                   && reduced->points.front().freq == straight.front().freq && reduced->points.back().i == straight.back().i,
+        check (reduced && reduced->points.size() == 2 && upic::exactlyEqual (reduced->points.front().t, straight.front().t)
+                   && upic::exactlyEqual (reduced->points.back().t, straight.back().t)
+                   && upic::exactlyEqual (reduced->points.front().freq, straight.front().freq) && upic::exactlyEqual (reduced->points.back().i, straight.back().i),
                "D12 point reduction preserves both endpoint positions and pressure");
         auto pressure = straight;
         pressure[40].i = 1.0f;
@@ -516,7 +517,7 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         const std::vector<upic::ArcPoint> sparse { circleInput.front(), circleInput[40], circleInput.back() };
         const auto sampled = beautify::rewrite (sparse, view, pixels, { Kind::circle }, 6);
         check (sampled && sampled->points.size() <= 6 && sampled->points.size() > sparse.size()
-                   && sampled->points.front().t == sparse.front().t && sampled->points.back().t == sparse.back().t,
+                   && upic::exactlyEqual (sampled->points.front().t, sparse.front().t) && upic::exactlyEqual (sampled->points.back().t, sparse.back().t),
                "D12 resampling a sparse fit honors the remaining point budget");
         check (! beautify::rewrite ({ sparse.front() }, view, pixels, {}, 1000)
                    && ! beautify::rewrite (sparse, view, pixels, { Kind::line }, 2),
@@ -536,18 +537,18 @@ void upic::runArcGeometryChecks (upic::SelfTest& t)
         const auto generated = upic::generateHarmonicSeries (source, range, 3, false, 20);
         check (generated.arcs.size() == 2 && generated.clamped
                    && generated.arcs[0].id == 20 && generated.arcs[1].id == 21
-                   && generated.arcs[0].points[0].freq == 200.0 && generated.arcs[0].points[1].freq == 1200.0
-                   && generated.arcs[1].points[0].freq == 300.0 && generated.arcs[1].points[1].freq == 1500.0,
+                   && upic::exactlyEqual (generated.arcs[0].points[0].freq, 200.0) && upic::exactlyEqual (generated.arcs[0].points[1].freq, 1200.0)
+                   && upic::exactlyEqual (generated.arcs[1].points[0].freq, 300.0) && upic::exactlyEqual (generated.arcs[1].points[1].freq, 1500.0),
                "D14 harmonics multiply pitch by harmonic number and report clipping at the page bound");
         const auto included = upic::generateHarmonicSeries (source, range, 16, true, 20);
-        check (included.arcs.size() == 16 && included.arcs.front().points[0].freq == source.points[0].freq
-                   && included.arcs.back().points[1].t == source.points[1].t
-                   && included.arcs.back().points[1].i == source.points[1].i
+        check (included.arcs.size() == 16 && upic::exactlyEqual (included.arcs.front().points[0].freq, source.points[0].freq)
+                   && upic::exactlyEqual (included.arcs.back().points[1].t, source.points[1].t)
+                   && upic::exactlyEqual (included.arcs.back().points[1].i, source.points[1].i)
                    && included.arcs.back().waveformId == source.waveformId
                    && included.arcs.back().envelopeId == source.envelopeId
                    && included.arcs.back().channelId == source.channelId
                    && included.arcs.back().interp == source.interp
-                   && included.arcs.back().intensity == source.intensity,
+                   && upic::exactlyEqual (included.arcs.back().intensity, source.intensity),
                "D14 the optional fundamental is a copy and the series preserves material and timing");
         check (upic::generateHarmonicSeries (source, range, 1, false, 20).arcs.empty()
                    && upic::generateHarmonicSeries (source, range, 17, true, 20).arcs.empty()

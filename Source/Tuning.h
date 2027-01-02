@@ -292,7 +292,7 @@ namespace upic
         if (w.containsChar ('/'))
         {
             const int slash = w.indexOfChar ('/');
-            if (w.indexOfChar ('/', slash + 1) >= 0) return false;   // only one slash
+            if (w.indexOfChar (slash + 1, '/') >= 0) return false;   // only one slash
             long long a = 0, b = 0;
             if (! parseWholeNumber (w.substring (0, slash), a)) return false;
             if (! parseWholeNumber (w.substring (slash + 1), b)) return false;

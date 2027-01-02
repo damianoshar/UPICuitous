@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <limits>
@@ -184,7 +185,7 @@ void upic::runLivePathChecks (upic::SelfTest& t)
         check(std::abs(hz - 100.0) < 10.0, "mode-2 live arc follows arc pitch (100 Hz)", juce::String(hz, 1));
 
         // v1.13: the live path takes the sample path's range (1/16x..16x)
-        check(upic::kLiveMinRatio == 1.0 / 16.0 && upic::kLiveMaxRatio == 16.0,
+        check(upic::exactlyEqual (upic::kLiveMinRatio, 1.0 / 16.0) && upic::exactlyEqual (upic::kLiveMaxRatio, 16.0),
               "live ratio range matches the sample path (1/16x ... 16x)");
         {
             // a live arc must reach its pitch at any ratio: the ring tone
@@ -352,7 +353,7 @@ void upic::runLivePathChecks (upic::SelfTest& t)
         pg.arcs.push_back(a);
 
         // a ramp: forward it rises, reversed it falls
-        auto rampSlot = [N](bool reversed) {
+        auto rampSlot = [=](bool reversed) {
             upic::SampleSlot s;
             s.id = 1; s.name = "ramp"; s.sampleRate = 44100.0;
             s.refFreq = 220.0;   // M5: the material's Ref is the slot's
@@ -364,7 +365,7 @@ void upic::runLivePathChecks (upic::SelfTest& t)
             return s;
         };
         // a 220 Hz sine (integer cycles => a seamless loop)
-        auto sineSlot = [N](bool reversed) {
+        auto sineSlot = [=](bool reversed) {
             upic::SampleSlot s;
             s.id = 1; s.name = "sine220"; s.sampleRate = 44100.0;
             s.refFreq = 220.0;   // M5: the material's Ref is the slot's

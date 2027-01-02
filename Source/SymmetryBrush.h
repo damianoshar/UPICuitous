@@ -51,6 +51,7 @@ namespace upic
                 case Mode::TimeMirror:  return "Mirror in time";
                 case Mode::PitchMirror: return "Mirror in pitch";
                 case Mode::Both:        return "Both";
+                case Mode::count:
                 default:                return "Off";
             }
         }

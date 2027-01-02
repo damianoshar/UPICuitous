@@ -35,6 +35,7 @@
 // ones the app writes down - are the theme's.
 //==============================================================================
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "ThemeRegistry.h"
 
@@ -88,7 +89,7 @@ namespace upic::type_theme
                                step.bold ? juce::Font::bold : juce::Font::plain);
         if (step.family != nullptr && step.family[0] != '\0')
             out = out.withName (juce::String::fromUTF8 (step.family));
-        if (step.letterSpacing != 0.0f)
+        if (! upic::exactlyEqual (step.letterSpacing, 0.0f))
             out = out.withKerningFactor (step.letterSpacing);
         return out;
     }

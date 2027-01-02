@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "GuerreroImport.h"
 
@@ -105,7 +106,7 @@ namespace upic
                 const double kTwo53 = 9007199254740992.0;
                 if (d >= kTwo53 || d <= -kTwo53)
                     return ReadStatus::Invalid;
-                if (d != std::floor (d))
+                if (! upic::exactlyEqual (d, std::floor (d)))
                     return ReadStatus::Invalid;
 
                 if (d < 0.0)
@@ -150,7 +151,7 @@ namespace upic
             if (v.isDouble())
             {
                 const double d = (double) v;
-                if (! std::isfinite (d) || d != std::floor (d))
+                if (! std::isfinite (d) || ! upic::exactlyEqual (d, std::floor (d)))
                     return false;
                 if (d < -2147483648.0 || d > 2147483647.0)
                     return false;
@@ -194,7 +195,7 @@ namespace upic
             if (v.isDouble())
             {
                 const double d = (double) v;
-                if (! std::isfinite (d) || d != std::floor (d))
+                if (! std::isfinite (d) || ! upic::exactlyEqual (d, std::floor (d)))
                     return false;
                 if (d < 0.0 || d > 4294967295.0)
                     return false;
@@ -304,7 +305,7 @@ namespace upic
             // for it to be expanded. Otherwise it must not pass validation,
             // because no stochastic variation is possible inside it.
             if (e.freqHi < e.freqLo) return false;
-            if (e.freqHi == e.freqLo && ! e.allowDegenerateRangeExpansion) return false;
+            if (upic::exactlyEqual (e.freqHi, e.freqLo) && ! e.allowDegenerateRangeExpansion) return false;
             if (e.timeEnd <= e.timeStart) return false;
             return true;
         }
@@ -512,6 +513,8 @@ namespace upic
             switch (readBoolStrict (v, "lossy", p.lossy))
             {
                 case BoolRead::Invalid: p.malformed = true; break;
+                case BoolRead::Absent:
+                case BoolRead::Ok:
                 default: break;
             }
 

@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "../MainComponent.h"
@@ -223,8 +224,8 @@ void upic::runTransformChecks (upic::SelfTest& t)
         check (levelsOk && levels.size() == 5,
                "the amplitude grain snaps the drawn level to its steps",
                juce::String ((int) levels.size()) + " levels");
-        check (upic::applyAmplitudeGrain (0.37f, 0) == 0.37f
-                   && upic::applyAmplitudeGrain (0.37f, 1) == 0.37f,
+        check (upic::exactlyEqual (upic::applyAmplitudeGrain (0.37f, 0), 0.37f)
+                   && upic::exactlyEqual (upic::applyAmplitudeGrain (0.37f, 1), 0.37f),
                "no amplitude grain leaves the drawn level untouched");
 
         // and the continuum version of the same arc is not a staircase
@@ -266,7 +267,7 @@ void upic::runTransformChecks (upic::SelfTest& t)
         // unchanged, bit for bit (the phase vocoder's bin index is a
         // truncated k*ratio, so an identity mapping must not round-trip
         // through log2/exp2)
-        check (pg.placeInSpace (mid, 0) == mid,
+        check (upic::exactlyEqual (pg.placeInSpace (mid, 0), mid),
                "the page's own space is the identity",
                juce::String (pg.placeInSpace (mid, 0), 6) + " Hz");
 
@@ -352,8 +353,8 @@ void upic::runTransformChecks (upic::SelfTest& t)
                + juce::String (back.pitchHi, 1) + " Hz");
         // and a piece without one is the default interval
         const auto plain = upic::pageFromVar (upic::pageToVar (upic::Page()));
-        check (plain.pitchLo == upic::kDefaultPitchLo
-            && plain.pitchHi == upic::kDefaultPitchHi,
+        check (upic::exactlyEqual (plain.pitchLo, upic::kDefaultPitchLo)
+            && upic::exactlyEqual (plain.pitchHi, upic::kDefaultPitchHi),
                "a piece without an ambitus is the default interval");
     }
 
@@ -445,7 +446,7 @@ void upic::runTransformChecks (upic::SelfTest& t)
     {
         upic::Page pg;
         pg.durationSec = 4.0;
-        check (pg.rateAt (0.0) == 1.0 && pg.rateAt (2.0) == 1.0,
+        check (upic::exactlyEqual (pg.rateAt (0.0), 1.0) && upic::exactlyEqual (pg.rateAt (2.0), 1.0),
                "a straight page runs at its own rate");
         pg.warp = 0.6;
         check (std::abs (pg.rateAt (0.0) - 0.4) < 1e-9
@@ -461,7 +462,7 @@ void upic::runTransformChecks (upic::SelfTest& t)
         upic::Page warped; warped.warp = 0.3;
         check (std::abs (upic::pageFromVar (upic::pageToVar (warped)).warp - 0.3) < 1e-9,
                "the acceleration travels with the piece");
-        check (upic::pageFromVar (upic::pageToVar (upic::Page())).warp == 0.0,
+        check (upic::exactlyEqual (upic::pageFromVar (upic::pageToVar (upic::Page())).warp, 0.0),
                "a piece without one is a straight line");
 
         // and the render follows the sweep: a short arc at page time
@@ -709,7 +710,7 @@ void upic::runModelMathChecks (upic::SelfTest& t)
               "json round-trip point pressure (i)");
         auto legacy = upic::pageFromVar(juce::JSON::parse(
             "{\"duration\":10,\"arcs\":[{\"id\":1,\"points\":[{\"t\":0,\"f\":440}]}]}"));
-        check(! legacy.arcs.empty() && legacy.arcs[0].points[0].i == 1.0f,
+        check(! legacy.arcs.empty() && upic::exactlyEqual (legacy.arcs[0].points[0].i, 1.0f),
               "legacy point without i defaults to 1");
     }
 
@@ -723,9 +724,9 @@ void upic::runModelMathChecks (upic::SelfTest& t)
               juce::String(off, 2) + " Hz (expect 440)");
         const double major = upic::sieveQuantizeHz(262.0, 12, {0,2,4,5,7,9,11});
         check(closeTo(major, 261.63), "sieve major scale -> C4", juce::String(major, 3) + " Hz");
-        check(upic::sieveQuantizeHz(300.0, 12, {}) == 300.0,
+        check(upic::exactlyEqual (upic::sieveQuantizeHz(300.0, 12, {}), 300.0),
               "sieve empty remainders = identity");
-        check(upic::sieveQuantizeHz(300.0, 0, {1}) == 300.0,
+        check(upic::exactlyEqual (upic::sieveQuantizeHz(300.0, 0, {1}), 300.0),
               "sieve m < 2 = identity");
     }
 
@@ -748,18 +749,18 @@ void upic::runSieveChecks (upic::SelfTest& t)
 
     // 11. magnetic snap helpers: stickiness, time grid, click-free stop ramp
     {
-        check(upic::stickify(450.0, 440.0, 0.0) == 450.0, "stickify 0 = free");
-        check(upic::stickify(450.0, 440.0, 1.0) == 440.0, "stickify 1 = magnetic");
+        check(upic::exactlyEqual (upic::stickify(450.0, 440.0, 0.0), 450.0), "stickify 0 = free");
+        check(upic::exactlyEqual (upic::stickify(450.0, 440.0, 1.0), 440.0), "stickify 1 = magnetic");
         check(std::abs(upic::stickify(450.0, 440.0, 0.5) - 445.0) < 1e-9, "stickify 0.5 = midpoint");
         check(std::abs(upic::timeGridSnap(1.13, 4.0) - 1.25) < 1e-9, "time grid 1.13 @4/s -> 1.25",
               juce::String(upic::timeGridSnap(1.13, 4.0), 4));
-        check(upic::timeGridSnap(2.0, 0.0) == 2.0, "time grid off = identity");
+        check(upic::exactlyEqual (upic::timeGridSnap(2.0, 0.0), 2.0), "time grid off = identity");
         check(std::abs(upic::timeGridSnap(1.0, 8.0) - 1.0) < 1e-9, "time grid on-step unchanged");
 
-        check(upic::stopFadeGain(0.05, 0.03) == 1.0, "stop fade before window = 1");
+        check(upic::exactlyEqual (upic::stopFadeGain(0.05, 0.03), 1.0), "stop fade before window = 1");
         check(std::abs(upic::stopFadeGain(0.015, 0.03) - 0.5) < 1e-9, "stop fade midpoint = 0.5");
-        check(upic::stopFadeGain(0.0, 0.03) == 0.0, "stop fade at end = 0");
-        check(upic::stopFadeGain(-1.0, 0.03) == 0.0, "stop fade past end = 0");
+        check(upic::exactlyEqual (upic::stopFadeGain(0.0, 0.03), 0.0), "stop fade at end = 0");
+        check(upic::exactlyEqual (upic::stopFadeGain(-1.0, 0.03), 0.0), "stop fade past end = 0");
         bool mono = true;
         double prev = 1.1;
         for (int i = 0; i <= 100; ++i)
@@ -884,10 +885,10 @@ void upic::runSieveChecks (upic::SelfTest& t)
         upic::simplifyArcPoints(pts, 0.01);
         check(pts.size() < orig.size() / 2, "simplify halves dense stroke",
               juce::String((int) pts.size()) + " of " + juce::String((int) orig.size()));
-        check(! pts.empty() && pts.front().t == orig.front().t
-              && pts.front().freq == orig.front().freq
-              && pts.back().t == orig.back().t
-              && pts.back().freq == orig.back().freq,
+        check(! pts.empty() && upic::exactlyEqual (pts.front().t, orig.front().t)
+              && upic::exactlyEqual (pts.front().freq, orig.front().freq)
+              && upic::exactlyEqual (pts.back().t, orig.back().t)
+              && upic::exactlyEqual (pts.back().freq, orig.back().freq),
               "simplify preserves endpoints");
 
         const double t0 = orig.front().t, tSpan = juce::jmax(1e-9, orig.back().t - t0);
@@ -930,7 +931,7 @@ void upic::runSieveChecks (upic::SelfTest& t)
                     ok = ok && p.t >= gp.t0 - 1e-9 && p.t <= gp.t1 + 1e-9;
                     ok = ok && p.t > lastT; // strictly increasing
                     ok = ok && p.freq >= upic::kMinFreq - 1e-6 && p.freq <= upic::kMaxFreq + 1e-6;
-                    ok = ok && p.freq == p.freq; // no NaN
+                    ok = ok && upic::exactlyEqual (p.freq, p.freq); // no NaN
                     lastT = p.t;
                 }
             }
@@ -970,8 +971,8 @@ void upic::runSieveChecks (upic::SelfTest& t)
         {
             same = A[i].points.size() == B[i].points.size();
             for (size_t j = 0; same && j < A[i].points.size(); ++j)
-                same = A[i].points[j].t == B[i].points[j].t
-                    && A[i].points[j].freq == B[i].points[j].freq;
+                same = upic::exactlyEqual (A[i].points[j].t, B[i].points[j].t)
+                    && upic::exactlyEqual (A[i].points[j].freq, B[i].points[j].freq);
         }
         check(same, "generators deterministic for a fixed seed");
     }

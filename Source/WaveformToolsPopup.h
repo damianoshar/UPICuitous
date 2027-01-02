@@ -222,7 +222,7 @@ struct WaveformToolsPopup : juce::Component
         const int rowH = upic::ui_metrics::controlRow;
         const int gap = upic::ui_metrics::inlineGap;
 
-        auto placeRow = [&inner, labelW, rowH, gap] (juce::Label& label,
+        auto placeRow = [&] (juce::Label& label,
                                                      juce::Component& control)
         {
             auto row = inner.removeFromTop (rowH);
@@ -247,7 +247,7 @@ struct WaveformToolsPopup : juce::Component
         placeRow (seedLab, seedSlider);
 
         // the whole-wave commands: a three-cell grid, two rows
-        auto placeWholeRow = [&inner, labelW, rowH, gap] (juce::Label& label,
+        auto placeWholeRow = [&] (juce::Label& label,
                                                           juce::TextButton& first,
                                                           juce::TextButton& second,
                                                           juce::TextButton* third)

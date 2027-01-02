@@ -3,6 +3,7 @@
 //
 // R8.4: the checks are split by behaviour into the headers below. This file
 // stays the one translation unit the Android source list names.
+#include "../ExactValue.h"
 #include "SelfTestWP7Shared.h"
 #include "SelfTestWP7Library.h"
 #include "SelfTestWP7Analysis.h"
@@ -41,7 +42,7 @@ namespace
         // settings and leave the worker's preview without applying the arc.
         mc.showPitchTraceDialog();
         auto* settings = SelfTestAccess::pitchTraceDialog (mc);
-        t.check (settings != nullptr && settings->getTextEditorContents ("end").getDoubleValue() == 1.0,
+        t.check (settings != nullptr && upic::exactlyEqual (settings->getTextEditorContents ("end").getDoubleValue(), 1.0),
                  "D15 dialog defaults to the current sample trim");
         if (settings == nullptr) return;
         settings->getTextEditor ("start")->setText ("0.10");

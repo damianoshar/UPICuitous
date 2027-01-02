@@ -185,6 +185,11 @@ namespace upic::frequency_inspector
                 return "The page's amplitude grain (the UPIC's ag): how\n"
                        "many levels the drawn level (the pen's pressure)\n"
                        "snaps to. Off is continuous.";
+            case Control::SpaceDef1:
+            case Control::SpaceDef2:
+            case Control::SpaceDef3:
+            case Control::SpaceDef4:
+            case Control::count:
             default:
                 return "";
         }

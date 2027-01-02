@@ -267,9 +267,9 @@ inline void runWP7PanelChecks (SelfTest& t)
                        "wp7 channels: the original preview uses the selected left channel");
 
                 SelfTestAccess::sampleExtractPreview (selected);
-                const int waves0 = (int) SelfTestAccess::waveforms (selected).size();
+                const int selectedWaveCount = (int) SelfTestAccess::waveforms (selected).size();
                 check (selected.saveSampleCycleToWave()
-                       && (int) SelfTestAccess::waveforms (selected).size() == waves0 + 1
+                       && (int) SelfTestAccess::waveforms (selected).size() == selectedWaveCount + 1
                        && SelfTestAccess::sampleExtractPreviewMatchesWave (selected, SelfTestAccess::document (selected).selection().wave),
                        "wp7 channels: the saved wave uses the selected channel's cycle");
 

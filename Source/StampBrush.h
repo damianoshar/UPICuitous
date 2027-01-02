@@ -42,6 +42,7 @@ namespace upic
             {
                 case SpacingMode::Seconds:   return "Seconds";
                 case SpacingMode::GridSteps: return "Grid steps";
+                case SpacingMode::count:
                 default:                     return "Seconds";
             }
         }

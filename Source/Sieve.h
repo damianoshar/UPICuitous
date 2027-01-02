@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <cmath>
@@ -65,10 +66,10 @@ namespace upic
 
         bool operator== (const SieveZone& other) const
         {
-            return id == other.id && t0 == other.t0 && t1 == other.t1
-                && f0 == other.f0 && f1 == other.f1 && m == other.m
-                && remainders == other.remainders && timeGrid == other.timeGrid
-                && stickiness == other.stickiness;
+            return id == other.id && upic::exactlyEqual (t0, other.t0) && upic::exactlyEqual (t1, other.t1)
+                && upic::exactlyEqual (f0, other.f0) && upic::exactlyEqual (f1, other.f1) && m == other.m
+                && remainders == other.remainders && upic::exactlyEqual (timeGrid, other.timeGrid)
+                && upic::exactlyEqual (stickiness, other.stickiness);
         }
 
         // R2.11: the file format of a sieve zone is a different thing from

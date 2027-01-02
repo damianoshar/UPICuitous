@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -65,10 +66,10 @@ namespace upic
         {
             return waveformId == other.waveformId && envelopeId == other.envelopeId
                 && mode == other.mode && sampleId == other.sampleId
-                && refFreq == other.refFreq && pmRatio == other.pmRatio
-                && pmIndex == other.pmIndex && pmR2 == other.pmR2 && pmR3 == other.pmR3
-                && pmI2 == other.pmI2 && pmI3 == other.pmI3
-                && pmFeedback == other.pmFeedback && pmOps == other.pmOps
+                && upic::exactlyEqual (refFreq, other.refFreq) && upic::exactlyEqual (pmRatio, other.pmRatio)
+                && upic::exactlyEqual (pmIndex, other.pmIndex) && upic::exactlyEqual (pmR2, other.pmR2) && upic::exactlyEqual (pmR3, other.pmR3)
+                && upic::exactlyEqual (pmI2, other.pmI2) && upic::exactlyEqual (pmI3, other.pmI3)
+                && upic::exactlyEqual (pmFeedback, other.pmFeedback) && pmOps == other.pmOps
                 && pmIndexEnvId == other.pmIndexEnvId;
         }
     };
@@ -80,7 +81,7 @@ namespace upic
         float  i = 1.0f;     // 0..1 pressure
 
         bool operator== (const GuerreroImportPoint& other) const
-        { return t == other.t && freq == other.freq && i == other.i; }
+        { return upic::exactlyEqual (t, other.t) && upic::exactlyEqual (freq, other.freq) && upic::exactlyEqual (i, other.i); }
     };
 
     //---- generation recipe -------------------------------------------------
@@ -99,9 +100,9 @@ namespace upic
 
         bool operator== (const GuerreroEnvelopeRecipe& other) const
         {
-            return roughness == other.roughness && depth == other.depth
-                && freqLo == other.freqLo && freqHi == other.freqHi
-                && timeStart == other.timeStart && timeEnd == other.timeEnd
+            return upic::exactlyEqual (roughness, other.roughness) && depth == other.depth
+                && upic::exactlyEqual (freqLo, other.freqLo) && upic::exactlyEqual (freqHi, other.freqHi)
+                && upic::exactlyEqual (timeStart, other.timeStart) && upic::exactlyEqual (timeEnd, other.timeEnd)
                 && allowDegenerateRangeExpansion == other.allowDegenerateRangeExpansion;
         }
     };
@@ -112,7 +113,7 @@ namespace upic
         int    depth = 0;
 
         bool operator== (const GuerreroSeedRecipe& other) const
-        { return roughness == other.roughness && depth == other.depth; }
+        { return upic::exactlyEqual (roughness, other.roughness) && depth == other.depth; }
     };
 
     enum class GuerreroOutOfRange { Reject = 0, Compress = 1 };
@@ -142,7 +143,7 @@ namespace upic
                 && generator == other.generator && lower == other.lower
                 && upper == other.upper && seed == other.seed
                 && lowerSeed == other.lowerSeed && upperSeed == other.upperSeed
-                && seedSeed == other.seedSeed && bpm == other.bpm
+                && seedSeed == other.seedSeed && upic::exactlyEqual (bpm, other.bpm)
                 && frequencyPolicy == other.frequencyPolicy
                 && pointsPolicy == other.pointsPolicy && maxPoints == other.maxPoints;
         }
@@ -173,7 +174,7 @@ namespace upic
             if (! (e->freqLo >= 1.0 && e->freqLo <= 100000.0)) return false;
             if (! (e->freqHi >= 1.0 && e->freqHi <= 100000.0)) return false;
             if (e->freqHi < e->freqLo) return false;
-            if (e->freqHi == e->freqLo && ! e->allowDegenerateRangeExpansion)
+            if (upic::exactlyEqual (e->freqHi, e->freqLo) && ! e->allowDegenerateRangeExpansion)
                 return false;
             // Score time is nonnegative; the UPIC conversion maps a negative
             // beat to zero, which would silently displace the whole curve.
@@ -291,7 +292,7 @@ namespace upic
                 && projection == other.projection && frozen == other.frozen
                 && sourceEventId == other.sourceEventId
                 && sourceIsSecondLayer == other.sourceIsSecondLayer
-                && pageId == other.pageId && pageDurationSec == other.pageDurationSec;
+                && pageId == other.pageId && upic::exactlyEqual (pageDurationSec, other.pageDurationSec);
         }
     };
 

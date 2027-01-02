@@ -76,6 +76,7 @@ namespace upic
                 case Shape::Saw:      return "Saw";
                 case Shape::Triangle: return "Triangle";
                 case Shape::Noise:    return "Noise";
+                case Shape::count:
                 default:              return "";
             }
         }
@@ -100,6 +101,7 @@ namespace upic
                 case WholeWave::Reverse:   return "Reverse";
                 case WholeWave::RemoveDc:  return "Remove DC";
                 case WholeWave::Smooth:    return "Smooth";
+                case WholeWave::count:
                 default:                   return "";
             }
         }
@@ -173,6 +175,7 @@ namespace upic
                 case Shape::Saw:      makeSaw (out, n); break;
                 case Shape::Triangle: makeTriangle (out, n); break;
                 case Shape::Noise:    makeNoise (out, n, seed); break;
+                case Shape::count:
                 default:              out.assign ((size_t) (n > 0 ? n : 0), 0.0f); break;
             }
             return out;
@@ -349,6 +352,7 @@ namespace upic
                 case WholeWave::Reverse:   reverse (samples); break;
                 case WholeWave::RemoveDc:  removeDc (samples); break;
                 case WholeWave::Smooth:    smooth (samples, 3); break;
+                case WholeWave::count:
                 default: break;
             }
         }

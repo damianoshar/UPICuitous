@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "../CanvasTheme.h"
@@ -299,7 +300,7 @@ void upic::runCanvasThemeChecks (upic::SelfTest& t)
            && upic::canvas_theme::look().overlay.border == 0xff3a4a6au
            && upic::canvas_theme::look().inspector.fill == 0xff1e1e26u
            && upic::canvas_theme::look().inspector.border == 0xff34343fu
-           && upic::canvas_theme::look().borderWidth == 1.0f,
+           && upic::exactlyEqual (upic::canvas_theme::look().borderWidth, 1.0f),
            "R5.14 the theme holds the canvases' look",
            juce::String (upic::canvas_theme::look().borderWidth) + " px border");
 

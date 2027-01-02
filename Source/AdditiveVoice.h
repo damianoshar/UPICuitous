@@ -85,8 +85,8 @@ namespace upic::additive
         s.normalise = shouldNormalise;
         for (int k = 0; k < s.count; ++k)
         {
-            const Partial p = src != nullptr ? src[k] : Partial {};
-            s.partials[k] = {
+            const Partial p = src != nullptr ? src[(size_t) k] : Partial {};
+            s.partials[(size_t) k] = {
                 std::clamp (p.ratio, kRatioMin, kRatioMax),
                 std::clamp (p.amplitude, kAmplitudeMin, kAmplitudeMax),
                 p.startPhase - std::floor (p.startPhase)
@@ -101,7 +101,7 @@ namespace upic::additive
         std::array<Partial, kMaxPartials> built {};
         const int count = std::clamp (n, 0, kMaxPartials);
         for (int k = 0; k < count; ++k)
-            built[k] = { kDefaultRatioStep * (k + 1),
+            built[(size_t) k] = { kDefaultRatioStep * (k + 1),
                          1.0 / (1.0 + rolloff * k),
                          0.0 };
         return voiceSettings (built.data(), count, true);
@@ -122,9 +122,9 @@ namespace upic::additive
         {
             constexpr double twoPi = 6.283185307179586476925286766559;
             for (int k = 0; k < settings.count; ++k)
-                phase[k] = twoPi * settings.partials[k].startPhase;
+                phase[(size_t) k] = twoPi * settings.partials[(size_t) k].startPhase;
             for (size_t k = (size_t) settings.count; k < phase.size(); ++k)
-                phase[k] = 0.0;
+                phase[(size_t) k] = 0.0;
         }
 
         /**
@@ -142,15 +142,15 @@ namespace upic::additive
             double weight = 0.0;
             for (int k = 0; k < settings.count; ++k)
             {
-                const Partial& p = settings.partials[k];
+                const Partial& p = settings.partials[(size_t) k];
                 const double sample = shape != nullptr
-                    ? (double) shape->valueAt ((float) wrap01 (phase[k] / twoPi))
-                    : std::sin ((float) phase[k]);
+                    ? (double) shape->valueAt ((float) wrap01 (phase[(size_t) k] / twoPi))
+                    : std::sin ((float) phase[(size_t) k]);
                 sum += p.amplitude * sample;
                 weight += std::abs (p.amplitude);
-                phase[k] += twoPi * (frequency * p.ratio) * inverseSampleRate;
-                if (phase[k] >= twoPi)
-                    phase[k] -= twoPi * std::floor (phase[k] / twoPi);
+                phase[(size_t) k] += twoPi * (frequency * p.ratio) * inverseSampleRate;
+                if (phase[(size_t) k] >= twoPi)
+                    phase[(size_t) k] -= twoPi * std::floor (phase[(size_t) k] / twoPi);
             }
             if (settings.normalise && weight > 1.0)
                 sum /= weight;
@@ -201,7 +201,7 @@ namespace upic::additive
         for (int k = 0; k < count; ++k)
         {
             const double index = preset.oddOnly ? (2.0 * k + 1.0) : (double) (k + 1);
-            built[k] = { preset.ratioBase * index,
+            built[(size_t) k] = { preset.ratioBase * index,
                          1.0 / (1.0 + preset.rolloff * k),
                          0.0 };
         }

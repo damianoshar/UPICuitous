@@ -12,6 +12,7 @@
 // their default, the clamps a crafted file gets and the cap a curve over
 // the limit gets are the file format itself, and they did not change by a
 // character.
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include "Channel.h"
@@ -28,7 +29,7 @@ namespace upic
         o->setProperty ("id", c.id);
         o->setProperty ("name", c.name);
         o->setProperty ("colour", (int) c.colour.getARGB());
-        if (c.gain != 1.0f) o->setProperty ("gain", c.gain);
+        if (! upic::exactlyEqual (c.gain, 1.0f)) o->setProperty ("gain", c.gain);
         if (c.muted) o->setProperty ("mute", true);
         if (c.solo) o->setProperty ("solo", true);
         if (! c.envelope.empty())

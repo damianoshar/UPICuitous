@@ -176,7 +176,7 @@ namespace
         auto out = f.createOutputStream();
         const std::vector<char> block (1024 * 1024, 'x');
         for (int i = 0; i < megabytes && out != nullptr; ++i)
-            out->write (block.data(), (int) block.size());
+            out->write (block.data(), block.size());
     }
 }
 

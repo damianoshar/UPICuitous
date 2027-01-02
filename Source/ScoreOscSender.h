@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include <limits>
 #include "ScoreControl.h"
 
 namespace upic::scoreOsc
@@ -77,7 +78,7 @@ namespace upic::scoreOsc
             const auto now = juce::Time::currentTimeMillis();
             nextTime = f.playing ? juce::jlimit (now + 5, now + 320, nextTime + periodMs) : now + 5;
             juce::OSCBundle packet { juce::OSCTimeTag (juce::Time (nextTime)) };
-            sequence = sequence == 0x7fffffff ? 1 : sequence + 1;
+            sequence = sequence == std::numeric_limits<int>::max() ? 1 : sequence + 1;
             packet.addElement (juce::OSCMessage (transport, sequence, (int) f.playing,
                                                  f.page, (float) f.position, f.bpm));
             for (int i = 0; i < previous.count; ++i)

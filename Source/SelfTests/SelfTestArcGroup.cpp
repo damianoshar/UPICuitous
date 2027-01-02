@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -101,8 +102,8 @@ void upic::runArcGroupCodecChecks (upic::SelfTest& t)
         check (argbOf (g) == 0xff5ac8fa, "a new group has the group's colour");
         check (g.arcIds.empty(), "a new group owns no arcs");
         check (! g.muted && ! g.solo, "a new group is neither muted nor solo");
-        check (g.gain == 1.0f, "a new group does not change the gain");
-        check (g.transposeSemitones == 0.0, "a new group does not transpose");
+        check (upic::exactlyEqual (g.gain, 1.0f), "a new group does not change the gain");
+        check (upic::exactlyEqual (g.transposeSemitones, 0.0), "a new group does not transpose");
         check (g.waveformId == -1 && g.envelopeId == -1
                && g.amplitudeTableId == -1 && g.channelId == -1,
                "a new group overrides nothing");
@@ -166,7 +167,7 @@ void upic::runArcGroupCodecChecks (upic::SelfTest& t)
         const auto back = decode (encode (g));
         check (back.id == g.id && textOf (back) == textOf (g) && back.arcIds == g.arcIds
                && back.muted == g.muted && back.solo == g.solo
-               && back.gain == g.gain && back.transposeSemitones == g.transposeSemitones
+               && upic::exactlyEqual (back.gain, g.gain) && upic::exactlyEqual (back.transposeSemitones, g.transposeSemitones)
                && back.waveformId == g.waveformId && back.envelopeId == g.envelopeId
                && back.amplitudeTableId == g.amplitudeTableId && back.channelId == g.channelId,
                "a group with everything comes back the way it went");
@@ -241,17 +242,17 @@ void upic::runArcGroupCodecChecks (upic::SelfTest& t)
 
     // --- the clamps -----------------------------------------------------------------------
     {
-        check (fromJson (R"({"gain":3.0,"arcs":[]})").gain == 2.0f,
+        check (upic::exactlyEqual (fromJson (R"({"gain":3.0,"arcs":[]})").gain, 2.0f),
                "a gain above 2 is cut to 2");
-        check (fromJson (R"({"gain":-1.0,"arcs":[]})").gain == 0.0f,
+        check (upic::exactlyEqual (fromJson (R"({"gain":-1.0,"arcs":[]})").gain, 0.0f),
                "a gain below 0 is cut to 0");
-        check (decode (objectWith ("gain", juce::var (std::numeric_limits<double>::quiet_NaN()))).gain == 0.0f,
+        check (upic::exactlyEqual (decode (objectWith ("gain", juce::var (std::numeric_limits<double>::quiet_NaN()))).gain, 0.0f),
                "a gain that is not a number falls to 0");
-        check (fromJson (R"({"transpose":100.0,"arcs":[]})").transposeSemitones == 48.0,
+        check (upic::exactlyEqual (fromJson (R"({"transpose":100.0,"arcs":[]})").transposeSemitones, 48.0),
                "a transpose above 48 is cut to 48");
-        check (fromJson (R"({"transpose":-100.0,"arcs":[]})").transposeSemitones == -48.0,
+        check (upic::exactlyEqual (fromJson (R"({"transpose":-100.0,"arcs":[]})").transposeSemitones, -48.0),
                "a transpose below -48 is cut to -48");
-        check (decode (objectWith ("transpose", juce::var (std::numeric_limits<double>::quiet_NaN()))).transposeSemitones == -48.0,
+        check (upic::exactlyEqual (decode (objectWith ("transpose", juce::var (std::numeric_limits<double>::quiet_NaN()))).transposeSemitones, -48.0),
                "a transpose that is not a number falls to -48");
     }
 

@@ -638,16 +638,16 @@ void MainComponent::exportMusicXmlWithDialog()
             sp->startJob ("Writing the MusicXML file",
                 [page, url] (Job& job)
                 {
-                    juce::XmlElement score ("score-partwise");
+                    juce::XmlElement xmlScore ("score-partwise");
                     ExportReport report;
-                    if (! buildMusicXmlFile (page, 0.125, score, report))
+                    if (! buildMusicXmlFile (page, 0.125, xmlScore, report))
                     {
                         job.ok = false;
                         job.message = "MusicXML export: " + report.summary();
                         return;
                     }
 
-                    const auto text = musicXmlText (score);
+                    const auto text = musicXmlText (xmlScore);
                     juce::String error;
                     if (! upic::writePickedBytes (url, text.toRawUTF8(),
                                                   (size_t) text.getNumBytesAsUTF8(),
@@ -942,7 +942,7 @@ namespace
         int total = 1;
     };
 
-    SheetPace paceSheet (const upic::Page& page, const juce::Image& pageDrawing, int listLines)
+    SheetPace paceSheet (const upic::Page&, const juce::Image& pageDrawing, int listLines)
     {
         SheetPace pace;
         const bool drawn = pageDrawing.getWidth () > 0 && pageDrawing.getHeight () > 0;
@@ -1449,8 +1449,8 @@ void MainComponent::saveSheetPdf (const juce::String& title, const juce::String&
                 {
                     juce::MemoryBlock pdf;
                     juce::String error;
-                    const int pages = bookToPdf (run, title, pdf, error);
-                    if (pages <= 0)
+                    const int pageCount = bookToPdf (run, title, pdf, error);
+                    if (pageCount <= 0)
                     {
                         job.ok = false;
                         job.message = "The booklet: " + error;
@@ -1467,7 +1467,7 @@ void MainComponent::saveSheetPdf (const juce::String& title, const juce::String&
 
                     job.ok = true;
                     job.message = "Booklet written: " + upic::pickedFileName (url)
-                                + " - " + juce::String (pages) + " page(s) - " + writtenLine;
+                                + " - " + juce::String (pageCount) + " page(s) - " + writtenLine;
                 },
                 [sp] (Job& job) { sp->flash (job.message); });
         });
@@ -1742,8 +1742,8 @@ void MainComponent::forEachBankSheet (const std::vector<upic::Waveform>& waves,
                             kSheetW - 2 * kSheetMargin, 34, juce::Justification::left);
             }
 
-            const int begin = plan.sheetBegin[s];
-            const int end = plan.sheetBegin[juce::jmin (s + 1, total)];
+            const int begin = plan.sheetBegin[(size_t) s];
+            const int end = plan.sheetBegin[(size_t) juce::jmin (s + 1, total)];
             for (int o = begin; o < end; ++o)
             {
                 const BankOp& op = plan.ops[(size_t) o];

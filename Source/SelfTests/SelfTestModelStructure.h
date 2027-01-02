@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -66,7 +67,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         check (std::abs (ov[0].gain - 0.5f) < 1e-6f && std::abs (ov[1].gain - 0.5f) < 1e-6f
                && std::abs (ov[2].gain - 1.0f) < 1e-6f,
                "groups: the gain reaches the members only");
-        check (ov[0].transposeSemitones == 7.0 && ov[2].transposeSemitones == 0.0,
+        check (upic::exactlyEqual (ov[0].transposeSemitones, 7.0) && upic::exactlyEqual (ov[2].transposeSemitones, 0.0),
                "groups: the transpose reaches the members only");
         check (ov[0].waveformId == 3 && ov[0].envelopeId == 2 && ov[2].waveformId == -1,
                "groups: the timbre overrides reach the members only");
@@ -107,7 +108,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
                "groups: an arc listed twice keeps its first group");
 
         // the arcs' own data is untouched
-        check (pg.arcs[0].points.front().freq == 220.0 && pg.arcs[0].intensity == 0.05f,
+        check (upic::exactlyEqual (pg.arcs[0].points.front().freq, 220.0) && upic::exactlyEqual (pg.arcs[0].intensity, 0.05f),
                "groups: the arcs' own data is never changed");
     }
 
@@ -123,7 +124,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
                "groups: +7 st transposes the mapped pitch",
                juce::String (up, 3) + " Hz");
         upic::Page::SpaceMap m0 = pg.spaceMap (0);
-        check (m0.identity && m0.apply (440.0) == 440.0,
+        check (m0.identity && upic::exactlyEqual (m0.apply (440.0), 440.0),
                "groups: no transpose leaves the space map identity");
         check (std::abs (UpicEngine::arcPitch (pg.arcs[0], 0.5, m0) - 440.0) < 1e-6,
                "groups: no transpose leaves the pitch alone");
@@ -198,7 +199,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
 
         pg.groups[0].envelopeId = -1;
         pg.groups[0].muted = true;
-        check (rms (true) == 0.0, "groups: a muted group is silent");
+        check (upic::exactlyEqual (rms (true), 0.0), "groups: a muted group is silent");
         pg.groups[0].muted = false;
 
         // a wave override changes the timbre (the buffers differ)
@@ -218,7 +219,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
         const auto l1 = renderTo();
         bool differs = false;
         for (size_t i = 0; i < l0.size(); ++i)
-            if (l0[i] != l1[i]) { differs = true; break; }
+            if (! upic::exactlyEqual (l0[i], l1[i])) { differs = true; break; }
         check (differs, "groups: the wave override changes the timbre");
     }
 
@@ -243,7 +244,7 @@ void upic::runGroupChecks (upic::SelfTest& t)
                "groups: an absent arc is dropped and a duplicate is folded",
                juce::String ((int) back.groups[0].arcIds.size()) + " member(s)");
         check (std::abs (back.groups[0].gain - 0.5f) < 1e-6f
-               && back.groups[0].transposeSemitones == 7.0
+               && upic::exactlyEqual (back.groups[0].transposeSemitones, 7.0)
                && back.groups[0].waveformId == 2,
                "groups: the attributes survive the round trip");
     }

@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -459,8 +460,8 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "U9b a falling curve steps down through the same grain",
                juce::String (fall.first) + ".." + juce::String (fall.second)
                    + " against " + juce::String (fallY));
-        check (rig.page.arcs.front().points.front().freq == 800.0
-                   && rig.page.arcs.front().points.back().freq == 400.0,
+        check (upic::exactlyEqual (rig.page.arcs.front().points.front().freq, 800.0)
+                   && upic::exactlyEqual (rig.page.arcs.front().points.back().freq, 400.0),
                "U9b the grain leaves the drawn points where they are");
 
         // Grain off again restores the canvas to the character, which is the
@@ -1409,8 +1410,8 @@ void upic::runScoreRenderChecks (SelfTest& t)
         const auto offset = rig.ed.getTimeOffset();
         (void) render (rig.ed);
         check (rig.page.arcs.size() == arcs && rig.page.zones.size() == zones
-               && rig.page.durationSec == 8.0
-               && rig.ed.getTimeZoom() == zoom && rig.ed.getTimeOffset() == offset,
+               && upic::exactlyEqual (rig.page.durationSec, 8.0)
+               && upic::exactlyEqual (rig.ed.getTimeZoom(), zoom) && upic::exactlyEqual (rig.ed.getTimeOffset(), offset),
                "R5.1 painting does not mutate the model or the view");
     }
 
@@ -1465,7 +1466,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
         const auto on = render (rig.ed);
         check (at (on, soft, centre).getRed() < at (off, soft, centre).getRed()
                    && at (on, loud, centre).getRed() > at (on, soft, centre).getRed()
-                   && rig.page.arcs.front().points.front().i == 0.1f,
+                   && upic::exactlyEqual (rig.page.arcs.front().points.front().i, 0.1f),
                "D11 intensity display fades and thins the quieter part without changing the model");
         rig.ed.setShowIntensity (false);
         check (imageHash (render (rig.ed)) == imageHash (off), "D11 intensity display off restores the default canvas pixels");
@@ -1565,7 +1566,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
         app->sessionSettingsFromVar (settings);
         const auto stored = app->sessionSettingsToVar().getProperty ("referenceLayer", {});
         check ((bool) stored.getProperty ("enabled", false) && (int) stored.getProperty ("pageId", 0) == 77
-                   && (int) stored.getProperty ("source", 0) == 2 && (double) stored.getProperty ("opacity", 0.0) == 0.5
+                   && (int) stored.getProperty ("source", 0) == 2 && upic::exactlyEqual ((double) stored.getProperty ("opacity", 0.0), 0.5)
                    && app->modelSnapshotPublishCount() == pub && SelfTestAccess::document (*app).revision() == revision,
                "D10 onion settings round-trip without a model change or publication");
 
@@ -1604,7 +1605,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "D10 the bounds preview does not publish an intermediate snapshot");
         ed.mouseUp (event (ed, to, {}, true, from));
         const auto& placed = app->pageForTest().underlay;
-        check (placed && ! placed->locked && placed->opacity == 0.25
+        check (placed && ! placed->locked && upic::exactlyEqual (placed->opacity, 0.25)
                    && std::abs (placed->t0 - ed.xToTime (from.x)) < 1e-6
                    && std::abs (placed->f0 - ed.yToFreq (to.y)) < 1e-6
                    && app->undoDepth() == undo + 4 && app->modelSnapshotPublishCount() == pub + 4,
@@ -1688,6 +1689,9 @@ void upic::runScoreRenderChecks (SelfTest& t)
         page.arcs = { a, b };
 
         const juce::String listing = upic::arcListing (page);
+        const auto listingLines = juce::StringArray::fromLines (listing);
+        check (listingLines.size() >= 3 && listingLines[2].length() == listingLines[1].length()
+               && listingLines[2].containsOnly ("-"), "L19 page listing rule spans every column");
 
         int heads = 0;
         const char* const* names = upic::listingHeads (heads);
@@ -1832,7 +1836,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
             // This JUCE's Colour getters hand back bytes, not 0..1 floats.
             const auto scan = [&stripe] (const juce::Image& img)
             {
-                Band b;
+                Band band;
                 for (int y = 0; y < img.getHeight(); y += 3)
                 {
                     for (int x = 0; x < img.getWidth(); x += 3)
@@ -1842,11 +1846,11 @@ void upic::runScoreRenderChecks (SelfTest& t)
                             if (std::abs ((int) c.getRed()   - (int) stripe[k].getRed())   < 40
                                 && std::abs ((int) c.getGreen() - (int) stripe[k].getGreen()) < 40
                                 && std::abs ((int) c.getBlue()  - (int) stripe[k].getBlue())  < 40)
-                            { ++b.of[k]; if (y < b.sTop) b.sTop = y; if (y > b.sBottom) b.sBottom = y;
+                            { ++band.of[k]; if (y < band.sTop) band.sTop = y; if (y > band.sBottom) band.sBottom = y;
                               break; }
                     }
                 }
-                return b;
+                return band;
             };
             // The foot line is ink too, so the body of the paper is scanned
             // between the band and the foot: a listing that filled the sheet
@@ -1930,30 +1934,30 @@ void upic::runScoreRenderChecks (SelfTest& t)
             const juce::int64 beforeRun = peakWorkingSet();
 #endif
             MainComponent::forEachScoreSheet (longPage, wide,
-                [&] (const juce::Image& sheet, int index, int total) -> bool
+                [&] (const juce::Image& renderedSheet, int index, int total) -> bool
                 {
                     ++painted;
-                    const Band b = scan (sheet);
+                    const Band band = scan (renderedSheet);
                     if (index >= 1 && index <= 2)
                     {
-                        own[index - 1] = b.of[index - 1];
-                        other[index - 1] = b.of[index == 1 ? 1 : 0];
+                        own[index - 1] = band.of[index - 1];
+                        other[index - 1] = band.of[index == 1 ? 1 : 0];
                     }
-                    if (index == 1) filled = listingBottom (sheet);
-                    if (index == 2) bandH = b.sBottom >= 0 ? b.sBottom - b.sTop + 1 : 0;
+                    if (index == 1) filled = listingBottom (renderedSheet);
+                    if (index == 2) bandH = band.sBottom >= 0 ? band.sBottom - band.sTop + 1 : 0;
                     if (index == total)
                     {
                         // The run's last sheet is the one that carried on without the
                         // drawing: counted here, while the paper is still the painter's
                         // to hand over, because after this call it is painted again.
-                        lastIsPlain = b.of[0] == 0 && b.of[1] == 0;
+                        lastIsPlain = band.of[0] == 0 && band.of[1] == 0;
                         // Rows of type in the body of the sheet, above its foot: a
                         // continuation that printed nothing leaves only its heads.
                         for (int y = 200; y < 1630; y += 2)
                         {
                             bool row = false;
-                            for (int x = 60; x < sheet.getWidth() - 60; x += 3)
-                                if (sheet.getPixelAt (x, y) != juce::Colours::white)
+                            for (int x = 60; x < renderedSheet.getWidth() - 60; x += 3)
+                                if (renderedSheet.getPixelAt (x, y) != juce::Colours::white)
                                     { row = true; break; }
                             if (row) ++rows;
                         }
@@ -1966,7 +1970,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
                         if (auto os = sheetFile.createOutputStream())
                         {
                             juce::PNGImageFormat fmt;
-                            snapWrote = fmt.writeImageToStream (sheet, *os);
+                            snapWrote = fmt.writeImageToStream (renderedSheet, *os);
                             os->flush();
                         }
                         snapBytes = sheetFile.getSize();
@@ -2261,7 +2265,9 @@ void upic::runScoreRenderChecks (SelfTest& t)
         int firstFoot = 0, lastBottom = 0;
         std::vector<int> onSheets (allPalette.size(), 0);
         std::vector<juce::String> onWhich (allPalette.size());
+#if JUCE_WINDOWS
         const juce::int64 beforeBank = peakWorkingSet();
+#endif
         MainComponent::forEachBankSheet (many, envs,
             [&] (const juce::Image& sheet, int index, int total) -> bool
             {
@@ -2282,7 +2288,9 @@ void upic::runScoreRenderChecks (SelfTest& t)
                 if (index == total) lastBottom = st.bottom;
                 return true;
             });
+#if JUCE_WINDOWS
         const juce::int64 afterBank = peakWorkingSet();
+#endif
 
         int once = 0, twice = 0, missed = 0;
         juce::String whichTwice;
@@ -2317,10 +2325,12 @@ void upic::runScoreRenderChecks (SelfTest& t)
                juce::String (firstFoot) + " pixels of footer against "
                    + juce::String (full.foot));
 
+#if JUCE_WINDOWS
         t.note ("BENCH  U12c " + juce::String (painted)
                 + " bank sheets painted on one sheet of paper: process peak "
                 + juce::String ((double) beforeBank / (1024.0 * 1024.0), 1) + " -> "
                 + juce::String ((double) afterBank / (1024.0 * 1024.0), 1) + " MB");
+#endif
 
         over = {};
         {
@@ -2522,10 +2532,10 @@ void upic::runScoreRenderChecks (SelfTest& t)
                     {
                         if (index == 1)
                             for (int y = 0; y < sheet.getHeight(); y += step)
-                                for (int x = 0; x < sheet.getWidth(); x += step)
+                                for (int scanX = 0; scanX < sheet.getWidth(); scanX += step)
                                 {
-                                    const juce::Colour c = sheet.getPixelAt (x, y);
-                                    const size_t base = ((size_t) y * 1240 + (size_t) x) * 3;
+                                    const juce::Colour c = sheet.getPixelAt (scanX, y);
+                                    const size_t base = ((size_t) y * 1240 + (size_t) scanX) * 3;
                                     want.push_back (base);
                                     want.push_back (base + 1);
                                     want.push_back (base + 2);
@@ -2587,10 +2597,10 @@ void upic::runScoreRenderChecks (SelfTest& t)
         const int partPages = MainComponent::bookToPdf
             ([&] (const std::function<bool (const juce::Image&, int, int)>& on)
             {
-                int seen = 0;
+                int observedCount = 0;
                 MainComponent::forEachBankSheet (many, envs,
                     [&] (const juce::Image& sheet, int index, int) -> bool
-                    { return ++seen <= 2 ? on (sheet, index, 99) : false; });
+                    { return ++observedCount <= 2 ? on (sheet, index, 99) : false; });
             }, "Part", part, partError);
         const Xref px = readXref (part);
         check (partPages == 2 && countIn (bookOf (part), "/Type /Page ") == 2
@@ -2688,10 +2698,10 @@ void upic::runScoreRenderChecks (SelfTest& t)
                "t=26 inside=" + juce::String (past.inside ? "yes" : "no"));
 
         double worst = 0.0;
-        for (double t = 0.0; t <= 25.0001; t += 0.25)
+        for (double timeSec = 0.0; timeSec <= 25.0001; timeSec += 0.25)
         {
-            const auto pl = tb.placementOf (t);
-            worst = std::max (worst, std::abs (tb.pieceTime (pl.page, pl.localSec) - t));
+            const auto pl = tb.placementOf (timeSec);
+            worst = std::max (worst, std::abs (tb.pieceTime (pl.page, pl.localSec) - timeSec));
         }
         check (worst < 1e-9, "U8 out of the piece into a page and back is the same moment",
                juce::String (worst, 12) + " s adrift over 101 moments");
@@ -2715,7 +2725,7 @@ void upic::runScoreRenderChecks (SelfTest& t)
                juce::String ((int) insideOne.size ()) + " page");
 
         Tableau bare;
-        check (bare.pageCount () == 0 && bare.durationSec () == 0.0
+        check (bare.pageCount () == 0 && upic::exactlyEqual (bare.durationSec (), 0.0)
                    && bare.placementOf (1.0).page == -1 && ! bare.placementOf (1.0).inside
                    && std::isfinite (bare.timeToX (1.0, 0.0f, 100.0f)),
                "U8 no pages is a piece of no length, not a broken axis",

@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -587,7 +588,7 @@ void upic::runFreqTableChecks (upic::SelfTest& t)
         check (std::abs (pg.placeInSpace (midPos, 1) - 440.0) < 1e-3,
                "freq tables: the middle of the page lands on the table's middle point",
                juce::String (pg.placeInSpace (midPos, 1), 2) + " Hz");
-        check (pg.placeInSpace (midPos, 0) == midPos,
+        check (upic::exactlyEqual (pg.placeInSpace (midPos, 0), midPos),
                "freq tables: a space without a table is still the identity");
 
         // WP1-c: the LUT the audio thread reads agrees with the curve.
@@ -694,7 +695,7 @@ void upic::runFreqTableChecks (upic::SelfTest& t)
         e2.render (built,  0.0, waves, envs, slots, l2.data(), nullptr, 512, 0.8f);
         bool same = true;
         for (size_t i = 0; i < l1.size(); ++i)
-            if (l1[i] != l2[i]) { same = false; break; }
+            if (! upic::exactlyEqual (l1[i], l2[i])) { same = false; break; }
         check (same, "freq tables: an old piece renders bit for bit");
         check (! loaded.spaceDefs[0].editable && loaded.spaceDefs[0].isDefault(),
                "freq tables: an old piece gets the preset spaces");
@@ -741,7 +742,7 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
         const auto bank = upic::defaultAmplitudeTables();
         check (bank.size() == 1, "amp tables: a new piece has one identity table");
         const auto& pts = bank.front().points;
-        check (pts.size() == 2 && pts.front().y == 0.0f && pts.back().y == 1.0f,
+        check (pts.size() == 2 && upic::exactlyEqual (pts.front().y, 0.0f) && upic::exactlyEqual (pts.back().y, 1.0f),
                "amp tables: the default table is the identity");
     }
 
@@ -753,7 +754,7 @@ void upic::runAmpTableChecks (upic::SelfTest& t)
             upic::ampPresetPoints (p, e.points);
             return e;
         };
-        check (makePreset (upic::ampSquare).points[2].y == 0.25f,
+        check (upic::exactlyEqual (makePreset (upic::ampSquare).points[2].y, 0.25f),
                "amp tables: square maps 0.5 to 0.25");
         check (makePreset (upic::ampCompress).points[2].y > 0.6f,
                "amp tables: compress lifts the middle");

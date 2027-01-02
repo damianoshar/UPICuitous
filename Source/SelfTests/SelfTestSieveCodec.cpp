@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -94,16 +95,16 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
     {
         const upic::SieveZone z;
         check (z.id == 1, "a new zone has the id 1");
-        check (z.t0 == 0.0 && z.t1 == 0.0, "a new zone has no time");
-        check (z.f0 == 20.0 && z.f1 == 20.0,
+        check (upic::exactlyEqual (z.t0, 0.0) && upic::exactlyEqual (z.t1, 0.0), "a new zone has no time");
+        check (upic::exactlyEqual (z.f0, 20.0) && upic::exactlyEqual (z.f1, 20.0),
                "a new zone sits at 20 Hz",
                juce::String (z.f0) + ".." + juce::String (z.f1));
         check (z.m == 12, "a new zone divides the octave into twelve");
         check (z.remainders.size() == 1 && z.remainders[0] == 0,
                "a new zone allows the C's",
                listOf (z.remainders));
-        check (z.timeGrid == 0.0, "a new zone has no time grid");
-        check (z.stickiness == -1.0, "a new zone follows the global stick");
+        check (upic::exactlyEqual (z.timeGrid, 0.0), "a new zone has no time grid");
+        check (upic::exactlyEqual (z.stickiness, -1.0), "a new zone follows the global stick");
     }
 
     // --- what a zone writes -------------------------------------------------------
@@ -113,11 +114,11 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
                "a zone writes seven keys",
                names (v).joinIntoString (","));
         check ((int) v.getProperty ("id", -1) == 1, "the id is in the file");
-        check ((double) v.getProperty ("t0", -1.0) == 0.0
-               && (double) v.getProperty ("t1", -1.0) == 0.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("t0", -1.0), 0.0)
+               && upic::exactlyEqual ((double) v.getProperty ("t1", -1.0), 0.0),
                "the times are in the file");
-        check ((double) v.getProperty ("f0", -1.0) == 20.0
-               && (double) v.getProperty ("f1", -1.0) == 20.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("f0", -1.0), 20.0)
+               && upic::exactlyEqual ((double) v.getProperty ("f1", -1.0), 20.0),
                "the frequencies are in the file");
         check ((int) v.getProperty ("m", -1) == 12, "the modulus is in the file");
         const auto rs = arrayOf (v, "r");
@@ -139,9 +140,9 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
         check (names (v).joinIntoString (",") == "id,t0,t1,f0,f1,m,r,timeGrid,stick",
                "the optional keys come after the ones that are always there",
                names (v).joinIntoString (","));
-        check ((double) v.getProperty ("timeGrid", -1.0) == 4.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("timeGrid", -1.0), 4.0),
                "the time grid is in the file");
-        check ((double) v.getProperty ("stick", -1.0) == 0.5,
+        check (upic::exactlyEqual ((double) v.getProperty ("stick", -1.0), 0.5),
                "the stickiness is in the file");
     }
     {
@@ -152,7 +153,7 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
         const auto v = encode (z);
         check (names (v).contains ("stick"),
                "a zone with no stickiness of its own writes the zero");
-        check ((double) v.getProperty ("stick", -1.0) == 0.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("stick", -1.0), 0.0),
                "the zero is in the file");
     }
 
@@ -162,13 +163,13 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
         z.t0 = 5.0; z.t1 = 2.0;
         z.f0 = 500.0; z.f1 = 100.0;
         const auto v = encode (z);
-        check ((double) v.getProperty ("t0", -1.0) == 2.0
-               && (double) v.getProperty ("t1", -1.0) == 5.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("t0", -1.0), 2.0)
+               && upic::exactlyEqual ((double) v.getProperty ("t1", -1.0), 5.0),
                "the times are written in order",
                juce::String ((double) v.getProperty ("t0", -1.0)) + ".."
                          + juce::String ((double) v.getProperty ("t1", -1.0)));
-        check ((double) v.getProperty ("f0", -1.0) == 100.0
-               && (double) v.getProperty ("f1", -1.0) == 500.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("f0", -1.0), 100.0)
+               && upic::exactlyEqual ((double) v.getProperty ("f1", -1.0), 500.0),
                "the frequencies are written in order",
                juce::String ((double) v.getProperty ("f0", -1.0)) + ".."
                          + juce::String ((double) v.getProperty ("f1", -1.0)));
@@ -186,15 +187,15 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
         z.stickiness = 0.25;
         const auto back = decode (encode (z));
         check (back.id == 7, "the id comes back as it went");
-        check (back.t0 == 1.0 && back.t1 == 2.0, "the times come back as they went");
-        check (back.f0 == 100.0 && back.f1 == 200.0,
+        check (upic::exactlyEqual (back.t0, 1.0) && upic::exactlyEqual (back.t1, 2.0), "the times come back as they went");
+        check (upic::exactlyEqual (back.f0, 100.0) && upic::exactlyEqual (back.f1, 200.0),
                "the frequencies come back as they went");
         check (back.m == 7, "the modulus comes back as it went");
         check (listOf (back.remainders) == "0,3,5",
                "the remainders come back as they went",
                listOf (back.remainders));
-        check (back.timeGrid == 4.0, "the time grid comes back as it went");
-        check (back.stickiness == 0.25, "the stickiness comes back as it went");
+        check (upic::exactlyEqual (back.timeGrid, 4.0), "the time grid comes back as it went");
+        check (upic::exactlyEqual (back.stickiness, 0.25), "the stickiness comes back as it went");
     }
 
     // --- the defaults the file uses ---------------------------------------------------
@@ -202,17 +203,17 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
         // a zone with nothing in it: what the file says when it says nothing
         const auto z = fromJson ("{}");
         check (z.id == 1, "a zone without an id has the id 1");
-        check (z.t0 == 0.0 && z.t1 == 0.0,
+        check (upic::exactlyEqual (z.t0, 0.0) && upic::exactlyEqual (z.t1, 0.0),
                "a zone without times has no time");
-        check (z.f0 == upic::kMinFreq && z.f1 == upic::kMaxFreq,
+        check (upic::exactlyEqual (z.f0, upic::kMinFreq) && upic::exactlyEqual (z.f1, upic::kMaxFreq),
                "a zone without frequencies covers the whole range",
                juce::String (z.f0) + ".." + juce::String (z.f1));
         check (z.m == 12, "a zone without a modulus divides the octave into twelve");
         check (z.remainders.empty(),
                "a zone without remainders allows nothing",
                listOf (z.remainders));
-        check (z.timeGrid == 0.0, "a zone without a time grid has none");
-        check (z.stickiness == -1.0,
+        check (upic::exactlyEqual (z.timeGrid, 0.0), "a zone without a time grid has none");
+        check (upic::exactlyEqual (z.stickiness, -1.0),
                "a zone without a stickiness follows the global one");
     }
     {
@@ -224,14 +225,14 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
 
     // --- the clamps -------------------------------------------------------------------
     {
-        check (fromJson (R"({"t0":-5})").t0 == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({"t0":-5})").t0, 0.0),
                "a time below zero is pulled up to zero");
-        check (fromJson (R"({"t1":99999})").t1 == upic::kMaxPageSeconds,
+        check (upic::exactlyEqual (fromJson (R"({"t1":99999})").t1, upic::kMaxPageSeconds),
                "a time over the page's length is pulled down to it",
                juce::String (fromJson (R"({"t1":99999})").t1));
-        check (fromJson (R"({"f0":0})").f0 == upic::kMinFreq,
+        check (upic::exactlyEqual (fromJson (R"({"f0":0})").f0, upic::kMinFreq),
                "a frequency below the range is pulled up to it");
-        check (fromJson (R"({"f1":999999})").f1 == upic::kMaxFreq,
+        check (upic::exactlyEqual (fromJson (R"({"f1":999999})").f1, upic::kMaxFreq),
                "a frequency over the range is pulled down to it",
                juce::String (fromJson (R"({"f1":999999})").f1));
         check (fromJson (R"({"m":1})").m == 2,
@@ -240,15 +241,15 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
                "a modulus over 120 is pulled down to it");
         check (fromJson (R"({"m":-3})").m == 2,
                "a negative modulus is pulled up to two");
-        check (fromJson (R"({"timeGrid":-1})").timeGrid == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({"timeGrid":-1})").timeGrid, 0.0),
                "a time grid below zero is pulled up to zero");
-        check (fromJson (R"({"timeGrid":100})").timeGrid == 64.0,
+        check (upic::exactlyEqual (fromJson (R"({"timeGrid":100})").timeGrid, 64.0),
                "a time grid over 64 is pulled down to it");
-        check (fromJson (R"({"stick":-0.5})").stickiness == -1.0,
+        check (upic::exactlyEqual (fromJson (R"({"stick":-0.5})").stickiness, -1.0),
                "a negative stickiness means: follow the global one");
-        check (fromJson (R"({"stick":1.5})").stickiness == 1.0,
+        check (upic::exactlyEqual (fromJson (R"({"stick":1.5})").stickiness, 1.0),
                "a stickiness over one is pulled down to one");
-        check (fromJson (R"({"stick":0})").stickiness == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({"stick":0})").stickiness, 0.0),
                "a stickiness of zero is a stickiness");
     }
 
@@ -260,10 +261,10 @@ void upic::runSieveCodecChecks (upic::SelfTest& t)
         o->setProperty ("timeGrid", juce::var (std::numeric_limits<double>::quiet_NaN()));
         o->setProperty ("stick", juce::var (std::numeric_limits<double>::quiet_NaN()));
         const auto z = decode (juce::var (o));
-        check (z.t0 == 0.0, "a time that is not a number is zero");
-        check (z.f0 == upic::kMinFreq, "a frequency that is not a number is the lowest");
-        check (z.timeGrid == 0.0, "a time grid that is not a number is none");
-        check (z.stickiness == -1.0,
+        check (upic::exactlyEqual (z.t0, 0.0), "a time that is not a number is zero");
+        check (upic::exactlyEqual (z.f0, upic::kMinFreq), "a frequency that is not a number is the lowest");
+        check (upic::exactlyEqual (z.timeGrid, 0.0), "a time grid that is not a number is none");
+        check (upic::exactlyEqual (z.stickiness, -1.0),
                "a stickiness that is not a number follows the global one");
     }
 

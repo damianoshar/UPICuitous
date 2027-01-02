@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "../MainComponent.h"
@@ -189,8 +190,8 @@ void upic::runCardThemeChecks (upic::SelfTest& t)
     check (upic::card_theme::look().backdrop == 0xcc000000u
            && upic::card_theme::look().fill == 0xff1e1e26u
            && upic::card_theme::look().border == 0xff34343fu
-           && upic::card_theme::look().radius == 6.0f
-           && upic::card_theme::look().borderWidth == 1.0f,
+           && upic::exactlyEqual (upic::card_theme::look().radius, 6.0f)
+           && upic::exactlyEqual (upic::card_theme::look().borderWidth, 1.0f),
            "R5.12 the theme holds the frame the shells have always painted",
            juce::String (upic::card_theme::look().radius) + " px radius");
 }

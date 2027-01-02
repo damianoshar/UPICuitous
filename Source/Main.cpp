@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "MainComponent.h"
 #include "AndroidBars.h"
@@ -602,7 +603,7 @@ static int checkLabWorkspace (const juce::String&)
         const auto* preview = panel.previewEvents();
         const auto matchesMarks = [] (const auto& a, const auto& b)
         {
-            return a.notationFlags == b.notationFlags && a.dynamics == b.dynamics
+            return a.notationFlags == b.notationFlags && upic::exactlyEqual (a.dynamics, b.dynamics)
                 && a.writtenArticulations == b.writtenArticulations
                 && a.writtenTechnique == b.writtenTechnique && a.flavour == b.flavour;
         };

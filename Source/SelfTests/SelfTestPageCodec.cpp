@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -124,7 +125,7 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                "a default page writes no groups");
         check (! has (v, "guides"),
                "a default page writes no guides");
-        check ((double) v.getProperty ("duration", 0.0) == 30.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("duration", 0.0), 30.0),
                "the default page lasts 30 s");
         check ((int) v.getProperty ("nextArcId", 0) == 1,
                "the default page hands out arc id 1");
@@ -161,7 +162,7 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         upic::Page p;
         p.tempoBpm = 90.0;
         const auto v = encode (p);
-        check (has (v, "tempo") && (double) v.getProperty ("tempo", 0.0) == 90.0,
+        check (has (v, "tempo") && upic::exactlyEqual ((double) v.getProperty ("tempo", 0.0), 90.0),
                "a page with a tempo writes it");
     }
     {
@@ -189,8 +190,8 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         const auto v = encode (p);
         check (has (v, "ambLo") && has (v, "ambHi"),
                "a page with another ambitus writes it");
-        check ((double) v.getProperty ("ambLo", 0.0) == 40.0
-               && (double) v.getProperty ("ambHi", 0.0) == 8000.0,
+        check (upic::exactlyEqual ((double) v.getProperty ("ambLo", 0.0), 40.0)
+               && upic::exactlyEqual ((double) v.getProperty ("ambHi", 0.0), 8000.0),
                "the ambitus is written as it is");
     }
     {
@@ -222,7 +223,7 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         upic::Page p;
         p.warp = 0.25;
         const auto v = encode (p);
-        check (has (v, "warp") && (double) v.getProperty ("warp", 0.0) == 0.25,
+        check (has (v, "warp") && upic::exactlyEqual ((double) v.getProperty ("warp", 0.0), 0.25),
                "a warped page writes its warp");
     }
     {
@@ -244,9 +245,9 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         auto* guides = arrayOf (v, "guides");
         check (guides != nullptr && guides->size() == 2
                && (bool) (*guides)[0].getProperty ("vertical", false)
-               && (double) (*guides)[0].getProperty ("value", 0.0) == 2.5
+               && upic::exactlyEqual ((double) (*guides)[0].getProperty ("value", 0.0), 2.5)
                && ! (bool) (*guides)[1].getProperty ("vertical", true)
-               && (double) (*guides)[1].getProperty ("value", 0.0) == 440.0,
+               && upic::exactlyEqual ((double) (*guides)[1].getProperty ("value", 0.0), 440.0),
                "a guide is written as its direction and its value");
     }
 
@@ -284,7 +285,7 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                "a warp that is too strong is pulled back to the strongest one");
         check (std::abs (fromJson (R"({"warp":-5,"arcs":[]})").warp + 0.9) < 1e-12,
                "a warp that runs backwards too fast is pulled back too");
-        check (fromJson (R"({"warp":0.3,"arcs":[]})").warp == 0.3,
+        check (upic::exactlyEqual (fromJson (R"({"warp":0.3,"arcs":[]})").warp, 0.3),
                "the page's own warp is kept");
     }
     {
@@ -316,13 +317,13 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
                juce::String ((int) p.guides.size()));
         if (p.guides.size() == 5)
         {
-            check (p.guides[0].vertical && p.guides[0].value == 0.0
-                   && p.guides[1].vertical && p.guides[1].value == 2.0,
+            check (p.guides[0].vertical && upic::exactlyEqual (p.guides[0].value, 0.0)
+                   && p.guides[1].vertical && upic::exactlyEqual (p.guides[1].value, 2.0),
                    "a vertical guide is clamped to the page's time");
-            check (! p.guides[2].vertical && p.guides[2].value == 100.0
-                   && ! p.guides[3].vertical && p.guides[3].value == 800.0,
+            check (! p.guides[2].vertical && upic::exactlyEqual (p.guides[2].value, 100.0)
+                   && ! p.guides[3].vertical && upic::exactlyEqual (p.guides[3].value, 800.0),
                    "a horizontal guide is clamped to the page's ambitus");
-            check (! p.guides[4].vertical && p.guides[4].value == 250.0,
+            check (! p.guides[4].vertical && upic::exactlyEqual (p.guides[4].value, 250.0),
                    "a guide without a vertical flag is horizontal");
         }
     }
@@ -535,9 +536,9 @@ void upic::runPageCodecChecks (upic::SelfTest& t)
         const auto data = fromJson (R"({"duration":8,"ambLo":110,"ambHi":1760,)"
                                     R"("underlay":{"path":"reference.png","opacity":2,"t0":9,"t1":-2,)"
                                     R"("f0":2200,"f1":30,"locked":false}})");
-        check (data.underlay && data.underlay->opacity == 1.0 && data.underlay->t0 == 0.0
-                   && data.underlay->t1 == 8.0 && data.underlay->f0 == data.pitchLo
-                   && data.underlay->f1 == data.pitchHi && ! data.underlay->locked,
+        check (data.underlay && upic::exactlyEqual (data.underlay->opacity, 1.0) && upic::exactlyEqual (data.underlay->t0, 0.0)
+                   && upic::exactlyEqual (data.underlay->t1, 8.0) && upic::exactlyEqual (data.underlay->f0, data.pitchLo)
+                   && upic::exactlyEqual (data.underlay->f1, data.pitchHi) && ! data.underlay->locked,
                "D10 the codec clamps and orders reference image bounds");
         const auto back = decode (encode (data));
         check (back.underlay && back.underlay == data.underlay && back.underlay->path == "reference.png",

@@ -116,7 +116,7 @@ namespace upic::pitch_contour
                 double value = 0.0;
                 for (int phase = 0; phase < decimation; ++phase) value += signal[i * decimation + phase];
                 decimated[(size_t) i] = (float) (value / decimation);
-                if ((i & 4095) == 0 && ! progress ((int) ((size_t) i * 10 / coarseSize))) return {};
+                if ((i & 4095) == 0 && ! progress ((int) ((size_t) i * 10 / (size_t) coarseSize))) return {};
             }
             coarse = decimated.data();
         }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../ExactValue.h"
 #include "SelfTestWP7Shared.h"
 #include "SelfTestAccess.h"
 
@@ -254,9 +255,9 @@ inline void runWP7IndependenceChecks (SelfTest& t)
                    && ! SelfTestAccess::scrubPreviewActive (mc)
                    && ! SelfTestAccess::scrubFreezeActive (mc)
                    && SelfTestAccess::scrubPreviewRemaining (mc) == 0
-                   && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0
-                   && SelfTestAccess::scrubFreezeTransitionStart (mc) == 0.0
-                   && SelfTestAccess::scrubFreezeTransitionEnd (mc) == 0.0,
+                   && upic::exactlyEqual (SelfTestAccess::scrubFreezeStopAt (mc), 0.0)
+                   && upic::exactlyEqual (SelfTestAccess::scrubFreezeTransitionStart (mc), 0.0)
+                   && upic::exactlyEqual (SelfTestAccess::scrubFreezeTransitionEnd (mc), 0.0),
                    "wp7 routes: a host release clears every preview route");
 
             // The host may release from a non-message thread. The atomic

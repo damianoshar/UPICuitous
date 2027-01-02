@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <limits>
@@ -290,8 +291,8 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
             const bool okFirst = std::abs (first - 0.799400) < 2.0e-6;
             const bool okLast = std::abs (last - 0.559485) < 2.0e-6;
             const bool okSpread = first - last > 0.23;
-            const bool okState = SelfTestAccess::masterSmoothed (mc) == g[511];
-            const bool okTarget = SelfTestAccess::masterTarget (mc) == 0.2f;
+            const bool okState = upic::exactlyEqual (SelfTestAccess::masterSmoothed (mc), g[511]);
+            const bool okTarget = upic::exactlyEqual (SelfTestAccess::masterTarget (mc), 0.2f);
             check (okFirst && okLast && okSpread && monotone && okState && okTarget,
                    "U23 a master move is spread across the block instead of taken at its start",
                    "the fader moved 0.8 -> 0.2 and the block runs " + juce::String (first, 6) + " at sample 0"
@@ -338,7 +339,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
             const float* g = out.getReadPointer (0);
             int differs = -1;
             for (int i = 0; i < 1024; ++i)
-                if (g[i] != oneBlockRun[(size_t) i]) { differs = i; break; }
+                if (! upic::exactlyEqual (g[i], oneBlockRun[(size_t) i])) { differs = i; break; }
             check (differs == -1 && std::abs ((double) g[1023] - 0.415383) < 2.0e-6,
                    "U23 the ramp counts samples, not blocks, so the host's buffer size does not move it",
                    "1,024 samples delivered as two 512-blocks are bit-identical to the same 1,024 as one"
@@ -355,7 +356,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
             const float mid = SelfTestAccess::masterSmoothed (mc);
             mc.prepareToPlay (512, 44100.0);
             const float snapped = SelfTestAccess::masterSmoothed (mc);
-            check (snapped == 0.2f && std::abs ((double) mid - 0.415383) < 2.0e-6 && mid - snapped > 0.21f,
+            check (upic::exactlyEqual (snapped, 0.2f) && std::abs ((double) mid - 0.415383) < 2.0e-6 && mid - snapped > 0.21f,
                    "U23 preparing the device again throws the ramp away and lands the fader at once",
                    "the ramp was holding " + juce::String (mid, 6) + ", still " + juce::String (mid - 0.2f, 6)
                        + " above the fader, when a second prepareToPlay put it on " + juce::String (snapped, 6)
@@ -491,7 +492,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
 
         // 1. The ramp and the preview are not connected.
         check (sounded && gAB.first < 1.0e-4 && std::abs ((double) A.smoothed - 0.584617) < 2.0e-6
-                   && A.raw == 0.8f && B.raw == 0.8f,
+                   && upic::exactlyEqual (A.raw, 0.8f) && upic::exactlyEqual (B.raw, 0.8f),
                "U24 the scrub preview never hears the master ramp",
                "two runs whose faders both sit at 0.8: one of them walked its ramp 1,024 samples first and"
                    " holds " + juce::String (A.smoothed, 6) + ", still "
@@ -515,7 +516,7 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
                    + " move at all, which is what a single multiply at :1138 looks like from the outside");
 
         // 3. The worst case, on the very first sample after a move.
-        check (sounded && F.smoothed == 0.2f && F.raw == 0.8f && gFC.first < 1.0e-4,
+        check (sounded && upic::exactlyEqual (F.smoothed, 0.2f) && upic::exactlyEqual (F.raw, 0.8f) && gFC.first < 1.0e-4,
                "U24 a fader move is a step on the preview path at the very first sample",
                "the fader was moved 0.2 -> 0.8 after the snap and nothing else ran: the score path still"
                    " holds " + juce::String (F.smoothed, 6) + " while the preview is scaled by "
@@ -540,9 +541,9 @@ void upic::runRealtimeChecks (upic::SelfTest& t)
             mc.mixMonitorInput (L.data(), R.data(), 512);
             const bool okFirst = std::abs ((double) L[0] - 0.799400) < 2.0e-6;
             const bool okLast = std::abs ((double) L[511] - 0.559485) < 2.0e-6;
-            const bool okState = SelfTestAccess::inGainSmoothed (mc) == L[511];
-            const bool okStereo = L[0] == R[0] && L[511] == R[511];
-            const bool okTarget = SelfTestAccess::inputTarget (mc) == 0.2f;
+            const bool okState = upic::exactlyEqual (SelfTestAccess::inGainSmoothed (mc), L[511]);
+            const bool okStereo = upic::exactlyEqual (L[0], R[0]) && upic::exactlyEqual (L[511], R[511]);
+            const bool okTarget = upic::exactlyEqual (SelfTestAccess::inputTarget (mc), 0.2f);
             check (okFirst && okLast && okState && okStereo && okTarget,
                    "U24 the input fader rides the same constant, so one number sets two ramps",
                    "an input move 0.8 -> 0.2 through mixMonitorInput (:1016) reads "

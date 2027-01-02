@@ -11,6 +11,7 @@
 // property names, their order, the optional keys a default group does not
 // write and the clamps a crafted file gets are the file format itself, and
 // they did not change by a character.
+#include "ExactValue.h"
 #include <JuceHeader.h>
 
 #include <algorithm>
@@ -32,8 +33,8 @@ namespace upic
         o->setProperty ("arcs", a);
         if (g.muted) o->setProperty ("mute", true);
         if (g.solo) o->setProperty ("solo", true);
-        if (g.gain != 1.0f) o->setProperty ("gain", g.gain);
-        if (g.transposeSemitones != 0.0) o->setProperty ("transpose", g.transposeSemitones);
+        if (! upic::exactlyEqual (g.gain, 1.0f)) o->setProperty ("gain", g.gain);
+        if (! upic::exactlyEqual (g.transposeSemitones, 0.0)) o->setProperty ("transpose", g.transposeSemitones);
         if (g.waveformId >= 0) o->setProperty ("wave", g.waveformId);
         if (g.envelopeId >= 0) o->setProperty ("env", g.envelopeId);
         if (g.amplitudeTableId >= 0) o->setProperty ("ampTable", g.amplitudeTableId);

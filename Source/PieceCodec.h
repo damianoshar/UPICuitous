@@ -642,9 +642,9 @@ namespace upic
         // old hash comparisons are unchanged.
         if (! m.sequences.empty())
         {
-            juce::Array<juce::var> sa;
-            for (auto& s : m.sequences) sa.add (upic::performanceSequenceToVar (s));
-            o->setProperty ("sequences", sa);
+            juce::Array<juce::var> sequences;
+            for (auto& s : m.sequences) sequences.add (upic::performanceSequenceToVar (s));
+            o->setProperty ("sequences", sequences);
         }
         if (! m.amplitudeTables.empty())
         {

@@ -1,4 +1,5 @@
 #pragma once
+#include "../ExactValue.h"
 #include "SelfTestAccess.h"
 
 #include "SelfTestWP7Shared.h"
@@ -68,7 +69,7 @@ inline void runWP7LibraryChecks (SelfTest& t)
                     const auto expected = upic::waveformFromVar (
                         wavePayload (5, "Round Wave"), 0);
                     for (size_t i = 0; i < w.samples.size(); ++i)
-                        if (w.samples[i] != expected.samples[i]) { sameSamples = false; break; }
+                        if (! upic::exactlyEqual (w.samples[i], expected.samples[i])) { sameSamples = false; break; }
                 }
                 check (ok && asset.id == 5 && asset.name == "Round Wave"
                        && asset.colour == juce::Colours::orange && sameSamples,
@@ -360,10 +361,10 @@ inline void runWP7LibraryChecks (SelfTest& t)
                 if (auto* obj = payload.getDynamicObject())
                 {
                     juce::Array<juce::var> points;
-                    auto addPoint = [&points] (double t)
+                    auto addPoint = [&points] (double pointTime)
                     {
                         auto* p = new juce::DynamicObject();
-                        p->setProperty ("t", t);
+                        p->setProperty ("t", pointTime);
                         p->setProperty ("page", 0);
                         p->setProperty ("pos", 0.0);
                         points.add (juce::var (p));
@@ -434,9 +435,9 @@ inline void runWP7LibraryChecks (SelfTest& t)
                                          upic::UserAssetKind::FreqTable,
                                          upic::UserAssetKind::Sequence })
                 {
-                    const auto folder = upic::library_repository::folderFor (kind);
-                    folder.createDirectory();
-                    const auto file = folder.getChildFile ("plain.json");
+                    const auto kindFolder = upic::library_repository::folderFor (kind);
+                    kindFolder.createDirectory();
+                    const auto file = kindFolder.getChildFile ("plain.json");
                     file.replaceWithText ("{}");
                     juce::File target;
                     juce::String reason;

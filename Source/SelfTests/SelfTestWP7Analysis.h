@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../ExactValue.h"
 #include "SelfTestWP7Shared.h"
 
 //==============================================================================
@@ -33,7 +34,7 @@ inline void runWP7AnalysisChecks (SelfTest& t)
             const bool same = a.ok && b.ok
                            && a.startSample == b.startSample
                            && a.lengthSamples == b.lengthSamples
-                           && a.confidence == b.confidence;
+                           && upic::exactlyEqual (a.confidence, b.confidence);
             check (same, "wp7 analysis: the 441 Hz cycle is deterministic");
 
             check (a.ok && std::abs (a.frequencyHz - 441.0) <= 441.0 * 0.01,

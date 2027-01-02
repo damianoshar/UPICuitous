@@ -349,12 +349,12 @@ void upic::runMidiInputChecks (upic::SelfTest& t)
         {
             MidiHub twoProducers;
             constexpr int perThread = 100;
-            std::thread t1([&twoProducers, perThread]
+            std::thread t1([=, &twoProducers]
             {
                 for (int i = 0; i < perThread; ++i)
                     SelfTestAccess::injectRaw (twoProducers, MidiHub::kTypeCc, 0, 1, i);
             });
-            std::thread t2([&twoProducers, perThread]
+            std::thread t2([=, &twoProducers]
             {
                 for (int i = 0; i < perThread; ++i)
                     SelfTestAccess::injectRaw (twoProducers, MidiHub::kTypeCc, 0, 2, i);

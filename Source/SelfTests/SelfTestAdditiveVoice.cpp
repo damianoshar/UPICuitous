@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -78,10 +79,10 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
         check (s.count == kMaxPartials,
                "U9 a bank wider than the ceiling is cut to it",
                juce::String (s.count) + " partials kept of 70 offered");
-        check (s.partials[0].ratio == kRatioMax,
+        check (upic::exactlyEqual (s.partials[0].ratio, kRatioMax),
                "U9 an impossible ratio is clamped to the top of the bank's range",
                juce::String (s.partials[0].ratio));
-        check (s.partials[0].amplitude == kAmplitudeMax,
+        check (upic::exactlyEqual (s.partials[0].amplitude, kAmplitudeMax),
                "U9 an impossible amplitude is clamped to unity",
                juce::String (s.partials[0].amplitude));
         check (s.partials[0].startPhase >= 0.0 && s.partials[0].startPhase < 1.0,
@@ -215,9 +216,9 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
         for (int i = 0; i < 64; ++i)
             slot.nextSample (wide, 300.0, 1.0 / kRate, noCycle);
         slot.reset (narrow);
-        bool cleared = slot.phase[0] == 0.0;
+        bool cleared = upic::exactlyEqual (slot.phase[0], 0.0);
         for (int k = 1; k < kMaxPartials; ++k)
-            cleared = cleared && slot.phase[k] == 0.0;
+            cleared = cleared && upic::exactlyEqual (slot.phase[(size_t) k], 0.0);
         check (cleared, "U9 a slot taken again starts at the new bank, not the old arc",
                cleared ? juce::String ("all 64 phases reset") : juce::String ("a phase survived"));
 
@@ -303,7 +304,7 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
         // buffer, which is why the row reads the peak and not the file size.
         renderOne (bankArc (2, 0, 1.0, 0.5, false, true), empty);
         const Measured m0 = measure (empty);
-        check (m0.peak == 0.0f, "U9e a bank with no partials is silent",
+        check (upic::exactlyEqual (m0.peak, 0.0f), "U9e a bank with no partials is silent",
                juce::String (m0.peak, 6));
 
         renderOne (bankArc (3, 16, 1.0, 0.5, false, true), wide);
@@ -595,10 +596,10 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
             // arc that was not made has no mode and no partials, so no row below can
             // pass on an absence.
             auto draw = [&mc] {
-                const int before = SelfTestAccess::pageArcCount (mc, 0);
+                const int beforeCount = SelfTestAccess::pageArcCount (mc, 0);
                 const bool ok = SelfTestAccess::strokeOnScore (
                                     mc, { { 0.5, 330.0 }, { 2.5, 660.0 } });
-                return (ok && SelfTestAccess::pageArcCount (mc, 0) == before + 1)
+                return (ok && SelfTestAccess::pageArcCount (mc, 0) == beforeCount + 1)
                            ? SelfTestAccess::lastArcOnPage (mc) : upic::Arc {};
             };
 
@@ -804,7 +805,7 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
                 || captions[0] != "Current tab")
             {
                 named = false;
-                why = captions.size() + " options, first is \""
+                why = juce::String (captions.size()) + " options, first is \""
                     + (captions.isEmpty() ? juce::String ("<none>") : captions[0]) + "\"";
             }
             for (int i = 0; named && i < (int) modes.size(); ++i)
@@ -849,13 +850,13 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
             SelfTestAccess::showGeneratorSidebar (mc, 0);
             sb.setTargetForTest (5, true);
             const int previewed = SelfTestAccess::generatorPreviewArcCount (mc);
-            const int before = (int) mc.pageForTest (0).arcs.size();
+            const int beforeCount = (int) mc.pageForTest (0).arcs.size();
             const bool applied = SelfTestAccess::applyGeneratorSidebar (mc);
             const auto& page = mc.pageForTest (0);
-            bool born = applied && (int) page.arcs.size() == before + previewed
+            bool born = applied && (int) page.arcs.size() == beforeCount + previewed
                         && previewed > 0;
             juce::String bornWhy;
-            for (int i = before; born && i < (int) page.arcs.size(); ++i)
+            for (int i = beforeCount; born && i < (int) page.arcs.size(); ++i)
                 if (page.arcs[(size_t) i].mode != 5 || page.arcs[(size_t) i].addCount <= 0)
                 {
                     born = false;
@@ -866,7 +867,7 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
             check (born,
                    "U9d the generator can place an arc on the bank with the bank the card shows",
                    juce::String (previewed) + " previewed, "
-                     + juce::String ((int) page.arcs.size() - before) + " inserted"
+                     + juce::String ((int) page.arcs.size() - beforeCount) + " inserted"
                      + (bornWhy.isNotEmpty() ? " / " + bornWhy : juce::String()));
 
             // And the other half of the same rule: with the target on "Current tab"

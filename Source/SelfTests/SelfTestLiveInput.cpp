@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -270,8 +271,8 @@ void upic::runLiveInputChecks (upic::SelfTest& t)
                     && i < revLen->getNumItems(); ++i)
         if (revLen->getItemText (i) != li::reverseLengths()[(size_t) i].name
             || revLen->getItemId (i) != li::reverseLengthItemId (i)
-            || li::reverseLengthForItemId (revLen->getItemId (i))
-                  != li::reverseLengths()[(size_t) i].seconds)
+            || ! upic::exactlyEqual (li::reverseLengthForItemId (revLen->getItemId (i))
+                  , li::reverseLengths()[(size_t) i].seconds))
             edgeLengths = false;
     check (edgeLengths, "R5.10 the reverse's buffer list follows the edge");
     check (revLen != nullptr && revLen->getSelectedId() == li::kDefaultReverseLengthItemId,

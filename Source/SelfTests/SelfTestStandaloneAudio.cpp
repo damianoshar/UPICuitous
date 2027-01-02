@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
 #include "SelfTest.h"
@@ -161,9 +162,9 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         // the device's start prepares the source with the device's rate
         SelfTestAccess::prepareSource (host, 48000.0, 256);
         check (source.prepareCount == 1
-               && source.rate == 48000.0
+               && upic::exactlyEqual (source.rate, 48000.0)
                && source.blockSize == 256
-               && SelfTestAccess::preparedSampleRate (host) == 48000.0
+               && upic::exactlyEqual (SelfTestAccess::preparedSampleRate (host), 48000.0)
                && SelfTestAccess::preparedBlockSize (host) == 256,
                "R7.2 the adapter prepares the source with the device's rate and block",
                juce::String (source.rate, 0) + " Hz, " + juce::String (source.blockSize) + " samples");
@@ -179,11 +180,11 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
 
         host.audioDeviceIOCallbackWithContext (input, 2, output, 2, 8, context);
         check (source.blockCount == 1
-               && source.seenLeft == 0.5f
-               && source.seenRight == 0.25f,
+               && upic::exactlyEqual (source.seenLeft, 0.5f)
+               && upic::exactlyEqual (source.seenRight, 0.25f),
                "R7.2 the adapter hands the device's input to the source in place",
                juce::String (source.seenLeft, 4) + " / " + juce::String (source.seenRight, 4));
-        check (outLeft[0] == 0.25f && outRight[0] == 0.0f,
+        check (upic::exactlyEqual (outLeft[0], 0.25f) && upic::exactlyEqual (outRight[0], 0.0f),
                "R7.2 the source's render lands in the device's output channels",
                juce::String (outLeft[0], 4) + " / " + juce::String (outRight[0], 4));
 
@@ -222,7 +223,7 @@ void upic::runStandaloneAudioChecks (upic::SelfTest& t)
         const juce::AudioIODeviceCallbackContext context;
 
         host.audioDeviceIOCallbackWithContext (nullptr, 0, lateOut, 2, 8, context);
-        check (lateLeft[0] == 0.0f && lateRight[0] == 0.0f && source.blockCount == 0,
+        check (upic::exactlyEqual (lateLeft[0], 0.0f) && upic::exactlyEqual (lateRight[0], 0.0f) && source.blockCount == 0,
                "R7.2 a block after the release is silent",
                juce::String (lateLeft[0], 4) + " / " + juce::String (lateRight[0], 4));
     }

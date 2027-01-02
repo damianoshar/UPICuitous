@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -75,8 +76,8 @@ namespace
                     ++steps;
                     lastStepLabel = label;
                 },
-                [this] (bool) {},
-                [this] {});
+                [] (bool) {},
+                [] {});
 
             ed.onEditStart = [this] (const juce::String& what)
             {
@@ -284,7 +285,7 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
 
         double tz = 2.05, fz = 420.0;
         gs::blend (r, tz, fz, 0.0);
-        check (tz == 2.05 && fz == 420.0,
+        check (upic::exactlyEqual (tz, 2.05) && upic::exactlyEqual (fz, 420.0),
                "D7 stickiness 0 leaves the pointer free");
 
         double th = 2.05, fh = 420.0;
@@ -295,21 +296,21 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         const gs::Result miss;
         double tm = 2.05, fm = 420.0;
         gs::blend (miss, tm, fm, 1.0);
-        check (tm == 2.05 && fm == 420.0,
+        check (upic::exactlyEqual (tm, 2.05) && upic::exactlyEqual (fm, 420.0),
                "D7 blending an unsnapped result does nothing");
 
         const gs::Target vl = gs::Target::verticalLine (gs::Kind::guide, 3.0);
         const auto rv = gs::snap (&vl, 1, 3.05, 420.0, sc);
         double tv = 3.05, fv = 420.0;
         gs::blend (rv, tv, fv, 0.5);
-        check (rv.snapped && closeD (tv, 3.025) && fv == 420.0,
+        check (rv.snapped && closeD (tv, 3.025) && upic::exactlyEqual (fv, 420.0),
                "D7 a vertical line blend moves only time");
 
         const gs::Target hl = gs::Target::horizontalLine (gs::Kind::guide, 400.0);
         const auto rh = gs::snap (&hl, 1, 3.05, 420.0, sc);
         double tl = 3.05, fl = 420.0;
         gs::blend (rh, tl, fl, 0.5);
-        check (rh.snapped && tl == 3.05 && closeD (fl, 410.0),
+        check (rh.snapped && upic::exactlyEqual (tl, 3.05) && closeD (fl, 410.0),
                "D7 a horizontal line blend moves only pitch");
     }
 
@@ -409,18 +410,18 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         rig.addArc (1, { { 2.0, 440.0, 1.0f } }, 0);
         rig.ed.setTool (ScoreEditor::Draw);
 
-        double t = 2.03, f = 442.0;
+        double timeSec = 2.03, f = 442.0;
         gs::Kind k = gs::Kind::arcPoint;
-        const bool offHit = SelfTestAccess::geometrySnapPoint (rig.ed, t, f, &k);
-        check (! offHit && t == 2.03 && f == 442.0 && k == gs::Kind::none,
+        const bool offHit = SelfTestAccess::geometrySnapPoint (rig.ed, timeSec, f, &k);
+        check (! offHit && upic::exactlyEqual (timeSec, 2.03) && upic::exactlyEqual (f, 442.0) && k == gs::Kind::none,
                "D7 the geometry magnet does nothing while it is off");
 
         rig.ed.setSnapToGeometry (true);
         k = gs::Kind::none;
-        bool hit = SelfTestAccess::geometrySnapPoint (rig.ed, t, f, &k);
-        check (hit && k == gs::Kind::arcEndpoint && closeD (t, 2.0) && closeD (f, 440.0),
+        bool hit = SelfTestAccess::geometrySnapPoint (rig.ed, timeSec, f, &k);
+        check (hit && k == gs::Kind::arcEndpoint && closeD (timeSec, 2.0) && closeD (f, 440.0),
                "D7 a pointer inside the radius snaps to the arc endpoint",
-               juce::String (t, 4) + " s, " + juce::String (f, 2) + " Hz");
+               juce::String (timeSec, 4) + " s, " + juce::String (f, 2) + " Hz");
 
         rig.ed.setStickiness (0.5);
         double ts = 2.03, fs = 442.0;
@@ -431,19 +432,19 @@ void upic::runGeometrySnapChecks (upic::SelfTest& t)
         rig.ed.setStickiness (0.0);
         double tz = 2.03, fz = 442.0;
         hit = SelfTestAccess::geometrySnapPoint (rig.ed, tz, fz, &k);
-        check (hit && tz == 2.03 && fz == 442.0 && k == gs::Kind::arcEndpoint,
+        check (hit && upic::exactlyEqual (tz, 2.03) && upic::exactlyEqual (fz, 442.0) && k == gs::Kind::arcEndpoint,
                "D7 stickiness 0 reports the target yet leaves the point free");
         rig.ed.setStickiness (1.0);
 
         double tm = 4.0, fm = 2000.0;
         k = gs::Kind::arcEndpoint;
         hit = SelfTestAccess::geometrySnapPoint (rig.ed, tm, fm, &k);
-        check (! hit && tm == 4.0 && fm == 2000.0 && k == gs::Kind::none,
+        check (! hit && upic::exactlyEqual (tm, 4.0) && upic::exactlyEqual (fm, 2000.0) && k == gs::Kind::none,
                "D7 a pointer outside the radius stays unsnapped");
         double ta = 4.0, fa = 2000.0, tb = 4.0, fb = 2000.0;
         SelfTestAccess::quantizeXY (rig.ed, ta, fa, true);
         SelfTestAccess::quantizeXY (rig.ed, tb, fb, false);
-        check (ta == tb && fa == fb,
+        check (upic::exactlyEqual (ta, tb) && upic::exactlyEqual (fa, fb),
                "D7 outside the radius quantizeXY matches the ordinary grid path");
 
         Rig g2;

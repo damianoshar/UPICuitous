@@ -34,7 +34,7 @@ public:
     static constexpr int kDefaultMulticastPort = 54321;
     static constexpr auto kDefaultMulticastGroup = "224.0.0.1";
 
-    explicit OscScrubReceiver (Listener& owner) : owner (owner) {}
+    explicit OscScrubReceiver (Listener& listener) : owner (listener) {}
     ~OscScrubReceiver() override { stop(); }
 
     // --- the endpoints ---

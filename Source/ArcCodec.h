@@ -22,10 +22,12 @@
 // The bodies are the old members, body for body: the property names, their
 // order and the clamps are the file format, and the suite
 // (Source/SelfTestArc.cpp) pins them.
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <cstring>
 
 #include "Arc.h"
+#include "PhaseModulation.h"
 #include "AdditiveVoice.h"
 #include "GuerreroProvenanceIO.h"
 
@@ -230,14 +232,14 @@ namespace upic
             po->setProperty("t", p.t); po->setProperty("f", p.freq);
             // Keep the numeric field for legacy readers. A fractional time
             // can cross a sample boundary in JUCE's decimal JSON formatter.
-            if (std::isfinite (p.t) && p.t != std::floor (p.t) && legacyPointTime (p.t) != p.t)
+            if (std::isfinite (p.t) && ! upic::exactlyEqual (p.t, std::floor (p.t)) && ! upic::exactlyEqual (legacyPointTime (p.t), p.t))
             {
                 juce::int64 bits;
                 static_assert (sizeof bits == sizeof p.t);
                 std::memcpy (&bits, &p.t, sizeof bits);
                 po->setProperty ("tExact", juce::String::toHexString (bits));
             }
-            if (p.i != 1.0f) po->setProperty("i", p.i); // omit default (keeps files compact)
+            if (! upic::exactlyEqual (p.i, 1.0f)) po->setProperty("i", p.i); // omit default (keeps files compact)
             arr.add(juce::var(po));
         }
         o->setProperty("points", arr);
@@ -330,7 +332,7 @@ namespace upic
                         std::memcpy (&exact, &bits, sizeof exact);
                         // Ignore stale precision data if an external editor changed t.
                         if (std::isfinite (exact) && exact >= 0.0 && exact <= kMaxPageSeconds
-                            && (exact == pt.t || legacyPointTime (exact) == pt.t))
+                            && (upic::exactlyEqual (exact, pt.t) || upic::exactlyEqual (legacyPointTime (exact), pt.t)))
                             pt.t = exact;
                     }
                 }

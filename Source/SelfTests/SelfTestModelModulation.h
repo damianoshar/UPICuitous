@@ -9,6 +9,7 @@
 // SelfTestModel.cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "SelfTestAccess.h"
@@ -103,13 +104,13 @@ void upic::runModulationChecks (upic::SelfTest& t)
         const auto waves = upic::defaultWaveforms();
         const auto envs = upic::defaultEnvelopes();
         const std::vector<upic::SampleSlot> slots;
-        auto rmsAt = [&] (const upic::Page& p, double t)
+        auto rmsAt = [&] (const upic::Page& p, double timeSec)
         {
             const auto ov = p.resolveArcOverrides();
             UpicEngine e;
             e.prepare (48000.0, 512);
             std::vector<float> l (1024, 0.0f), r (1024, 0.0f);
-            e.render (p, t, waves, envs, slots, l.data(), r.data(), 1024, 0.8f,
+            e.render (p, timeSec, waves, envs, slots, l.data(), r.data(), 1024, 0.8f,
                       1.0, false, nullptr, nullptr, &ov);
             double s = 0.0;
             for (float v : l) s += (double) v * v;
@@ -339,7 +340,7 @@ void upic::runChannelModelChecks (upic::SelfTest& t)
                "channels: the curve ends at its last point");
         upic::Channel flat;
         upic::SegmentCursor cur4;
-        check (flat.envelopeAt (0.3f, cur4) == 1.0f,
+        check (upic::exactlyEqual (flat.envelopeAt (0.3f, cur4), 1.0f),
                "channels: an empty curve is unity");
     }
 
@@ -527,40 +528,40 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
     // selected. A small window makes the list shorter than the bank.
     {
         auto mcHolder = std::make_unique<MainComponent> (true);
-        auto& mc = *mcHolder;
+        auto& testHost = *mcHolder;
         // a short window: the list cannot show the whole bank
-        mc.setSize (900, 420);
-        juce::String json = R"({"currentPage":0,"channels":[)";
+        testHost.setSize (900, 420);
+        juce::String testJson = R"({"currentPage":0,"channels":[)";
         for (int i = 1; i <= upic::limits::kMaxChannels; ++i)
-            json += juce::String (i > 1 ? "," : "") + R"({"id":)" + juce::String (i)
+            testJson += juce::String (i > 1 ? "," : "") + R"({"id":)" + juce::String (i)
                  + R"(,"name":"C)" + juce::String (i) + R"("})";
-        json += R"(],"pages":[{"duration":2.0,"arcs":[]}]})";
-        check (mc.loadFromVar (juce::JSON::parse (json)),
+        testJson += R"(],"pages":[{"duration":2.0,"arcs":[]}]})";
+        check (testHost.loadFromVar (juce::JSON::parse (testJson)),
                "L3 the piece with a full mixer bank loads");
-        SelfTestAccess::openChannelPanel (mc);
-        check (SelfTestAccess::channelPanelOpen (mc), "L3 the mixer opens");
+        SelfTestAccess::openChannelPanel (testHost);
+        check (SelfTestAccess::channelPanelOpen (testHost), "L3 the mixer opens");
 
-        const int rows = SelfTestAccess::channelListVisibleRows (mc);
+        const int rows = SelfTestAccess::channelListVisibleRows (testHost);
         check (rows > 0 && rows < upic::limits::kMaxChannels,
                "L3 the list is shorter than the bank in a small window",
                juce::String (rows) + " of " + juce::String (upic::limits::kMaxChannels)
                  + " rows");
 
         // the last channel is reachable: scrolling brings it into sight
-        SelfTestAccess::channelListScroll (mc, upic::limits::kMaxChannels - 1);
-        check (SelfTestAccess::channelListScroll (mc) == upic::limits::kMaxChannels - rows,
+        SelfTestAccess::channelListScroll (testHost, upic::limits::kMaxChannels - 1);
+        check (SelfTestAccess::channelListScroll (testHost) == upic::limits::kMaxChannels - rows,
                "L3 the list scrolls to the last channel",
-               "scroll " + juce::String (SelfTestAccess::channelListScroll (mc)));
-        check (SelfTestAccess::channelListScroll (mc) + rows >= upic::limits::kMaxChannels,
+               "scroll " + juce::String (SelfTestAccess::channelListScroll (testHost)));
+        check (SelfTestAccess::channelListScroll (testHost) + rows >= upic::limits::kMaxChannels,
                "L3 the last channel is visible after the scroll",
-               "scroll " + juce::String (SelfTestAccess::channelListScroll (mc))
+               "scroll " + juce::String (SelfTestAccess::channelListScroll (testHost))
                  + " + " + juce::String (rows) + " rows");
 
         // the scroll is bounded: it cannot go past the end of the bank
-        SelfTestAccess::channelListScroll (mc, 999);
-        check (SelfTestAccess::channelListScroll (mc) == upic::limits::kMaxChannels - rows,
+        SelfTestAccess::channelListScroll (testHost, 999);
+        check (SelfTestAccess::channelListScroll (testHost) == upic::limits::kMaxChannels - rows,
                "L3 the scroll stops at the end of the bank",
-               "scroll " + juce::String (SelfTestAccess::channelListScroll (mc)));
+               "scroll " + juce::String (SelfTestAccess::channelListScroll (testHost)));
     }
 
     // --- audit M4: the toolbar's combos follow the selected arc ----------
@@ -569,9 +570,9 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
     // toolbar lied about the arc that was selected.
     {
         auto mcHolder = std::make_unique<MainComponent> (true);
-        auto& mc = *mcHolder;
-        mc.setSize (1280, 800);
-        const juce::String json =
+        auto& testHost = *mcHolder;
+        testHost.setSize (1280, 800);
+        const juce::String testJson =
             R"({"channels":[{"id":1,"name":"A"}],)"
             R"("ampTables":[{"id":1,"name":"T1","points":[{"x":0,"y":0},{"x":1,"y":1}]},)"
             R"({"id":2,"name":"T2","points":[{"x":0,"y":0},{"x":1,"y":1}]}],)"
@@ -580,34 +581,34 @@ void upic::runChannelUiChecks (upic::SelfTest& t)
             R"("modTarget":1,"modArcDepth":0.75,"points":[{"t":0,"f":440},{"t":2,"f":440}]},)"
             R"({"id":2,"waveformId":0,"envelopeId":0,"ampTable":2,)"
             R"("points":[{"t":0,"f":220},{"t":2,"f":220}]}]}]})";
-        check (mc.loadFromVar (juce::JSON::parse (json)),
+        check (testHost.loadFromVar (juce::JSON::parse (testJson)),
                "M4 the piece with a channel, a table and a modulator loads");
 
-        SelfTestAccess::selectArcsAndSync (mc, { 1 });
-        check (SelfTestAccess::channelBoxSelection (mc) == 2,
+        SelfTestAccess::selectArcsAndSync (testHost, { 1 });
+        check (SelfTestAccess::channelBoxSelection (testHost) == 2,
                "M4 the channel combo follows the selected arc",
-               juce::String (SelfTestAccess::channelBoxSelection (mc)));
-        check (SelfTestAccess::ampTableBoxSelection (mc) == 2,
+               juce::String (SelfTestAccess::channelBoxSelection (testHost)));
+        check (SelfTestAccess::ampTableBoxSelection (testHost) == 2,
                "M4 the amplitude table combo follows the selected arc",
-               juce::String (SelfTestAccess::ampTableBoxSelection (mc)));
-        check (SelfTestAccess::arcModBoxSelection (mc) == 3,
+               juce::String (SelfTestAccess::ampTableBoxSelection (testHost)));
+        check (SelfTestAccess::arcModBoxSelection (testHost) == 3,
                "M4 the modulator combo follows the selected arc",
-               juce::String (SelfTestAccess::arcModBoxSelection (mc)));
-        check (SelfTestAccess::arcModTargetSelection (mc) == 2,
+               juce::String (SelfTestAccess::arcModBoxSelection (testHost)));
+        check (SelfTestAccess::arcModTargetSelection (testHost) == 2,
                "M4 the modulator's target follows the selected arc",
-               juce::String (SelfTestAccess::arcModTargetSelection (mc)));
+               juce::String (SelfTestAccess::arcModTargetSelection (testHost)));
 
         // the second arc has no channel, no modulator and the other table
-        SelfTestAccess::selectArcsAndSync (mc, { 2 });
-        check (SelfTestAccess::channelBoxSelection (mc) == 1,
+        SelfTestAccess::selectArcsAndSync (testHost, { 2 });
+        check (SelfTestAccess::channelBoxSelection (testHost) == 1,
                "M4 the channel combo follows the new selection",
-               juce::String (SelfTestAccess::channelBoxSelection (mc)));
-        check (SelfTestAccess::ampTableBoxSelection (mc) == 3,
+               juce::String (SelfTestAccess::channelBoxSelection (testHost)));
+        check (SelfTestAccess::ampTableBoxSelection (testHost) == 3,
                "M4 the amplitude table combo follows the new selection",
-               juce::String (SelfTestAccess::ampTableBoxSelection (mc)));
-        check (SelfTestAccess::arcModBoxSelection (mc) == 1,
+               juce::String (SelfTestAccess::ampTableBoxSelection (testHost)));
+        check (SelfTestAccess::arcModBoxSelection (testHost) == 1,
                "M4 the modulator combo shows None for an arc without one",
-               juce::String (SelfTestAccess::arcModBoxSelection (mc)));
+               juce::String (SelfTestAccess::arcModBoxSelection (testHost)));
     }
 }
 

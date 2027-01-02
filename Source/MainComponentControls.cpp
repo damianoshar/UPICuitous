@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "MainComponent.h"
 #include "ApplicationPaths.h"
 #include "FilePickerService.h"
@@ -191,8 +192,8 @@ void MainComponent::buildMaterialControls()
         applyModToSelection ("Wave use");
         flash ("Wave as: " + modUseBox.getText());
     };
-    modRateSlider.onValueChange = [this, applyModToSelection]{ applyModToSelection ("Modulation rate"); };
-    modDepthSlider.onValueChange = [this, applyModToSelection]{ applyModToSelection ("Modulation depth"); };
+    modRateSlider.onValueChange = [applyModToSelection]{ applyModToSelection ("Modulation rate"); };
+    modDepthSlider.onValueChange = [applyModToSelection]{ applyModToSelection ("Modulation depth"); };
     modRateSlider.onDragStart = [this]{ beginEdit ("Modulation rate"); };
     modRateSlider.onDragEnd = [this]{ endEdit(); };
     modDepthSlider.onDragStart = [this]{ beginEdit ("Modulation depth"); };
@@ -716,7 +717,7 @@ void MainComponent::buildFrequencyControls()
         else
             refreshLibraryBoxes();
     };
-    freqTableEd.library.onSelectedId = [this] (int) {};
+    freqTableEd.library.onSelectedId = [] (int) {};
 
     // WP2: the amplitude conversion tables.
     addAndMakeVisible (ampTableLab);
@@ -2192,7 +2193,7 @@ void MainComponent::showChannelPanel()
         {
             const juce::ScopedLock l (dataLock);
             const float g = juce::jlimit (0.0f, 2.0f, gain);
-            if (channels[(size_t) i].gain != g)
+            if (! upic::exactlyEqual (channels[(size_t) i].gain, g))
             {
                 channels[(size_t) i].gain = g;
                 changed = true;
@@ -2690,7 +2691,7 @@ void MainComponent::buildMidiControls()
         const int devIndex = ms::deviceIndexForItemId (id);
         const juce::String devId = (ms::isNoneItem (id)
                                      || devIndex < 0 || devIndex >= midiDeviceIds.size())
-                                    ? juce::String() : midiDeviceIds[(size_t) devIndex];
+                                    ? juce::String() : midiDeviceIds[devIndex];
         const bool ok = midi.open (devId);
         if (! ok)
         {
@@ -3730,7 +3731,7 @@ void MainComponent::showReferenceLayers()
 
     const juce::Component::SafePointer<MainComponent> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&toolOptionsPopup.referenceBtn),
-        [safe, pageId, pageIds = std::move (pageIds), percentages] (int item)
+        [safe, pageId, targetIds = std::move (pageIds), percentages] (int item)
         {
             if (safe == nullptr || item == 0 || safe->curPage().id != pageId) return;
             auto& view = safe->referenceLayer;
@@ -3740,10 +3741,10 @@ void MainComponent::showReferenceLayers()
                 view.source = item == previous ? Source::previous : Source::next;
                 view.onionEnabled = true;
             }
-            else if (item >= firstPage && (size_t) (item - firstPage) < pageIds.size())
+            else if (item >= firstPage && (size_t) (item - firstPage) < targetIds.size())
             {
                 view.source = Source::page;
-                view.pageId = pageIds[(size_t) (item - firstPage)];
+                view.pageId = targetIds[(size_t) (item - firstPage)];
                 view.onionEnabled = true;
             }
             else if (item >= firstOnionOpacity && item < firstOnionOpacity + (int) percentages.size())

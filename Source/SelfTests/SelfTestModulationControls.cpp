@@ -214,6 +214,7 @@ void upic::runModulationControlsChecks (upic::SelfTest& t)
             case moc::Control::Modulator: sameWidgets = sameWidgets && w == modBox; break;
             case moc::Control::Target:    sameWidgets = sameWidgets && w == tgtBox; break;
             case moc::Control::Depth:     sameWidgets = sameWidgets && w == depSl;  break;
+            case moc::Control::count:
             default: break;
         }
     }

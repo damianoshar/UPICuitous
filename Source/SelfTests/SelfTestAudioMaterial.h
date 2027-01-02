@@ -9,6 +9,7 @@
 // The owning .cpp stays the one translation unit the Android source list
 // names, so the split is header-only.
 
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <limits>
@@ -38,7 +39,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
     const int sr = 44100;
 
     // a 220 Hz sine (integer cycles => a seamless loop)
-    auto sineSlot = [sr] (double ref) {
+    auto sineSlot = [=] (double ref) {
         upic::SampleSlot s;
         s.id = 1; s.name = "sine220"; s.sampleRate = (double) sr;
         s.refFreq = ref;
@@ -325,9 +326,9 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         // a piece without the new fields loads with the old defaults
         const auto old = upic::sampleSlotFromVar (juce::JSON::parse (
             "{\"id\":1,\"name\":\"old\",\"sampleRate\":44100,\"channels\":1,\"frames\":0}"), 1);
-        check (old.refFreq == 0.0 && old.level == 1.0f && old.gain == 1.0f
+        check (upic::exactlyEqual (old.refFreq, 0.0) && upic::exactlyEqual (old.level, 1.0f) && upic::exactlyEqual (old.gain, 1.0f)
                && old.loopStart == 0 && old.loopEnd == 0
-               && old.fadeInSec == 0.0 && old.fadeOutSec == 0.0,
+               && upic::exactlyEqual (old.fadeInSec, 0.0) && upic::exactlyEqual (old.fadeOutSec, 0.0),
                "a piece from before M5 has no Ref on the slot",
                "ref " + juce::String (old.refFreq, 1));
     }
@@ -646,11 +647,11 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             }
             return out;
         };
-        auto firstDiff = [total] (const std::vector<float>& x, const std::vector<float>& y) {
-            for (int i = 0; i < total; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+        auto firstDiff = [=] (const std::vector<float>& x, const std::vector<float>& y) {
+            for (int i = 0; i < total; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) return i;
             return -1;
         };
-        auto tailDiff = [total] (const std::vector<float>& x, const std::vector<float>& y, int from) {
+        auto tailDiff = [=] (const std::vector<float>& x, const std::vector<float>& y, int from) {
             double m = 0.0;
             for (int i = from; i < total; ++i) m = juce::jmax (m, (double) std::abs (x[(size_t) i] - y[(size_t) i]));
             return m;
@@ -661,8 +662,8 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         auto joined = [] (const std::vector<int>& o) {
             juce::String s; for (int v : o) s += juce::String (v) + " "; return s.trimEnd();
         };
-        auto onset = [total] (const std::vector<float>& b) {
-            for (int i = 0; i < total; ++i) if (b[(size_t) i] != 0.0f) return i;
+        auto onset = [=] (const std::vector<float>& b) {
+            for (int i = 0; i < total; ++i) if (! upic::exactlyEqual (b[(size_t) i], 0.0f)) return i;
             return -1;
         };
 
@@ -780,11 +781,11 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         auto waves = upic::defaultWaveforms();
         std::vector<upic::SampleSlot> slots { sineSlot (220.0) };
 
-        auto firstDiff = [total] (const std::vector<float>& x, const std::vector<float>& y) {
-            for (int i = 0; i < total; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+        auto firstDiff = [=] (const std::vector<float>& x, const std::vector<float>& y) {
+            for (int i = 0; i < total; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) return i;
             return -1;
         };
-        auto tailDiff = [total] (const std::vector<float>& x, const std::vector<float>& y, int from) {
+        auto tailDiff = [=] (const std::vector<float>& x, const std::vector<float>& y, int from) {
             double m = 0.0;
             for (int i = from; i < total; ++i) m = juce::jmax (m, (double) std::abs (x[(size_t) i] - y[(size_t) i]));
             return m;
@@ -792,19 +793,19 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         auto peakOf = [] (const std::vector<float>& b) {
             float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
         };
-        auto onset = [total] (const std::vector<float>& b) {
-            for (int i = 0; i < total; ++i) if (b[(size_t) i] != 0.0f) return i;
+        auto onset = [=] (const std::vector<float>& b) {
+            for (int i = 0; i < total; ++i) if (! upic::exactlyEqual (b[(size_t) i], 0.0f)) return i;
             return -1;
         };
         // "It rendered the whole request" measured across the LAST block rather than on the final sample, so
         // the claim does not rest on one float landing away from a zero of the material.
-        auto tailPeak = [blk] (const std::vector<float>& b) {
+        auto tailPeak = [=] (const std::vector<float>& b) {
             float p = 0.0f;
             for (int i = (int) b.size() - blk; i < (int) b.size(); ++i) p = juce::jmax (p, std::abs (b[(size_t) i]));
             return p;
         };
-        auto sentinels = [over, sentinel] (const std::vector<float>& b) {
-            int k = 0; for (int i = 0; i < over; ++i) if (b[(size_t) i] == sentinel) ++k; return k;
+        auto sentinels = [=] (const std::vector<float>& b) {
+            int k = 0; for (int i = 0; i < over; ++i) if (upic::exactlyEqual (b[(size_t) i], sentinel)) ++k; return k;
         };
         const int K = upic::VocoderCore::kFftSize
                     + (upic::VocoderCore::kPrime / upic::VocoderCore::kHop) * upic::VocoderCore::kHop - 1;
@@ -845,7 +846,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                       over, 1.0f);
         }
         const double pkWarm = peakOf (warm);
-        check (peakOf (big1) == 0 && peakOf (right1) == 0 && pkWarm > 0.01,
+        check (upic::exactlyEqual (peakOf (big1), 0) && upic::exactlyEqual (peakOf (right1), 0) && pkWarm > 0.01,
                "U26 an oversized block clears a prefilled output without playing the arc");
 
         // The same boundary from the other side: exactly the limit is accepted, by an engine that was told
@@ -861,7 +862,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             UpicEngine e; e.prepare ((double) sr, blk); e.setOverloadGuardEnabled (false);
             e.render (page0 (0), 0.0, waves, envs, slots, big2.data(), nullptr, over, 1.0f);
         }
-        check (pkWide > 0.01 && tpWide > 0.01 && peakOf (big2) == 0,
+        check (pkWide > 0.01 && tpWide > 0.01 && upic::exactlyEqual (peakOf (big2), 0),
                "U26 the minimum prepared limit renders fully and one more sample yields silence");
 
         // U25 read this write as landing "at the next block". It lands at the next block that FITS.
@@ -945,13 +946,13 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
         };
         // "the call ran all the way to its end" measured across the last window rather than on one float.
-        auto tailPeak = [tail] (const std::vector<float>& b) {
+        auto tailPeak = [=] (const std::vector<float>& b) {
             float p = 0.0f;
             for (int i = (int) b.size () - tail; i < (int) b.size (); ++i) p = juce::jmax (p, std::abs (b[(size_t) i]));
             return p;
         };
         auto kept = [sentinel] (const std::vector<float>& b) {
-            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+            int k = 0; for (float v : b) if (upic::exactlyEqual (v, sentinel)) ++k; return k;
         };
         auto maxOf = [&peak] (const std::vector<std::vector<float>>& o) {
             float p = 0.0f; for (const auto& b : o) p = juce::jmax (p, peak (b)); return p;
@@ -995,10 +996,10 @@ void upic::runMaterialChecks (upic::SelfTest& t)
                  " where the mix sums to exactly zero keeps the caller's value - which is why that count is"
                  " printed here and asserted nowhere.");
 
-        check (maxOf (oRef) == 0, "U27 every routed output is cleared on overflow");
-        check (tailPeak (oBig[0]) > 0.01f && peak (oBig[2]) > 0.01f && maxOf (oBigRef) == 0,
+        check (upic::exactlyEqual (maxOf (oRef), 0), "U27 every routed output is cleared on overflow");
+        check (tailPeak (oBig[0]) > 0.01f && peak (oBig[2]) > 0.01f && upic::exactlyEqual (maxOf (oBigRef), 0),
                "U27 larger prepared blocks render to the end and overflow clears all outputs");
-        check (tailPeak (oShrink[0]) > 0.01f && maxOf (oShrinkRef) == 0,
+        check (tailPeak (oShrink[0]) > 0.01f && upic::exactlyEqual (maxOf (oShrinkRef), 0),
                "U27 a smaller prepare retains the high-water limit and overflow still clears all outputs");
     }
 
@@ -1050,16 +1051,16 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
         };
         auto kept = [sentinel] (const std::vector<float>& b) {
-            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+            int k = 0; for (float v : b) if (upic::exactlyEqual (v, sentinel)) ++k; return k;
         };
-        auto firstDiff = [] (const std::vector<float>& x, const std::vector<float>& y) {
+        auto firstDiff = [=] (const std::vector<float>& x, const std::vector<float>& y) {
             const int m = (int) juce::jmin (x.size (), y.size ());
-            for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            for (int i = 0; i < m; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) return i;
             return -1;
         };
         auto diffCount = [] (const std::vector<float>& x, const std::vector<float>& y) {
             const int m = (int) juce::jmin (x.size (), y.size ());
-            int k = 0; for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) ++k;
+            int k = 0; for (int i = 0; i < m; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) ++k;
             return k;
         };
         // One call over the full six-bus layout with `buses` negotiated. The engine sees every pointer and chooses
@@ -1196,16 +1197,16 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
         };
         auto kept = [sentinel] (const std::vector<float>& b) {
-            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+            int k = 0; for (float v : b) if (upic::exactlyEqual (v, sentinel)) ++k; return k;
         };
-        auto firstDiff = [] (const std::vector<float>& x, const std::vector<float>& y) {
+        auto firstDiff = [=] (const std::vector<float>& x, const std::vector<float>& y) {
             const int m = (int) juce::jmin (x.size (), y.size ());
-            for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            for (int i = 0; i < m; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) return i;
             return -1;
         };
         auto diffCount = [] (const std::vector<float>& x, const std::vector<float>& y) {
             const int m = (int) juce::jmin (x.size (), y.size ());
-            int k = 0; for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) ++k;
+            int k = 0; for (int i = 0; i < m; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) ++k;
             return k;
         };
         // how many of the offered buses disagree at all - the unit a "nothing carried over" claim needs, since
@@ -1219,7 +1220,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         // Every bus pointer is wired on every call and only `buses` varies, as in U28. `freeze` is the twelfth
         // argument; the buffers are re-filled with the sentinel before each call so a survivor count means
         // "nothing landed here in THIS block".
-        auto call = [&waves, &envs, &slots, blk, kBuses, sentinel] (
+        auto call = [=, &waves, &envs, &slots] (
                 UpicEngine& e, const upic::Page& pg, const std::vector<upic::ChannelMix>& mix,
                 int buses, std::vector<std::vector<float>>& outs, bool freeze) {
             outs.assign ((size_t) kBuses, std::vector<float> ((size_t) blk, sentinel));
@@ -1228,7 +1229,7 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             e.render (pg, 0.5, waves, envs, slots, ptrs[0], ptrs[1], blk, 1.0f, 1.0, freeze,
                       nullptr, nullptr, nullptr, &mix, ptrs.data (), buses);
         };
-        auto arm = [sr, blk] (UpicEngine& e) {
+        auto arm = [=] (UpicEngine& e) {
             e.prepare ((double) sr, blk);
             e.setOverloadGuardEnabled (false);
             e.setChannelFilter (-1);
@@ -1367,16 +1368,16 @@ void upic::runMaterialChecks (upic::SelfTest& t)
             float p = 0.0f; for (float v : b) p = juce::jmax (p, std::abs (v)); return p;
         };
         auto kept = [sentinel] (const std::vector<float>& b) {
-            int k = 0; for (float v : b) if (v == sentinel) ++k; return k;
+            int k = 0; for (float v : b) if (upic::exactlyEqual (v, sentinel)) ++k; return k;
         };
-        auto firstDiff = [] (const std::vector<float>& x, const std::vector<float>& y) {
+        auto firstDiff = [=] (const std::vector<float>& x, const std::vector<float>& y) {
             const int m = (int) juce::jmin (x.size (), y.size ());
-            for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) return i;
+            for (int i = 0; i < m; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) return i;
             return -1;
         };
         auto diffCount = [] (const std::vector<float>& x, const std::vector<float>& y) {
             const int m = (int) juce::jmin (x.size (), y.size ());
-            int k = 0; for (int i = 0; i < m; ++i) if (x[(size_t) i] != y[(size_t) i]) ++k;
+            int k = 0; for (int i = 0; i < m; ++i) if (! upic::exactlyEqual (x[(size_t) i], y[(size_t) i])) ++k;
             return k;
         };
         auto diffPointers = [&firstDiff] (const std::vector<std::vector<float>>& x,
@@ -1387,13 +1388,13 @@ void upic::runMaterialChecks (upic::SelfTest& t)
         };
         // `mode` is the tab's pitch mode, written before the first render so the mode change at :279-284 lands on
         // an engine whose slots prepare() has already released.
-        auto arm = [sr, blk] (UpicEngine& e, int mode) {
+        auto arm = [=] (UpicEngine& e, int mode) {
             e.prepare ((double) sr, blk);
             e.setOverloadGuardEnabled (false);
             e.setChannelFilter (-1);
             e.setSamplePitchMode (mode);
         };
-        auto call = [&waves, &envs, &slots, &mix4, blk, kBuses, sentinel] (
+        auto call = [=, &waves, &envs, &slots, &mix4] (
                 UpicEngine& e, const upic::Page& pg, std::vector<std::vector<float>>& outs,
                 double playhead, bool freeze) {
             outs.assign ((size_t) kBuses, std::vector<float> ((size_t) blk, sentinel));

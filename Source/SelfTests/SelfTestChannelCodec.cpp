@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -96,7 +97,7 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
         check (textOf (c) == "Channel", "a new channel is called Channel");
         check (argbOf (c) == 0xff5ac8fau,
                "a new channel has the blue of the palette");
-        check (c.gain == 1.0f, "a new channel is at unity");
+        check (upic::exactlyEqual (c.gain, 1.0f), "a new channel is at unity");
         check (! c.muted && ! c.solo, "a new channel is neither muted nor solo");
         check (c.envelope.empty(), "a new channel has no curve");
     }
@@ -145,8 +146,8 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
             check (names (point).joinIntoString (",") == "x,y",
                    "a point writes its x and its y",
                    names (point).joinIntoString (","));
-            check ((float) point.getProperty ("x", -1.0) == 0.25f
-                   && (float) point.getProperty ("y", -1.0) == 0.75f,
+            check (upic::exactlyEqual ((float) point.getProperty ("x", -1.0), 0.25f)
+                   && upic::exactlyEqual ((float) point.getProperty ("y", -1.0), 0.75f),
                    "the point writes its own values");
         }
     }
@@ -165,13 +166,13 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
         check (back.id == c.id && textOf (back) == textOf (c)
                && argbOf (back) == argbOf (c),
                "a channel with everything comes back the way it went");
-        check (back.gain == c.gain && back.muted == c.muted && back.solo == c.solo,
+        check (upic::exactlyEqual (back.gain, c.gain) && back.muted == c.muted && back.solo == c.solo,
                "the gain, the mute and the solo come back the way they went",
                juce::String ((double) back.gain));
         check (back.envelope.size() == 3
-               && back.envelope[0].x == 0.0f && back.envelope[0].y == 0.0f
-               && back.envelope[1].x == 0.25f && back.envelope[1].y == 1.0f
-               && back.envelope[2].x == 1.0f && back.envelope[2].y == 0.0f,
+               && upic::exactlyEqual (back.envelope[0].x, 0.0f) && upic::exactlyEqual (back.envelope[0].y, 0.0f)
+               && upic::exactlyEqual (back.envelope[1].x, 0.25f) && upic::exactlyEqual (back.envelope[1].y, 1.0f)
+               && upic::exactlyEqual (back.envelope[2].x, 1.0f) && upic::exactlyEqual (back.envelope[2].y, 0.0f),
                "the curve comes back the way it went",
                juce::String ((int) back.envelope.size()));
     }
@@ -225,19 +226,19 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
 
     // --- the gain, the mute and the solo --------------------------------------------------
     {
-        check (fromJson (R"({})").gain == 1.0f,
+        check (upic::exactlyEqual (fromJson (R"({})").gain, 1.0f),
                "a channel without a gain is at unity");
-        check (fromJson (R"({"gain":1.5})").gain == 1.5f,
+        check (upic::exactlyEqual (fromJson (R"({"gain":1.5})").gain, 1.5f),
                "a gain comes back as it went");
-        check (fromJson (R"({"gain":-1})").gain == 0.0f,
+        check (upic::exactlyEqual (fromJson (R"({"gain":-1})").gain, 0.0f),
                "a gain below zero is pulled up to zero");
-        check (fromJson (R"({"gain":5})").gain == 2.0f,
+        check (upic::exactlyEqual (fromJson (R"({"gain":5})").gain, 2.0f),
                "a gain above two is pulled down to two");
         {
             // a value that is not a number falls to the lower bound
             const auto c = decode (objectWith ("gain",
                                                 juce::var (std::numeric_limits<double>::quiet_NaN())));
-            check (c.gain == 0.0f,
+            check (upic::exactlyEqual (c.gain, 0.0f),
                    "a gain that is not a number falls to zero",
                    juce::String ((double) c.gain));
         }
@@ -264,7 +265,7 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
         // a point without its x or its y takes the defaults: 0 and 1
         const auto c = fromJson (R"({"env":[{}]})");
         check (c.envelope.size() == 1
-               && c.envelope[0].x == 0.0f && c.envelope[0].y == 1.0f,
+               && upic::exactlyEqual (c.envelope[0].x, 0.0f) && upic::exactlyEqual (c.envelope[0].y, 1.0f),
                "a point without a position takes the start of the flat curve",
                juce::String ((int) c.envelope.size()));
     }
@@ -272,7 +273,7 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
         // the values are clamped to the curve's own range
         const auto c = fromJson (R"({"env":[{"x":-1,"y":2}]})");
         check (c.envelope.size() == 1
-               && c.envelope[0].x == 0.0f && c.envelope[0].y == 1.0f,
+               && upic::exactlyEqual (c.envelope[0].x, 0.0f) && upic::exactlyEqual (c.envelope[0].y, 1.0f),
                "a point outside the curve is pulled back into it");
     }
     {
@@ -286,7 +287,7 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
         o->setProperty ("env", points);
         const auto c = decode (juce::var (o));
         check (c.envelope.size() == 1
-               && c.envelope[0].x == 0.0f && c.envelope[0].y == 0.0f,
+               && upic::exactlyEqual (c.envelope[0].x, 0.0f) && upic::exactlyEqual (c.envelope[0].y, 0.0f),
                "a point that is not a number falls to 0",
                juce::String ((int) c.envelope.size()));
     }
@@ -294,8 +295,8 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
         // the points come back in order, whatever the file said
         const auto c = fromJson (R"({"env":[{"x":0.8,"y":0.8},{"x":0.2,"y":0.2},{"x":0.5,"y":0.5}]})");
         check (c.envelope.size() == 3
-               && c.envelope[0].x == 0.2f && c.envelope[1].x == 0.5f
-               && c.envelope[2].x == 0.8f,
+               && upic::exactlyEqual (c.envelope[0].x, 0.2f) && upic::exactlyEqual (c.envelope[1].x, 0.5f)
+               && upic::exactlyEqual (c.envelope[2].x, 0.8f),
                "the points come back in order",
                juce::String ((int) c.envelope.size()));
     }
@@ -318,7 +319,7 @@ void upic::runChannelCodecChecks (upic::SelfTest& t)
         check ((int) c.envelope.size() == upic::limits::kMaxPointsPerEnvelope,
                "the curve is capped",
                juce::String ((int) c.envelope.size()));
-        check (c.envelope.back().x == 1.0f,
+        check (upic::exactlyEqual (c.envelope.back().x, 1.0f),
                "the cap drops the last points of the file, before the sort",
                juce::String ((double) c.envelope.back().x));
         check (c.envelope.front().x > 0.0f,

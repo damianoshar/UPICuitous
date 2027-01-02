@@ -2,6 +2,7 @@
 
 #if GUERRERO_INTEGRATION
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include "GuerreroImport.h"
 #include "CardTheme.h"
@@ -352,7 +353,7 @@ struct GuerreroParamOverlay : juce::Component
             // into expansion. Rejecting it unconditionally would make existing
             // valid saved recipes uneditable; allowing it without the flag would
             // let the engine fail later for no visible reason.
-            if (e.freqHi == e.freqLo && ! e.allowDegenerateRangeExpansion)
+            if (upic::exactlyEqual (e.freqHi, e.freqLo) && ! e.allowDegenerateRangeExpansion)
             {
                 error = juce::String (name) + " range is zero-width; this recipe does not allow expansion";
                 return false;

@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -62,9 +63,9 @@ void upic::runDomainChecks (upic::SelfTest& t)
            "440 Hz is A4", juce::String (upic::freqToMidi (440.0), 6));
     check (std::abs (upic::freqToMidi (upic::midiToFreq (64.0)) - 64.0) < 1e-9,
            "MIDI to frequency and back is the identity");
-    check (upic::freqToMidi (1e12) == upic::freqToMidi (upic::kMaxFreq),
+    check (upic::exactlyEqual (upic::freqToMidi (1e12), upic::freqToMidi (upic::kMaxFreq)),
            "a frequency above the range is clamped to the top");
-    check (upic::freqToMidi (1e-6) == upic::freqToMidi (upic::kMinFreq),
+    check (upic::exactlyEqual (upic::freqToMidi (1e-6), upic::freqToMidi (upic::kMinFreq)),
            "a frequency below the range is clamped to the bottom");
 
     // --- the units: the pitch space ---------------------------------------
@@ -81,9 +82,9 @@ void upic::runDomainChecks (upic::SelfTest& t)
            "the bottom of the space is the lowest frequency");
     check (std::abs (upic::normYToFreq (1.0f) - upic::kMaxFreq) < 1e-6,
            "the top of the space is the highest frequency");
-    check (upic::normYToFreq (-1.0f) == upic::normYToFreq (0.0f),
+    check (upic::exactlyEqual (upic::normYToFreq (-1.0f), upic::normYToFreq (0.0f)),
            "a position below the space is clamped to the bottom");
-    check (upic::normYToFreq (2.0f) == upic::normYToFreq (1.0f),
+    check (upic::exactlyEqual (upic::normYToFreq (2.0f), upic::normYToFreq (1.0f)),
            "a position above the space is clamped to the top");
     check (std::abs (upic::normYToFreq (upic::freqToNormY (440.0f)) - 440.0) < 1e-3,
            "the space and its inverse agree");
@@ -100,41 +101,41 @@ void upic::runDomainChecks (upic::SelfTest& t)
         check (std::abs (upic::normYToFreqIn (0.0f, lo, hi) - lo) < 1e-6
                && std::abs (upic::normYToFreqIn (1.0f, lo, hi) - hi) < 1e-6,
                "the page's interval maps the ends of the space back");
-        check (upic::normYToFreqIn (-0.5f, lo, hi) == upic::normYToFreqIn (0.0f, lo, hi),
+        check (upic::exactlyEqual (upic::normYToFreqIn (-0.5f, lo, hi), upic::normYToFreqIn (0.0f, lo, hi)),
                "the page holds only what is inside it");
-        check (upic::normYToFreqIn (1.5f, lo, hi) == upic::normYToFreqIn (1.0f, lo, hi),
+        check (upic::exactlyEqual (upic::normYToFreqIn (1.5f, lo, hi), upic::normYToFreqIn (1.0f, lo, hi)),
                "the page's top is its top");
     }
 
     // --- the validation: the clamps every untrusted value goes through ----
-    check (upic::limits::clampFinite (0.5, 0.0, 1.0) == 0.5,
+    check (upic::exactlyEqual (upic::limits::clampFinite (0.5, 0.0, 1.0), 0.5),
            "a value inside the range is kept");
-    check (upic::limits::clampFinite (-1.0, 0.0, 1.0) == 0.0,
+    check (upic::exactlyEqual (upic::limits::clampFinite (-1.0, 0.0, 1.0), 0.0),
            "a value below the range is clamped up");
-    check (upic::limits::clampFinite (2.0, 0.0, 1.0) == 1.0,
+    check (upic::exactlyEqual (upic::limits::clampFinite (2.0, 0.0, 1.0), 1.0),
            "a value above the range is clamped down");
-    check (upic::limits::clampFinite (std::numeric_limits<double>::quiet_NaN (), 0.0, 1.0) == 0.0,
+    check (upic::exactlyEqual (upic::limits::clampFinite (std::numeric_limits<double>::quiet_NaN (), 0.0, 1.0), 0.0),
            "a NaN never survives the clamp");
-    check (upic::limits::clampFinite (std::numeric_limits<double>::infinity (), 0.0, 1.0) == 0.0,
+    check (upic::exactlyEqual (upic::limits::clampFinite (std::numeric_limits<double>::infinity (), 0.0, 1.0), 0.0),
            "an infinity does not survive the clamp either");
-    check (upic::limits::clampFinite (-std::numeric_limits<double>::infinity (), 0.0, 1.0) == 0.0,
+    check (upic::exactlyEqual (upic::limits::clampFinite (-std::numeric_limits<double>::infinity (), 0.0, 1.0), 0.0),
            "a negative infinity does not survive the clamp either");
     check (! upic::limits::isFinite (std::numeric_limits<double>::quiet_NaN ())
            && upic::limits::isFinite (1.0),
            "the finite check knows a NaN from a number");
-    check (upic::limits::clampIntensity (0.5f) == 0.5f,
+    check (upic::exactlyEqual (upic::limits::clampIntensity (0.5f), 0.5f),
            "an intensity inside 0..1 is kept");
-    check (upic::limits::clampIntensity (-0.2f) == 0.0f,
+    check (upic::exactlyEqual (upic::limits::clampIntensity (-0.2f), 0.0f),
            "an intensity below 0 is clamped");
-    check (upic::limits::clampIntensity (1.7f) == 1.0f,
+    check (upic::exactlyEqual (upic::limits::clampIntensity (1.7f), 1.0f),
            "an intensity above 1 is clamped");
-    check (upic::limits::clampIntensity (std::numeric_limits<float>::quiet_NaN ()) == 0.0f,
+    check (upic::exactlyEqual (upic::limits::clampIntensity (std::numeric_limits<float>::quiet_NaN ()), 0.0f),
            "a NaN intensity becomes 0");
-    check (upic::limits::clampGain (1.0f) == 1.0f,
+    check (upic::exactlyEqual (upic::limits::clampGain (1.0f), 1.0f),
            "a gain inside the slider's range is kept");
-    check (upic::limits::clampGain (-0.5f) == upic::limits::kMinMasterGain,
+    check (upic::exactlyEqual (upic::limits::clampGain (-0.5f), upic::limits::kMinMasterGain),
            "a gain below the slider is clamped");
-    check (upic::limits::clampGain (9.0f) == upic::limits::kMaxMasterGain,
+    check (upic::exactlyEqual (upic::limits::clampGain (9.0f), upic::limits::kMaxMasterGain),
            "a gain above the slider is clamped");
     check (upic::limits::kMaxItemId > 0 && upic::limits::kMaxPages > 0
            && upic::limits::kMaxPointsPerArc > 0,

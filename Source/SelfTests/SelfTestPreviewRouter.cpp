@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 
 #include <cmath>
@@ -145,8 +146,8 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
         check (router.route() == AudioPreviewRoute::scrub
                && router.routeGeneration() == router.ordinaryGeneration()
                && router.copyOrdinaryState().scrubActive
-               && router.copyOrdinaryState().scrubPlayhead == 1.25
-               && router.copyOrdinaryState().scrubRate == 0.5
+               && upic::exactlyEqual (router.copyOrdinaryState().scrubPlayhead, 1.25)
+               && upic::exactlyEqual (router.copyOrdinaryState().scrubRate, 0.5)
                && router.copyOrdinaryState().scrubRemaining == 64,
                "R6.3 router: the scrub record and the token agree",
                juce::String (router.routeGeneration()));
@@ -158,7 +159,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
                && router.routeGeneration() == router.ordinaryGeneration()
                && router.copyOrdinaryState().freezeActive
                && router.copyOrdinaryState().scrubActive
-               && router.copyOrdinaryState().freezeStopAtMs == 0.0
+               && upic::exactlyEqual (router.copyOrdinaryState().freezeStopAtMs, 0.0)
                && router.copyOrdinaryState().transitionEndMs
                     > router.copyOrdinaryState().transitionStartMs,
                "R6.3 router: the freeze interrupts the scrub and keeps both sides");
@@ -168,7 +169,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
 
         const auto freezeToken = router.routeToken();
         router.updateFreezeStop (1234.0);
-        check (router.copyOrdinaryState().freezeStopAtMs == 1234.0
+        check (upic::exactlyEqual (router.copyOrdinaryState().freezeStopAtMs, 1234.0)
                && router.ordinaryGeneration()
                     > audioPreviewGenerationFromToken (freezeToken)
                && router.routeGeneration() == router.ordinaryGeneration(),
@@ -191,7 +192,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
                && ! router.copyOrdinaryState().scrubActive
                && ! router.copyOrdinaryState().freezeActive
                && router.copyOrdinaryState().scrubRemaining == 0
-               && router.copyOrdinaryState().freezeStopAtMs == 0.0,
+               && upic::exactlyEqual (router.copyOrdinaryState().freezeStopAtMs, 0.0),
                "R6.3 router: the ordinary cancel clears the record");
 
         // The extraction claim clears the ordinary record and takes the
@@ -262,7 +263,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && ! SelfTestAccess::scrubPreviewActive (mc)
            && ! SelfTestAccess::scrubFreezeActive (mc)
            && SelfTestAccess::scrubPreviewRemaining (mc) == 0
-           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeStopAt (mc), 0.0),
            "R6.3 a fresh shell has no preview route",
            juce::String ((int) SelfTestAccess::audioPreviewRoute (mc)));
 
@@ -299,7 +300,7 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && freezeGeneration > scrubGeneration
            && SelfTestAccess::scrubFreezeActive (mc)
            && SelfTestAccess::scrubPreviewActive (mc)
-           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeStopAt (mc), 0.0),
            "R6.3 a freeze interrupts the scrub and keeps both crossfade sides",
            juce::String (freezeGeneration));
     check (transitionEnd > transitionStart,
@@ -314,8 +315,8 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && SelfTestAccess::audioPreviewRouteGeneration (mc) == tailGeneration
            && tailGeneration > freezeGeneration
            && SelfTestAccess::scrubFreezeStopAt (mc) > 0.0
-           && SelfTestAccess::scrubFreezeTransitionStart (mc) == transitionStart
-           && SelfTestAccess::scrubFreezeTransitionEnd (mc) == transitionEnd,
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeTransitionStart (mc), transitionStart)
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeTransitionEnd (mc), transitionEnd),
            "R6.3 a freeze tail is a new generation of the same freeze",
            juce::String (tailGeneration));
 
@@ -326,14 +327,14 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && scrubAgainGeneration > tailGeneration
            && SelfTestAccess::scrubPreviewActive (mc)
            && ! SelfTestAccess::scrubFreezeActive (mc)
-           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeStopAt (mc), 0.0),
            "R6.3 a scrub interrupts the freeze and clears its tail");
 
     // The stale freeze's tail must not reach the scrub that replaced it.
     SelfTestAccess::sampleExtractFreezeStopAt (mc, juce::Time::getMillisecondCounterHiRes() + 500.0);
     check (SelfTestAccess::audioPreviewRoute (mc) == AudioPreviewRoute::scrub
            && SelfTestAccess::ordinaryPreviewGeneration (mc) == scrubAgainGeneration
-           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0,
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeStopAt (mc), 0.0),
            "R6.3 a stale freeze-tail update is ignored");
 
     // The stale freeze's cancel must not release the scrub either.
@@ -351,9 +352,9 @@ void upic::runPreviewRouterChecks (upic::SelfTest& t)
            && ! SelfTestAccess::scrubPreviewActive (mc)
            && ! SelfTestAccess::scrubFreezeActive (mc)
            && SelfTestAccess::scrubPreviewRemaining (mc) == 0
-           && SelfTestAccess::scrubFreezeStopAt (mc) == 0.0
-           && SelfTestAccess::scrubFreezeTransitionStart (mc) == 0.0
-           && SelfTestAccess::scrubFreezeTransitionEnd (mc) == 0.0,
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeStopAt (mc), 0.0)
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeTransitionStart (mc), 0.0)
+           && upic::exactlyEqual (SelfTestAccess::scrubFreezeTransitionEnd (mc), 0.0),
            "R6.3 cancelling the owning freeze ends the route");
 
     // The ordinary family's own cancel is not the extraction's business.

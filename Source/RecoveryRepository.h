@@ -104,7 +104,7 @@ namespace upic
                 juce::TemporaryFile temp (f);
                 {
                     auto out = temp.getFile().createOutputStream();
-                    if (out == nullptr || ! out->write (pcm.getData(), (int) pcm.getSize()))
+                    if (out == nullptr || ! out->write (pcm.getData(), pcm.getSize()))
                     {
                         error = "the recovery audio could not be written";
                         return false;
@@ -150,7 +150,7 @@ namespace upic
             juce::TemporaryFile temp (target);
             {
                 auto out = temp.getFile().createOutputStream();
-                if (out == nullptr || ! out->write (json.toRawUTF8(), (int) json.getNumBytesAsUTF8()))
+                if (out == nullptr || ! out->write (json.toRawUTF8(), json.getNumBytesAsUTF8()))
                 {
                     error = "the recovery snapshot could not be written";
                     return false;

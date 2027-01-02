@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 
@@ -97,7 +98,7 @@ void upic::runPerformanceCodecChecks (upic::SelfTest& t)
         check (textOf (s) == "Sequence", "a new sequence is called \"Sequence\"");
         check (s.points.empty(), "a new sequence has no points");
         check (s.loop, "a new sequence loops");
-        check (s.lengthSec() == 0.0, "a new sequence is no time long");
+        check (upic::exactlyEqual (s.lengthSec(), 0.0), "a new sequence is no time long");
     }
 
     // --- what a sequence writes -----------------------------------------------------
@@ -142,9 +143,9 @@ void upic::runPerformanceCodecChecks (upic::SelfTest& t)
             check (names (p).joinIntoString (",") == "t,page,pos",
                    "a point writes three keys",
                    names (p).joinIntoString (","));
-            check ((double) p.getProperty ("t", -1.0) == 1.5
+            check (upic::exactlyEqual ((double) p.getProperty ("t", -1.0), 1.5)
                    && (int) p.getProperty ("page", -1) == 2
-                   && (double) p.getProperty ("pos", -1.0) == 3.5,
+                   && upic::exactlyEqual ((double) p.getProperty ("pos", -1.0), 3.5),
                    "the point keeps its values");
         }
     }
@@ -161,12 +162,12 @@ void upic::runPerformanceCodecChecks (upic::SelfTest& t)
         check (textOf (back) == "Take", "the name comes back as it went");
         check (! back.loop, "the loop flag comes back as it went");
         check (back.points.size() == 3
-               && back.points[0].t == 0.0 && back.points[0].page == 0
-               && back.points[0].pos == 0.0
-               && back.points[1].t == 1.0 && back.points[1].page == 0
-               && back.points[1].pos == 2.0
-               && back.points[2].t == 2.0 && back.points[2].page == 1
-               && back.points[2].pos == 0.0,
+               && upic::exactlyEqual (back.points[0].t, 0.0) && back.points[0].page == 0
+               && upic::exactlyEqual (back.points[0].pos, 0.0)
+               && upic::exactlyEqual (back.points[1].t, 1.0) && back.points[1].page == 0
+               && upic::exactlyEqual (back.points[1].pos, 2.0)
+               && upic::exactlyEqual (back.points[2].t, 2.0) && back.points[2].page == 1
+               && upic::exactlyEqual (back.points[2].pos, 0.0),
                "the points come back as they went",
                juce::String ((int) back.points.size()));
     }
@@ -239,10 +240,10 @@ void upic::runPerformanceCodecChecks (upic::SelfTest& t)
     // --- the points ---------------------------------------------------------------------
     {
         // the time
-        check (fromJson (R"({"points":[{"t":-1}]})").points[0].t == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({"points":[{"t":-1}]})").points[0].t, 0.0),
                "a point before zero is pulled up to zero");
-        check (fromJson (R"({"points":[{"t":99999}]})").points[0].t
-                   == (double) upic::limits::kMaxSequenceSeconds,
+        check (upic::exactlyEqual (fromJson (R"({"points":[{"t":99999}]})").points[0].t
+                   , (double) upic::limits::kMaxSequenceSeconds),
                "a point after the hour is pulled down to it",
                juce::String (fromJson (R"({"points":[{"t":99999}]})").points[0].t));
         // the page
@@ -253,17 +254,17 @@ void upic::runPerformanceCodecChecks (upic::SelfTest& t)
                "a point beyond the last page is pulled down to it",
                juce::String (fromJson (R"({"points":[{"page":999}]})").points[0].page));
         // the position
-        check (fromJson (R"({"points":[{"pos":-1}]})").points[0].pos == 0.0,
+        check (upic::exactlyEqual (fromJson (R"({"points":[{"pos":-1}]})").points[0].pos, 0.0),
                "a position before zero is pulled up to zero");
-        check (fromJson (R"({"points":[{"pos":99999}]})").points[0].pos
-                   == upic::kMaxPageSeconds,
+        check (upic::exactlyEqual (fromJson (R"({"points":[{"pos":99999}]})").points[0].pos
+                   , upic::kMaxPageSeconds),
                "a position beyond the page is pulled down to it",
                juce::String (fromJson (R"({"points":[{"pos":99999}]})").points[0].pos));
         // the defaults
         {
             const auto s = fromJson (R"({"points":[{}]})");
-            check (s.points.size() == 1 && s.points[0].t == 0.0
-                   && s.points[0].page == 0 && s.points[0].pos == 0.0,
+            check (s.points.size() == 1 && upic::exactlyEqual (s.points[0].t, 0.0)
+                   && s.points[0].page == 0 && upic::exactlyEqual (s.points[0].pos, 0.0),
                    "a point with nothing in it is at the start of the first page");
         }
     }
@@ -277,14 +278,14 @@ void upic::runPerformanceCodecChecks (upic::SelfTest& t)
         auto* o = new juce::DynamicObject();
         o->setProperty ("points", pts);
         const auto s = decode (juce::var (o));
-        check (s.points.size() == 1 && s.points[0].t == 0.0 && s.points[0].pos == 0.0,
+        check (s.points.size() == 1 && upic::exactlyEqual (s.points[0].t, 0.0) && upic::exactlyEqual (s.points[0].pos, 0.0),
                "a point that is not a number is at the start");
     }
     {
         // the points come back in time order
         const auto s = fromJson (R"({"points":[{"t":2},{"t":0},{"t":1}]})");
-        check (s.points.size() == 3 && s.points[0].t == 0.0
-               && s.points[1].t == 1.0 && s.points[2].t == 2.0,
+        check (s.points.size() == 3 && upic::exactlyEqual (s.points[0].t, 0.0)
+               && upic::exactlyEqual (s.points[1].t, 1.0) && upic::exactlyEqual (s.points[2].t, 2.0),
                "the points come back in time order",
                juce::String ((int) s.points.size()));
     }

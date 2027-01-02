@@ -1202,11 +1202,11 @@ private:
         const auto gate = audioRuntime.gate();
         auto* const component = this;
         messages->callAsync ([gate, component,
-                              callback = std::forward<Callback> (callback)]() mutable
+                              invoke = std::forward<Callback> (callback)]() mutable
         {
             std::lock_guard<std::mutex> lock (gate->mutex);
             if (gate->alive.load (std::memory_order_acquire))
-                callback (*component);
+                invoke (*component);
         });
     }
 
@@ -1283,7 +1283,7 @@ private:
                     // has started a new run since, the message is stale: applying it
                     // would stop playback that only just began. `generation` carries
                     // the run id for this kind.
-                    if (slot.generation
+                    if ((std::uint32_t) slot.generation
                         == transportRun.load (std::memory_order_relaxed))
                         stopPlayback (true);
                     break;

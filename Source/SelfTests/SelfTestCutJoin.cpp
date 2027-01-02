@@ -103,8 +103,8 @@ namespace
                     lastStepLabel = label;
                     undoModels.push_back (std::move (model));
                 },
-                [this] (bool) {},
-                [this] {});
+                [] (bool) {},
+                [] {});
 
             ed.onEditStart = [this] (const juce::String& what) { dispatcher.beginCommand (what); };
             ed.onEditEnd = [this] { dispatcher.endCommand(); };

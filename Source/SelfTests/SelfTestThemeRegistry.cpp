@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include <vector>
 #include "SelfTest.h"
@@ -76,9 +77,9 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
     check (upic::card_theme::look().backdrop == 0xcc000000u
            && upic::card_theme::look().fill == 0xff1e1e26u
            && upic::card_theme::look().border == 0xff34343fu
-           && upic::card_theme::look().borderWidth == 1.0f
-           && upic::card_theme::look().radius == 6.0f
-           && upic::card_theme::look().borderInset == 0.5f
+           && upic::exactlyEqual (upic::card_theme::look().borderWidth, 1.0f)
+           && upic::exactlyEqual (upic::card_theme::look().radius, 6.0f)
+           && upic::exactlyEqual (upic::card_theme::look().borderInset, 0.5f)
            && upic::card_theme::look().title == 0xffc8c8d0u,
            "R5.21 the card's look is the one the app has always painted",
            juce::String (upic::card_theme::look().radius) + " px radius");
@@ -87,7 +88,7 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
            && upic::canvas_theme::look().overlay.border == 0xff3a4a6au
            && upic::canvas_theme::look().inspector.fill == 0xff1e1e26u
            && upic::canvas_theme::look().inspector.border == 0xff34343fu
-           && upic::canvas_theme::look().borderWidth == 1.0f,
+           && upic::exactlyEqual (upic::canvas_theme::look().borderWidth, 1.0f),
            "R5.21 the canvases' look is the one the app has always painted",
            juce::String (upic::canvas_theme::look().borderWidth) + " px border");
 
@@ -196,8 +197,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         {
             const juce::String family = s.family != nullptr
                                       ? juce::String::fromUTF8 (s.family) : juce::String();
-            return s.size == size && s.bold == bold && family.isEmpty()
-                && s.lineHeight == lineHeight && s.letterSpacing == 0.0f;
+            return upic::exactlyEqual (s.size, size) && s.bold == bold && family.isEmpty()
+                && upic::exactlyEqual (s.lineHeight, lineHeight) && upic::exactlyEqual (s.letterSpacing, 0.0f);
         };
         const auto& tl = upic::type_theme::look();
 
@@ -234,7 +235,7 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         {
             const juce::String family = s.family != nullptr
                                       ? juce::String::fromUTF8 (s.family) : juce::String();
-            if (! family.isEmpty() || s.letterSpacing != 0.0f)
+            if (! family.isEmpty() || ! upic::exactlyEqual (s.letterSpacing, 0.0f))
             {
                 modernDefaults = false;
                 off << " " << family << "/" << juce::String (s.letterSpacing, 3);
@@ -244,12 +245,12 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
                "P9 the modern type keeps the platform family and no tracking",
                modernDefaults ? juce::String ((int) all.size()) + " steps" : off.trim());
 
-        check (tl.editorHeading.size == tl.small.size
+        check (upic::exactlyEqual (tl.editorHeading.size, tl.small.size)
                && tl.editorHeading.bold == tl.small.bold
-               && tl.editorHeading.lineHeight != tl.small.lineHeight
-               && tl.editorCaption.size == tl.caption.size
+               && ! upic::exactlyEqual (tl.editorHeading.lineHeight, tl.small.lineHeight)
+               && upic::exactlyEqual (tl.editorCaption.size, tl.caption.size)
                && tl.editorCaption.bold == tl.caption.bold
-               && tl.editorCaption.lineHeight != tl.caption.lineHeight,
+               && ! upic::exactlyEqual (tl.editorCaption.lineHeight, tl.caption.lineHeight),
                "P9 the editors' heading and caption are steps of their own",
                juce::String (tl.editorHeading.lineHeight, 2) + " / "
                  + juce::String (tl.editorCaption.lineHeight, 2) + " leading");
@@ -425,8 +426,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         {
             const juce::String af = a.family != nullptr ? juce::String::fromUTF8 (a.family) : juce::String();
             const juce::String bf = b.family != nullptr ? juce::String::fromUTF8 (b.family) : juce::String();
-            return a.size == b.size && a.bold == b.bold && af == bf
-                && a.lineHeight == b.lineHeight && a.letterSpacing == b.letterSpacing;
+            return upic::exactlyEqual (a.size, b.size) && a.bold == b.bold && af == bf
+                && upic::exactlyEqual (a.lineHeight, b.lineHeight) && upic::exactlyEqual (a.letterSpacing, b.letterSpacing);
         };
 
         const auto& surfaces = upic::surface_theme::look();
@@ -708,8 +709,8 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         {
             const juce::String af = a.family != nullptr ? juce::String::fromUTF8 (a.family) : juce::String();
             const juce::String bf = b.family != nullptr ? juce::String::fromUTF8 (b.family) : juce::String();
-            return a.size == b.size && a.bold == b.bold && af == bf
-                && a.lineHeight == b.lineHeight && a.letterSpacing == b.letterSpacing;
+            return upic::exactlyEqual (a.size, b.size) && a.bold == b.bold && af == bf
+                && upic::exactlyEqual (a.lineHeight, b.lineHeight) && upic::exactlyEqual (a.letterSpacing, b.letterSpacing);
         };
         auto sameType = [&sameStep] (const upic::TypeLook& a, const upic::TypeLook& b)
         {
@@ -756,15 +757,15 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
         noteSame (modern.card.backdrop != historical.card.backdrop
                   || modern.card.fill != historical.card.fill
                   || modern.card.border != historical.card.border
-                  || modern.card.borderWidth != historical.card.borderWidth
-                  || modern.card.radius != historical.card.radius
-                  || modern.card.borderInset != historical.card.borderInset
+                  || ! upic::exactlyEqual (modern.card.borderWidth, historical.card.borderWidth)
+                  || ! upic::exactlyEqual (modern.card.radius, historical.card.radius)
+                  || ! upic::exactlyEqual (modern.card.borderInset, historical.card.borderInset)
                   || modern.card.title != historical.card.title, "card");
         noteSame (modern.canvas.overlay.fill != historical.canvas.overlay.fill
                   || modern.canvas.overlay.border != historical.canvas.overlay.border
                   || modern.canvas.inspector.fill != historical.canvas.inspector.fill
                   || modern.canvas.inspector.border != historical.canvas.inspector.border
-                  || modern.canvas.borderWidth != historical.canvas.borderWidth, "canvas");
+                  || ! upic::exactlyEqual (modern.canvas.borderWidth, historical.canvas.borderWidth), "canvas");
         noteSame (modern.list.fill != historical.list.fill
                   || modern.list.border != historical.list.border
                   || modern.list.selectedRow != historical.list.selectedRow
@@ -915,7 +916,7 @@ void upic::runThemeRegistryChecks (upic::SelfTest& t)
             bool named = true;
             for (auto* s : steps)
                 if (s->family == nullptr || s->family[0] == '\0'
-                    || s->letterSpacing == 0.0f || s->lineHeight <= 1.0f)
+                    || upic::exactlyEqual (s->letterSpacing, 0.0f) || s->lineHeight <= 1.0f)
                     named = false;
             check (named,
                    "P11 the historical type names its family, leading and tracking");

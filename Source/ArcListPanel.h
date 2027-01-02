@@ -650,7 +650,7 @@ namespace upic
             out += pad (heads[c], width[c] + 2);
         out += "\n";
         for (int c = 0; c < cols; ++c)
-            line += juce::String ("-", width[c] + 2);
+            line += juce::String::repeatedString ("-", width[c] + 2);
         out += line + "\n";
 
         for (size_t i = 0; i < rows.size(); ++i)

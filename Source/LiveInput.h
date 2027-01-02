@@ -85,6 +85,10 @@ namespace upic::live_input
             case Control::ReverseLength:
                 return "How much of the microphone input the reverse plays back.\n"
                        "The longer the buffer, the longer the delay.";
+            case Control::Monitor:
+            case Control::Capture:
+            case Control::InputGain:
+            case Control::count:
             default:
                 return "";
         }

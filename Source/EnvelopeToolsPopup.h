@@ -204,7 +204,7 @@ struct EnvelopeToolsPopup : juce::Component
         const int rowH = upic::ui_metrics::controlRow;
         const int gap = upic::ui_metrics::inlineGap;
 
-        auto placeRow = [&inner, labelW, rowH, gap] (juce::Label& label,
+        auto placeRow = [&] (juce::Label& label,
                                                      juce::Component& control)
         {
             auto row = inner.removeFromTop (rowH);
@@ -214,7 +214,7 @@ struct EnvelopeToolsPopup : juce::Component
         };
 
         // a row of equal cells beside the label
-        auto placeCells = [&inner, labelW, rowH, gap] (juce::Label& label,
+        auto placeCells = [&] (juce::Label& label,
                                                        juce::TextButton** cells,
                                                        int count)
         {

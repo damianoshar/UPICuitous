@@ -44,6 +44,7 @@
 // The drawing tone shares this lifecycle and has no JUCE or model dependency.
 //==============================================================================
 
+#include "ExactValue.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -159,7 +160,7 @@ namespace upic
             const auto current = generation == (std::uint32_t) (target >> 32) ? (std::uint32_t) target : 0u;
             const double level = 0.08 * (double) (current & 1023u) / 1023.0;
             if (current != 0) drawingHz_ = std::min ((double) (current >> 10) * 0.01, rate * 0.45);
-            if (level == 0.0 && drawingGain_ == 0.0) return;
+            if (upic::exactlyEqual (level, 0.0) && upic::exactlyEqual (drawingGain_, 0.0)) return;
 
             constexpr double twoPi = 6.283185307179586;
             const double step = twoPi * drawingHz_ / rate;

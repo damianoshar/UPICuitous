@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "../MainComponent.h"
@@ -60,8 +61,8 @@ namespace
         float spacing = 0.0f;
 
         bool operator== (const Type& other) const
-        { return height == other.height && bold == other.bold
-              && family == other.family && spacing == other.spacing; }
+        { return upic::exactlyEqual (height, other.height) && bold == other.bold
+              && family == other.family && upic::exactlyEqual (spacing, other.spacing); }
     };
 
     /** The type a font actually carries. */
@@ -88,8 +89,8 @@ namespace
     {
         const juce::String af = a.family != nullptr ? juce::String::fromUTF8 (a.family) : juce::String();
         const juce::String bf = b.family != nullptr ? juce::String::fromUTF8 (b.family) : juce::String();
-        return a.size == b.size && a.bold == b.bold && af == bf
-            && a.lineHeight == b.lineHeight && a.letterSpacing == b.letterSpacing;
+        return upic::exactlyEqual (a.size, b.size) && a.bold == b.bold && af == bf
+            && upic::exactlyEqual (a.lineHeight, b.lineHeight) && upic::exactlyEqual (a.letterSpacing, b.letterSpacing);
     }
 
     /** The recorder: a graphics context that draws nothing and remembers the
@@ -164,7 +165,7 @@ namespace
         juce::String out = juce::String (t.height, 1) + (t.bold ? "b" : "p");
         if (t.family != juce::Font::getDefaultSansSerifFontName())
             out << "[" << t.family << "]";
-        if (t.spacing != 0.0f)
+        if (! upic::exactlyEqual (t.spacing, 0.0f))
             out << "{" << juce::String (t.spacing, 3) << "}";
         return out;
     }
@@ -247,7 +248,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
     const Type primary       { 16.0f, false };   // the primary action's row's step
 
     // The type a panel inherits when it sets none of its own: JUCE's default.
-    const Type inherited = typeOfFont (juce::Font());
+    const Type inherited = typeOfFont (juce::Font (juce::FontOptions {}));
 
     // --- the panels' type -----------------------------------------------------
     // One check per panel: the type it paints with, in order.
@@ -415,10 +416,10 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
                 off << " missing";
                 continue;
             }
-            const auto t = typeOfFont (l->getFont());
-            if (! (t == expected))
+            const auto actualType = typeOfFont (l->getFont());
+            if (! (actualType == expected))
                 off << " " << (l->getName().isNotEmpty() ? l->getName() : l->getText())
-                    << ":" << describe (t);
+                    << ":" << describe (actualType);
         }
         check (off.isEmpty(),
                "R5.26 " + who + " wear the app's type",
@@ -514,7 +515,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
 
         auto* editor = firstTextEditor (knob);
         const bool ok = editor != nullptr
-                     && editor->getFont().getHeight() == smallBold.height
+                     && upic::exactlyEqual (editor->getFont().getHeight(), smallBold.height)
                      && editor->getFont().isBold() == smallBold.bold;
         check (ok,
                "R5.26 the knob's editor wears the app's type",
@@ -531,23 +532,23 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         upic::UpicLookAndFeel laf;
         laf.uiScale = 1.0f;
 
-        check (laf.buttonFont().getHeight() == interactive.height,
+        check (upic::exactlyEqual (laf.buttonFont().getHeight(), interactive.height),
                "R5.26 the button's font is the app's interactive step",
                juce::String (laf.buttonFont().getHeight(), 1) + " px");
 
-        check (laf.toggleFont().getHeight() == interactive.height,
+        check (upic::exactlyEqual (laf.toggleFont().getHeight(), interactive.height),
                "R5.26 the toggle's font is the app's interactive step",
                juce::String (laf.toggleFont().getHeight(), 1) + " px");
 
         juce::ComboBox box;
         box.setBounds (0, 0, 120, 20);
-        check (laf.getComboBoxFont (box).getHeight() == laf.buttonFont().getHeight(),
+        check (upic::exactlyEqual (laf.getComboBoxFont (box).getHeight(), laf.buttonFont().getHeight()),
                "R5.26 the combo box's font is the button's font",
                juce::String (laf.getComboBoxFont (box).getHeight(), 1) + " px");
 
         juce::Label label;
         label.setFont (juce::Font (juce::FontOptions (12.0f)));
-        check (laf.getLabelFont (label).getHeight() == 12.0f,
+        check (upic::exactlyEqual (laf.getLabelFont (label).getHeight(), 12.0f),
                "R5.26 the label's font follows the layout's scale",
                juce::String (laf.getLabelFont (label).getHeight(), 1) + " px");
     }
@@ -557,13 +558,13 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         ScoreViewBar bar;
         bar.setLayoutScale (1.0f);
 
-        check (bar.readoutLab.getFont().getHeight() == smallBold.height
+        check (upic::exactlyEqual (bar.readoutLab.getFont().getHeight(), smallBold.height)
                && bar.readoutLab.getFont().isBold() == smallBold.bold,
                "R5.26 the score view bar's readout wears the app's type",
                describe ({ bar.readoutLab.getFont().getHeight(),
                            bar.readoutLab.getFont().isBold() }));
 
-        check (bar.timeEdit.getFont().getHeight() == small.height
+        check (upic::exactlyEqual (bar.timeEdit.getFont().getHeight(), small.height)
                && bar.timeEdit.getFont().isBold() == small.bold,
                "R5.26 the score view bar's fields wear the app's type",
                describe ({ bar.timeEdit.getFont().getHeight(),
@@ -651,7 +652,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         int both = 0;
         for (size_t i = 0; i < scale.size(); ++i)
             for (size_t j = i + 1; j < scale.size(); ++j)
-                if (scale[i].height == scale[j].height && scale[i].bold != scale[j].bold)
+                if (upic::exactlyEqual (scale[i].height, scale[j].height) && scale[i].bold != scale[j].bold)
                     ++both;
 
         check (both > 0, "R5.26 the app's type scale tells its two weights apart",
@@ -780,11 +781,11 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
             upic::UpicLookAndFeel laf;
             laf.uiScale = 1.0f;
 
-            check (laf.buttonFont().getHeight() == look.interactive.size,
+            check (upic::exactlyEqual (laf.buttonFont().getHeight(), look.interactive.size),
                    "R5.26 the button's font is the theme's interactive step",
                    juce::String (laf.buttonFont().getHeight(), 1) + " px");
 
-            check (laf.toggleFont().getHeight() == look.interactive.size,
+            check (upic::exactlyEqual (laf.toggleFont().getHeight(), look.interactive.size),
                    "R5.26 the toggle's font is the theme's interactive step",
                    juce::String (laf.toggleFont().getHeight(), 1) + " px");
         }
@@ -845,7 +846,7 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         const upic::TypeStep probe { 17.0f, true, "<Serif>", 1.4f, 0.075f };
 
         const auto opt = upic::type_theme::options (probe);
-        check (opt.getHeight() == 17.0f
+        check (upic::exactlyEqual (opt.getHeight(), 17.0f)
                && opt.getName() == juce::String ("<Serif>")
                && std::fabs (opt.getKerningFactor() - 0.075f) < 1e-6f,
                "P9 the options carry the step's size, family and spacing",
@@ -853,25 +854,25 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
                  + juce::String (opt.getKerningFactor(), 3));
 
         const juce::Font f = upic::type_theme::font (probe);
-        check (f.getHeight() == 17.0f && f.isBold()
+        check (upic::exactlyEqual (f.getHeight(), 17.0f) && f.isBold()
                && f.getTypefaceName() == juce::String ("<Serif>")
                && std::fabs (f.getExtraKerningFactor() - 0.075f) < 1e-6f,
                "P9 the font carries the step's weight, family and spacing",
                describe (typeOfFont (f)));
 
-        check (upic::type_theme::options (probe, 2.0f).getHeight() == 34.0f,
+        check (upic::exactlyEqual (upic::type_theme::options (probe, 2.0f).getHeight(), 34.0f),
                "P9 a scaled step scales the size",
                juce::String (upic::type_theme::options (probe, 2.0f).getHeight(), 1) + " px");
 
         const auto smaller = upic::type_theme::scaled (probe, 9.0f);
-        check (smaller.size == 9.0f && smaller.bold && smaller.lineHeight == 1.4f
-               && smaller.letterSpacing == 0.075f
+        check (upic::exactlyEqual (smaller.size, 9.0f) && smaller.bold && upic::exactlyEqual (smaller.lineHeight, 1.4f)
+               && upic::exactlyEqual (smaller.letterSpacing, 0.075f)
                && juce::String (smaller.family) == juce::String ("<Serif>"),
                "P9 scaling a step keeps its weight, family, line height and spacing");
 
-        check (upic::type_theme::lineHeight (probe) == 17.0f * 1.4f
-               && upic::type_theme::lineHeight (probe, 2.0f) == 17.0f * 1.4f * 2.0f
-               && upic::type_theme::lineHeightForFont (probe, f) == f.getHeight() * 1.4f,
+        check (upic::exactlyEqual (upic::type_theme::lineHeight (probe), 17.0f * 1.4f)
+               && upic::exactlyEqual (upic::type_theme::lineHeight (probe, 2.0f), 17.0f * 1.4f * 2.0f)
+               && upic::exactlyEqual (upic::type_theme::lineHeightForFont (probe, f), f.getHeight() * 1.4f),
                "P9 a step's line height is its leading multiple",
                juce::String (upic::type_theme::lineHeight (probe), 2) + " px");
 
@@ -884,8 +885,8 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         const juce::Font of = upic::type_theme::font (other);
         check (of.getTypefaceName() == juce::String ("<Monospaced>")
                && of.getTypefaceName() != f.getTypefaceName()
-               && of.getExtraKerningFactor() == 0.0f
-               && f.getExtraKerningFactor() != of.getExtraKerningFactor(),
+               && upic::exactlyEqual (of.getExtraKerningFactor(), 0.0f)
+               && ! upic::exactlyEqual (f.getExtraKerningFactor(), of.getExtraKerningFactor()),
                "P9 a step's font follows the step's family and spacing, not a literal",
                typeOfFont (of).family + " / " + juce::String (of.getExtraKerningFactor(), 3));
 
@@ -893,9 +894,9 @@ void upic::runTypeThemeChecks (upic::SelfTest& t)
         // modern theme's steps keep the fonts the app has always painted.
         const upic::TypeStep bare { 12.0f, false };
         const juce::Font bf = upic::type_theme::font (bare);
-        check (bf.getHeight() == 12.0f && ! bf.isBold()
+        check (upic::exactlyEqual (bf.getHeight(), 12.0f) && ! bf.isBold()
                && bf.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()
-               && bf.getExtraKerningFactor() == 0.0f,
+               && upic::exactlyEqual (bf.getExtraKerningFactor(), 0.0f),
                "P9 an empty family and a zero spacing are the platform's default",
                describe (typeOfFont (bf)));
     }

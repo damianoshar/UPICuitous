@@ -1,3 +1,4 @@
+#include "ExactValue.h"
 #include "UpicEngine.h"
 
 //==============================================================================
@@ -151,7 +152,7 @@ double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap
         // WP3: the group transpose is the LAST pitch operation (space ->
         // temperament -> transpose), so a tempered or drawn space is
         // transposed as a whole rather than before its quantisation.
-        if (map.transposeSemis != 0.0)
+        if (! upic::exactlyEqual (map.transposeSemis, 0.0))
             f = juce::jlimit (upic::kMinFreq, upic::kMaxFreq,
                               f * std::exp2 (map.transposeSemis / 12.0));
         return f;
@@ -168,7 +169,7 @@ double UpicEngine::arcPitch(const upic::Arc& arc, double t, upic::Page::SpaceMap
             f = upic::applyTemperament (f, map.stepDivisions, upic::kDefaultRefFreq);
         if (arc.stepDivisions > 0)
             f = upic::applyTemperament (f, arc.stepDivisions, upic::kDefaultRefFreq);
-        if (map.transposeSemis != 0.0)
+        if (! upic::exactlyEqual (map.transposeSemis, 0.0))
             f = juce::jlimit (upic::kMinFreq, upic::kMaxFreq,
                               f * std::exp2 (map.transposeSemis / 12.0));
         return f;
@@ -447,12 +448,12 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                                         : true);
                 const float target = keep ? 1.0f : 0.0f;
                 const float start = guardGainOf (arc.id);
-                if (start == 0.0f && target == 0.0f)
+                if (upic::exactlyEqual (start, 0.0f) && upic::exactlyEqual (target, 0.0f))
                 {
                     ++guardSilenced;
                     continue;   // already silent: the saving
                 }
-                if (start != target)
+                if (! upic::exactlyEqual (start, target))
                 {
                     const int arcSamples = i1 - i0 + 1;
                     const int fadeSamples = juce::jlimit (1, arcSamples,
@@ -635,8 +636,8 @@ void UpicEngine::render(const upic::Page& page, double playhead, const std::vect
                 // A slot is anchored when the bank it holds is not the bank this arc now
                 // asks for; a held bank keeps its phases, so a glissando does not restart.
                 const bool sameBank = aslot->shapeCount == arc.addCount
-                                   && aslot->shapeRatioBase == arc.addRatioBase
-                                   && aslot->shapeRolloff == arc.addRolloff
+                                   && upic::exactlyEqual (aslot->shapeRatioBase, arc.addRatioBase)
+                                   && upic::exactlyEqual (aslot->shapeRolloff, arc.addRolloff)
                                    && aslot->shapeOdd == arc.addOddOnly
                                    && aslot->shapeNormalise == arc.addNormalise;
                 if (! sameBank)
@@ -984,7 +985,7 @@ void UpicEngine::guardSetGain(int id, float gain) noexcept
 
 float UpicEngine::guardGainAt(float g0, float gStep, int n) noexcept
 {
-        return gStep == 0.0f ? g0 : juce::jlimit (0.0f, 1.0f, g0 + gStep * (float) n);
+        return upic::exactlyEqual (gStep, 0.0f) ? g0 : juce::jlimit (0.0f, 1.0f, g0 + gStep * (float) n);
     }
 
 UpicEngine::PhaseSlot* UpicEngine::phaseSlotFor(std::vector<PhaseSlot>& pool, int id)
@@ -1671,19 +1672,19 @@ StemExport renderStems(const upic::Page& page, const std::vector<upic::Waveform>
     auto samePmVoice = [] (const upic::Arc& a, const upic::Arc& b)
     {
         return a.pmRouting == b.pmRouting && a.pmStageEnvelopes == b.pmStageEnvelopes
-            && a.pmR4 == b.pmR4 && a.pmI4 == b.pmI4 && a.pmMatrix == b.pmMatrix
-            && a.pmLocal == b.pmLocal && a.pmOps == b.pmOps && a.pmRatio == b.pmRatio && a.pmIndex == b.pmIndex
-            && a.pmIndexEnv == b.pmIndexEnv && a.pmFeedback == b.pmFeedback
-            && a.pmR2 == b.pmR2 && a.pmR3 == b.pmR3
-            && a.pmI2 == b.pmI2 && a.pmI3 == b.pmI3;
+            && upic::exactlyEqual (a.pmR4, b.pmR4) && upic::exactlyEqual (a.pmI4, b.pmI4) && a.pmMatrix == b.pmMatrix
+            && a.pmLocal == b.pmLocal && a.pmOps == b.pmOps && upic::exactlyEqual (a.pmRatio, b.pmRatio) && upic::exactlyEqual (a.pmIndex, b.pmIndex)
+            && a.pmIndexEnv == b.pmIndexEnv && upic::exactlyEqual (a.pmFeedback, b.pmFeedback)
+            && upic::exactlyEqual (a.pmR2, b.pmR2) && upic::exactlyEqual (a.pmR3, b.pmR3)
+            && upic::exactlyEqual (a.pmI2, b.pmI2) && upic::exactlyEqual (a.pmI3, b.pmI3);
     };
     std::vector<upic::Arc> pmVoices;   // one representative per PM voice
     // U9: the additive arcs are grouped by the bank they carry, the same rule the
     // PM voices use - two arcs with one bank shape are one voice, not two stems.
     auto sameAddBank = [] (const upic::Arc& a, const upic::Arc& b)
     {
-        return a.addCount == b.addCount && a.addRatioBase == b.addRatioBase
-            && a.addRolloff == b.addRolloff && a.addOddOnly == b.addOddOnly
+        return a.addCount == b.addCount && upic::exactlyEqual (a.addRatioBase, b.addRatioBase)
+            && upic::exactlyEqual (a.addRolloff, b.addRolloff) && a.addOddOnly == b.addOddOnly
             && a.addNormalise == b.addNormalise;
     };
     std::vector<upic::Arc> addBanks;   // one representative per additive bank

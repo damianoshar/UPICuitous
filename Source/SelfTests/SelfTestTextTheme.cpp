@@ -1,3 +1,4 @@
+#include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
 #include "../MainComponent.h"
@@ -68,7 +69,7 @@ namespace
                          true);
         {
             juce::Graphics g (img);
-            if (scale != 1.0f)
+            if (! upic::exactlyEqual (scale, 1.0f))
                 g.addTransform (juce::AffineTransform::scale (scale));
             c.paint (g);
         }

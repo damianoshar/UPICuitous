@@ -5,6 +5,7 @@
 // classical transformations and the interpolation the engine reads per
 // sample. The file format is not part of it: the codec lives at the edge
 // (Source/ArcCodec.h), where the JUCE value types are kept.
+#include "ExactValue.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -14,7 +15,7 @@
 #include <limits>
 #include <vector>
 #include <optional>
-#include "PhaseModulation.h"
+#include "PmMatrix.h"
 
 #include "PieceLimits.h"
 #include "UpicConstants.h"
@@ -30,7 +31,7 @@ namespace upic
     {
         double t = 0.0; double freq = 440.0; float i = 1.0f;
         bool operator== (const ArcPoint& other) const
-        { return t == other.t && freq == other.freq && i == other.i; }
+        { return upic::exactlyEqual (t, other.t) && upic::exactlyEqual (freq, other.freq) && upic::exactlyEqual (i, other.i); }
     };
 
     struct Arc
@@ -91,7 +92,7 @@ namespace upic
         struct PmPoint
         {
             float x, y;
-            bool operator== (const PmPoint& p) const noexcept { return x == p.x && y == p.y; }
+            bool operator== (const PmPoint& p) const noexcept { return upic::exactlyEqual (x, p.x) && upic::exactlyEqual (y, p.y); }
         };
         std::array<std::vector<PmPoint>, 5> pmLocal;
 
@@ -186,25 +187,25 @@ namespace upic
         bool operator== (const Arc& other) const
         {
             return id == other.id && waveformId == other.waveformId
-                && envelopeId == other.envelopeId && intensity == other.intensity
+                && envelopeId == other.envelopeId && upic::exactlyEqual (intensity, other.intensity)
                 && muted == other.muted && mode == other.mode
-                && sampleId == other.sampleId && refFreq == other.refFreq
+                && sampleId == other.sampleId && upic::exactlyEqual (refFreq, other.refFreq)
                 && points == other.points && pitchMode == other.pitchMode
                 && reversed == other.reversed && waveUse == other.waveUse
-                && modRate == other.modRate && modDepth == other.modDepth
-                && pmRatio == other.pmRatio && pmIndex == other.pmIndex
-                && pmIndexEnv == other.pmIndexEnv && pmFeedback == other.pmFeedback
-                && pmOps == other.pmOps && pmR2 == other.pmR2 && pmR3 == other.pmR3
-                && pmI2 == other.pmI2 && pmI3 == other.pmI3
-                && pmR4 == other.pmR4 && pmI4 == other.pmI4 && pmRouting == other.pmRouting
+                && upic::exactlyEqual (modRate, other.modRate) && upic::exactlyEqual (modDepth, other.modDepth)
+                && upic::exactlyEqual (pmRatio, other.pmRatio) && upic::exactlyEqual (pmIndex, other.pmIndex)
+                && pmIndexEnv == other.pmIndexEnv && upic::exactlyEqual (pmFeedback, other.pmFeedback)
+                && pmOps == other.pmOps && upic::exactlyEqual (pmR2, other.pmR2) && upic::exactlyEqual (pmR3, other.pmR3)
+                && upic::exactlyEqual (pmI2, other.pmI2) && upic::exactlyEqual (pmI3, other.pmI3)
+                && upic::exactlyEqual (pmR4, other.pmR4) && upic::exactlyEqual (pmI4, other.pmI4) && pmRouting == other.pmRouting
                 && pmMatrix == other.pmMatrix && pmStageEnvelopes == other.pmStageEnvelopes
                 && pmLocal == other.pmLocal
-                && addCount == other.addCount && addRatioBase == other.addRatioBase
-                && addRolloff == other.addRolloff && addOddOnly == other.addOddOnly
+                && addCount == other.addCount && upic::exactlyEqual (addRatioBase, other.addRatioBase)
+                && upic::exactlyEqual (addRolloff, other.addRolloff) && addOddOnly == other.addOddOnly
                 && addNormalise == other.addNormalise
                 && stepDivisions == other.stepDivisions && interp == other.interp && amplitudeTableId == other.amplitudeTableId
                 && modulatorArcId == other.modulatorArcId && modTarget == other.modTarget
-                && modArcDepth == other.modArcDepth && modAlign == other.modAlign
+                && upic::exactlyEqual (modArcDepth, other.modArcDepth) && modAlign == other.modAlign
                 && channelId == other.channelId && space == other.space
                 && hasGuerrero == other.hasGuerrero && guerrero == other.guerrero
                 && documentBinding == other.documentBinding;
@@ -284,7 +285,7 @@ namespace upic
         // it), so one operation covers them.
         void transpose (double semitones)
         {
-            if (semitones == 0.0 || points.empty()) return;
+            if (upic::exactlyEqual (semitones, 0.0) || points.empty()) return;
             const double factor = std::pow (2.0, semitones / 12.0);
             for (auto& p : points)
                 p.freq = limits::clampFinite (p.freq * factor, kMinFreq, kMaxFreq);
@@ -353,7 +354,7 @@ namespace upic
         // On a change of direction or a flat segment the tangent is zero.
         static double pchipInterior (double leftDuration, double rightDuration, double leftSlope, double rightSlope)
         {
-            if (leftSlope == 0.0 || rightSlope == 0.0 || (leftSlope < 0.0) != (rightSlope < 0.0)) return 0.0;
+            if (upic::exactlyEqual (leftSlope, 0.0) || upic::exactlyEqual (rightSlope, 0.0) || (leftSlope < 0.0) != (rightSlope < 0.0)) return 0.0;
             const double leftWeight = 2.0 * rightDuration + leftDuration;
             const double rightWeight = rightDuration + 2.0 * leftDuration;
             return (leftWeight + rightWeight) / (leftWeight / leftSlope + rightWeight / rightSlope);
@@ -361,7 +362,7 @@ namespace upic
 
         static double pchipEndpoint (double duration, double neighbourDuration, double slope, double neighbourSlope)
         {
-            if (slope == 0.0) return 0.0;
+            if (upic::exactlyEqual (slope, 0.0)) return 0.0;
             const double tangent = slope + duration / (duration + neighbourDuration) * (slope - neighbourSlope);
             if ((tangent < 0.0) != (slope < 0.0)) return 0.0;
             return std::abs (tangent) > 3.0 * std::abs (slope) ? 3.0 * slope : tangent;
@@ -445,11 +446,11 @@ namespace upic
             seekCursor (t, c);
             if (c.t1 <= c.t0) return points[c.cachedIndex].freq;
             if (interp == stepped)
-                return points[t == c.t1 ? c.cachedIndex : c.cachedIndex - 1].freq;
+                return points[upic::exactlyEqual (t, c.t1) ? c.cachedIndex : c.cachedIndex - 1].freq;
             double f = (t - c.t0) / (c.t1 - c.t0);
             if (interp == smooth || interp == monotone)
             {
-                if (t == c.t1) return points[c.cachedIndex].freq;
+                if (upic::exactlyEqual (t, c.t1)) return points[c.cachedIndex].freq;
                 const double blend = f * f * (3.0 - 2.0 * f);
                 const double pitch = c.l0 + (c.l1 - c.l0) * blend
                                    + f * (1.0 - f) * ((1.0 - f) * c.tangent0 - f * c.tangent1);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ExactValue.h"
 #include <JuceHeader.h>
 #include <algorithm>
 #include <vector>
@@ -14,7 +15,7 @@ namespace upic
     {
         float x = 0.0f; float y = 0.0f; // x: 0..1 over arc life, y: 0..1 gain
         bool operator== (const EnvPoint& other) const
-        { return x == other.x && y == other.y; }
+        { return upic::exactlyEqual (x, other.x) && upic::exactlyEqual (y, other.y); }
     };
 
     struct Envelope

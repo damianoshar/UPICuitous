@@ -72,6 +72,7 @@ namespace upic::overlay_card
             case Shell::ToolOptions:   return { 380, 590 };
             case Shell::WaveTools:     return { 420, 360 };
             case Shell::EnvTools:      return { 420, 340 };
+            case Shell::count:
             default:                   return {};
         }
     }

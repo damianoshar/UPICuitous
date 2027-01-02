@@ -389,8 +389,8 @@ namespace compositionlab::ui
             const int newIndex = (int) rows.size();
             // Add first, then fill and move it beside its source.
             addRow();
-            for (size_t c = 0; c < columns.size() && c < copied.size(); ++c)
-                setCellText (newIndex, (int) c, copied[c], false);
+            for (int c = 0; (size_t) c < columns.size() && c < copied.size(); ++c)
+                setCellText (newIndex, c, copied[c], false);
             auto duplicate = std::move (rows.back());
             rows.pop_back();
             rows.insert (rows.begin() + index + 1, std::move (duplicate));
