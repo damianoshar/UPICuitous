@@ -8061,7 +8061,41 @@ public:
             ok = ok && preview != nullptr && ! preview->objectPoints.empty()
                  && preview->events.empty();
             const auto originalHash = generator->previewHashForTest();
-            ok = ok && generator->setParameterNumber ("bulbPower", 4)
+            juce::TemporaryFile taggedFile (".station3d"), bulbSettings (".json");
+            bool coloursOk = ok && preview->objectMaterials.empty()
+                && generator->setParameterBoolean ("bulbIterationColours", true);
+            preview = generator->preview();
+            generator->onObjectOpened = [&station] (const auto& cloud, const juce::String& source)
+            {
+                station->loadGeometryPoints (cloud.objectPoints, source, cloud.objectVoices, cloud.objectMaterials);
+            };
+            coloursOk = coloursOk && generator->openObjectForTest()
+                && station->viewForTest().getColourMode() == Station3DView::ColourMode::Material;
+            generator->onObjectOpened = {};
+            guerrero::station::StationModel taggedModel;
+            std::string readError;
+            coloursOk = coloursOk && preview && ! preview->objectMaterials.empty()
+                && preview->objectMaterials.size() == preview->objectPoints.size()
+                && std::any_of (preview->objectMaterials.begin(), preview->objectMaterials.end(),
+                                [preview] (auto id) { return id != preview->objectMaterials.front(); })
+                && generator->saveObjectForTest (taggedFile.getFile())
+                && station->importObjectForTest (taggedFile.getFile())
+                && guerrero::station::loadStationModel (taggedFile.getFile().loadFileAsString().toStdString(),
+                                                         taggedModel, readError)
+                && taggedModel.points.size() == preview->objectMaterials.size()
+                && std::equal (taggedModel.points.begin(), taggedModel.points.end(), preview->objectMaterials.begin(),
+                               [] (const auto& point, auto id) { return point.materialId == id; });
+            const auto taggedHash = generator->previewHashForTest();
+            coloursOk = coloursOk && taggedHash != originalHash
+                && generator->saveGeneratorSettingsForTest (bulbSettings.getFile())
+                && generator->setParameterBoolean ("bulbIterationColours", false)
+                && generator->previewHashForTest() == originalHash
+                && generator->loadGeneratorSettingsForTest (bulbSettings.getFile())
+                && generator->previewHashForTest() == taggedHash
+                && generator->setParameterBoolean ("bulbIterationColours", false);
+            if (! coloursOk)
+                std::cout << "FAIL Mandelbulb iteration colours, settings or station file\n";
+            ok = ok && coloursOk && generator->setParameterNumber ("bulbPower", 4)
                  && generator->previewHashForTest() != originalHash;
             const auto powerHash = generator->previewHashForTest();
             ok = ok && generator->setParameterNumber ("objectScale", 2)
@@ -8158,6 +8192,7 @@ public:
                     reset3D = button;
             bool resetOk = reset3D != nullptr && reset3D->isVisible() && reset3D->getWidth() >= 70
                 && generator->getLocalBounds().contains (reset3D->getBounds())
+                && generator->setParameterBoolean ("bulbIterationColours", true)
                 && generator->setParameterNumber ("centreX", 0.75)
                 && generator->setParameterNumber ("span", 0.1)
                 && generator->setParameterNumber ("matrixClass", 3);
@@ -8170,6 +8205,8 @@ public:
                     && std::any_of (restored->objectPoints.begin(), restored->objectPoints.end(),
                                     [] (const auto& point) { return point.x < -0.5; })
                     && down && up && ! down->isEnabled() && up->isEnabled()
+                    && ! generator->getParameterBooleanForTest ("bulbIterationColours")
+                    && restored->objectMaterials.empty()
                     && generator->getParameterNumberForTest ("bulbSamples") == 24
                     && generator->getParameterNumberForTest ("bulbPower") == 8
                     && generator->getParameterNumberForTest ("bulbEscape") == 16
@@ -8186,7 +8223,7 @@ public:
             if (! resetOk)
                 std::cout << "FAIL scoped Mandelbulb defaults\n";
             ok = ok && resetOk;
-            std::cout << (ok ? "Mandelbulb: bounds, escape, planes, scoped defaults and OBJ/PLY station import"
+            std::cout << (ok ? "Mandelbulb: bounds, escape, planes, iteration colours, scoped defaults and station import"
                              : "FAIL Mandelbulb controls or station import") << '\n';
             setApplicationReturnValue (ok ? 0 : 1);
             quit();

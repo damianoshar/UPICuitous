@@ -2204,6 +2204,13 @@ void Station3DPanel::loadGeometryPoints (const std::vector<guerrero::geometry::P
     resetFilters();
     resetTransform();
     view.setModel (&model);
+    // Material-only generator clouds have no voice distinctions to display.
+    if (pointVoices.empty() && ! pointMaterials.empty() && pointMaterials.size() == points.size()
+        && view.getColourMode() == Station3DView::ColourMode::Voice)
+    {
+        colourModeChoice.setSelectedId (2, false);
+        applyColourModeChoice();
+    }
     updateInfo();
     if (hadPreview)
         notifyPreviewChanged();

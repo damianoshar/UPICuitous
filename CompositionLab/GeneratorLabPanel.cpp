@@ -9238,6 +9238,8 @@ void GeneratorLabPanel::resetMandelbulbSettings()
         for (const auto& spec : generator->describe().params)
             if (spec.key == "bulbCustomBounds" || spec.key == "bulbCustomEscape")
                 setParameterBoolean (spec.key, true, false);
+            else if (spec.key == "bulbIterationColours")
+                setParameterBoolean (spec.key, false, false);
             else if (spec.key.compare (0, 4, "bulb") == 0 || spec.key == "centreZ" || spec.key == "objectScale")
                 setParameterNumber (spec.key, spec.defaultValue, false);
     }
