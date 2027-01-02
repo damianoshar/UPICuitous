@@ -1,5 +1,7 @@
 #pragma once
 #include "../NetworkSync.h"
+#include "../OscScrubReceiver.h"
+#include <limits>
 #include "SelfTest.h"
 #include <optional>
 
@@ -36,6 +38,45 @@ namespace upic
 
         leader.play (1000 + skew, 2, transmit);
         leader.tick (1050 + skew, false, 2, transmit);
+        // Drive the same message-loop entry points used by the standalone
+        // receiver. Keep a separate clock so this test never opens a port.
+        struct RouteProbe final : OscScrubReceiver::Listener
+        {
+            Sync target;
+            int scrubCount = 0;
+            double scrubPosition = 0;
+            void oscScrubReceived (double value) override
+            {
+                ++scrubCount;
+                scrubPosition = value;
+            }
+            void networkTransportReceived (const Packet& p) override
+            {
+                target.receive (p, 1054, false, 0, [] (const Packet&) {});
+            }
+        } probe;
+        probe.target = follower;
+        OscScrubReceiver input (probe);
+        input.oscMessageReceived (Packet ("/upic/scrub", 0.25f));
+        input.oscMessageReceived (Packet ("/upic/transport/play", 47, 100, 1590, 0, 1));
+        input.oscMessageReceived (Packet ("/upic/transport/play", 47, 101, 1590, 0, 1, 2));
+        input.oscMessageReceived (Packet ("/upic/transport/play", 47, 102, 1590, 0, 1,
+                                          std::numeric_limits<float>::quiet_NaN()));
+        input.oscMessageReceived (Packet ("/upic/transport/play", 48, 103, 1590, 0, 1, 9.0f));
+        suite.check (! probe.target.pendingStart() && probe.scrubCount == 1
+                     && std::abs (probe.scrubPosition - 0.25) < 0.001,
+                     "F10 the receiver isolates scrub from malformed and foreign Play packets");
+
+        juce::OSCBundle nested, batch;
+        nested.addElement (sent.back());
+        batch.addElement (Packet ("/upic/scrub/pos", 127));
+        batch.addElement (nested);
+        input.oscBundleReceived (batch);
+        const auto routed = probe.target.tick (1150, false, 0, discard);
+        suite.check (probe.scrubCount == 2 && std::abs (probe.scrubPosition - 1) < 0.001
+                     && routed.event == Event::start && std::abs (routed.position - 2) < 0.001,
+                     "F10 a nested bundle routes a valid Play after rejected higher sequences");
+
         // Drop the first announcement. The repeated deadline must not move.
         follower.receive (sent.back(), 1054, false, 0, discard);
         suite.check (follower.tick (1149, false, 0, discard).event == Event::idle
