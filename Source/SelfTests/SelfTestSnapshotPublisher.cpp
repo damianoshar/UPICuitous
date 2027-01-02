@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
@@ -1952,7 +1953,7 @@ void upic::runSnapshotPublisherChecks (upic::SelfTest& t)
         // notification, so the ghost is rebuilt from the defaults and not from the fields the
         // panel happened to hold before.
         {
-            auto& sb = mc->generatorSidebarForTest ();
+            auto& sb = HostTestAccess::generatorSidebar (*mc);
             SelfTestAccess::showGeneratorSidebar (*mc, 0);
             sb.pressResetForTest();          // the defaults: seed, t0, t1 = 0.92 * the page, f0, f1
             const auto preview = SelfTestAccess::generatorPreviewArcs (*mc);

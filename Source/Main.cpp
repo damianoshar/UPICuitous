@@ -1,3 +1,4 @@
+#include "SelfTests/HostTestAccess.h"
 #include "ExactValue.h"
 #include <JuceHeader.h>
 #include "MainComponent.h"
@@ -362,7 +363,7 @@ static int checkLabWorkspace (const juce::String&)
 
     if (labWs != nullptr)
     {
-        auto& doc = component.guerreroDocumentForTest();
+        auto& doc = HostTestAccess::guerreroDocument (component);
         auto& lab = labWs->labComponent();
         const auto revision0 = doc.revision();
         const auto identity0 = doc.identity();
@@ -397,9 +398,9 @@ static int checkLabWorkspace (const juce::String&)
         ok = ok && edited && undone && redone && hostUndo;
 
         component.showGuerreroWorkbench();
-        const bool wbOpen = component.guerreroWorkbenchForTest().isVisible()
+        const bool wbOpen = HostTestAccess::guerreroWorkbench (component).isVisible()
                             && component.getIndexOfChildComponent (
-                                   &component.guerreroWorkbenchForTest())
+                                   &HostTestAccess::guerreroWorkbench (component))
                                    > component.getIndexOfChildComponent (labWs);
         component.closeGuerreroWorkbench();
         std::cout << "workbench: above-lab=" << (wbOpen ? "yes" : "no") << '\n';
@@ -493,7 +494,7 @@ static int checkLabWorkspace (const juce::String&)
         const auto priorUndo = doc.undoCount();
         bool importOk = stationExported && expected.success
             && stationFile.getFile().replaceWithText (juce::String (guerrero::station::saveStationModel (trajectory, &region)))
-            && component.importGuerreroStationForTest (stationFile.getFile())
+            && HostTestAccess::importGuerreroStation (component, stationFile.getFile())
             && doc.composition().events.size() == priorCount + expected.events.size()
             && doc.composition().events.back().startTime == expected.events.back().startTime
             && doc.composition().events.back().duration == expected.events.back().duration
@@ -510,7 +511,7 @@ static int checkLabWorkspace (const juce::String&)
         region.compressOutOfRange = false;
         importOk = importOk
             && stationFile.getFile().replaceWithText (juce::String (guerrero::station::saveStationModel (trajectory, &region)))
-            && ! component.importGuerreroStationForTest (stationFile.getFile())
+            && ! HostTestAccess::importGuerreroStation (component, stationFile.getFile())
             && doc.undoCount() == priorUndo + 1;
         lab.undoDocument();
         importOk = importOk && doc.composition().stationImports.empty()

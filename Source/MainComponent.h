@@ -164,6 +164,7 @@ class MainComponent : public juce::Component,
     // The suites read the shell's UI state through this friend; its
     // definition lives with the tests (Source/SelfTests/SelfTestAccess.h).
     friend struct SelfTestAccess;
+    friend struct HostTestAccess;
 
 public:
     // pluginMode (v1.11): VST3 wrapper - the host drives prepareToPlay /
@@ -2620,40 +2621,6 @@ public:
     // dialog that replaced the one which scheduled it.
     int guerreroOverlayGeneration = 0;
 
-    // Test hooks for the dialog lifecycle.
-#if UPIC_ALLOW_TEST_HOOKS
-    int guerreroOverlayGenerationForTest() const { return guerreroOverlayGeneration; }
-    upic::GuerreroWorkbench& guerreroWorkbenchForTest() { return guerreroWorkbench; }
-    upic::GuerreroDocument& guerreroDocumentForTest() { return guerreroDocument; }
-    void setGuerreroAutosaveFileForTest (const juce::File& file)
-    {
-        guerreroAutosaveFileOverride = file;
-    }
-    juce::File guerreroAutosaveFileForTest() const { return guerreroAutosaveFile(); }
-    bool restoreGuerreroDocumentAutosaveForTest()
-    {
-        return restoreGuerreroDocumentAutosave();
-    }
-    bool importGuerreroStationForTest (const juce::File& file) { return importGuerreroStation (juce::URL (file)); }
-    void saveGuerreroDocumentAutosaveForTest() { saveGuerreroDocumentAutosave(); }
-    juce::String guerreroAutosaveStatusForTest() const
-    {
-        return guerreroAutosaveStatusText();
-    }
-    bool guerreroAutosaveFailedForTest() const
-    {
-        return guerreroAutosaveError.isNotEmpty();
-    }
-    int freezeGuerreroProjectionForTest (bool frozen) { return freezeGuerreroProjection (frozen); }
-    int rebindGuerreroProjectionForTest() { return rebindGuerreroProjection(); }
-    int adoptUnboundGuerreroArcsForTest() { return adoptUnboundGuerreroArcs(); }
-    int clearGuerreroBindingsForTest();
-    bool workbenchSidebarOpenForTest() const { return workbenchSidebarOpen; }
-    GeneratorSidebar& generatorSidebarForTest() { return generatorSidebar; }
-    bool generatorSidebarOpenForTest() const { return generatorSidebarOpen; }
-    int generatorSidebarWidthForTest() const { return generatorSidebarWidth(); }
-    bool applyGeneratorSidebarForTest() { return applyGeneratorSidebar(); }
-#endif
 #endif
 
     // Regenerate one Guerrero arc from its stored recipe, in place: the host id

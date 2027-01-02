@@ -3621,23 +3621,6 @@ bool MainComponent::guerreroArcHasProvenanceForTest (int arcId) const
     return false;
 }
 
-#if GUERRERO_INTEGRATION
-int MainComponent::clearGuerreroBindingsForTest()
-{
-    const juce::ScopedLock l (dataLock);
-    int n = 0;
-    for (auto& a : curPage().arcs)
-        if (a.documentBinding.bound)
-        {
-            // Simulate a piece saved before the binding existed: no binding,
-            // but the Guerrero provenance is there.
-            a.documentBinding = {};
-            a.hasGuerrero = true;
-            ++n;
-        }
-    return n;
-}
-#endif // GUERRERO_INTEGRATION
 
 bool MainComponent::setGuerreroRecipeForTest (int arcId, const upic::GuerreroRecipe& recipe)
 {

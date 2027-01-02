@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "../MainComponent.h"
@@ -1536,7 +1537,7 @@ void upic::runGuerreroChecks (SelfTest& t)
             m127.setSize (1280, 800);
             std::vector<int> i127;
             m127.insertGuerreroArcs ({ ia127 }, "127 bpm", &i127);
-            check (! i127.empty() && i127.front() > 0, "Guerrero: the 127 BPM arc has a host ID");
+            t.check (! i127.empty() && i127.front() > 0, "Guerrero: the 127 BPM arc has a host ID");
 
             // Round-trip through a real file, exactly as a user would.
             const auto text = juce::JSON::toString (m127.pieceToVar(), false);
@@ -1882,11 +1883,11 @@ void upic::runGuerreroDialogChecks (SelfTest& t)
         mcT.setSize (1280, 800);
 
         mcT.openGuerreroDialog (0);
-        const int firstGeneration = mcT.guerreroOverlayGenerationForTest();
+        const int firstGeneration = HostTestAccess::guerreroOverlayGeneration (mcT);
         t.check (firstGeneration > 0, "Guerrero: the first dialog has an identity");
 
         mcT.openGuerreroDialog (0);
-        const int secondGeneration = mcT.guerreroOverlayGenerationForTest();
+        const int secondGeneration = HostTestAccess::guerreroOverlayGeneration (mcT);
         t.check (secondGeneration != firstGeneration,
                  "Guerrero: a second dialog gets a different identity");
 
@@ -3998,7 +3999,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             const auto renamed = root.getChildFile ("renamed.upic.json");
             const auto legacy = root.getChildFile ("legacy.upic.json");
             host->setGuerreroCompositionForTest (c);
-            const auto identityA = host->guerreroDocumentForTest().identity();
+            const auto identityA = HostTestAccess::guerreroDocument (*host).identity();
             const bool projectedA = host->projectGuerreroCompositionForTest() == 1;
             const bool savedA = host->savePieceToFile (a);
             const auto nameA = sidecarName (a);
@@ -4015,7 +4016,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             auto other = c;
             other.name = "piece B score";
             host->setGuerreroCompositionForTest (other);
-            const auto identityB = host->guerreroDocumentForTest().identity();
+            const auto identityB = HostTestAccess::guerreroDocument (*host).identity();
             const bool dirtyScore = host->pieceHasUnsavedChanges();
             host->rebakeGuerreroDocument();
             const bool savedB = host->savePieceToFile (b);
@@ -4024,40 +4025,40 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
                          && root.getChildFile (nameB).existsAsFile(),
                      "Guerrero piece file: an independent score dirties the piece and saves separately");
 
-            t.check (open (a) && host->guerreroDocumentForTest().identity() == identityA
+            t.check (open (a) && HostTestAccess::guerreroDocument (*host).identity() == identityA
                          && host->staleGuerreroArcCount() == 0,
                      "Guerrero piece file: opening A restores A's score and fresh projection");
             const bool legacySaved = legacy.replaceWithText (juce::JSON::toString (host->pieceToVar(), false));
-            t.check (legacySaved && open (legacy) && host->guerreroDocumentForTest().identity() == identityA
+            t.check (legacySaved && open (legacy) && HostTestAccess::guerreroDocument (*host).identity() == identityA
                          && host->pieceHasUnsavedChanges(),
                      "Guerrero piece file: an exact legacy match is recovered and offered for saving");
-            t.check (open (b) && host->guerreroDocumentForTest().identity() == identityB
+            t.check (open (b) && HostTestAccess::guerreroDocument (*host).identity() == identityB
                          && host->staleGuerreroArcCount() == 0,
                      "Guerrero piece file: opening B restores B's score");
-            t.check (open (copy) && host->guerreroDocumentForTest().identity() == identityA,
+            t.check (open (copy) && HostTestAccess::guerreroDocument (*host).identity() == identityA,
                      "Guerrero piece file: the duplicate restores its independent saved score");
 
             t.check (a.moveFileTo (renamed) && open (renamed)
-                         && host->guerreroDocumentForTest().identity() == identityA
+                         && HostTestAccess::guerreroDocument (*host).identity() == identityA
                          && SelfTestAccess::flashMessage (*host).contains (nameA),
                      "Guerrero piece file: a rename preserves the sibling reference and names it on open");
 
             const auto original = sidecarA.loadFileAsString();
             const auto wrong = root.getChildFile (nameB).loadFileAsString();
             t.check (sidecarA.replaceWithText (wrong) && open (renamed)
-                         && ! host->guerreroDocumentForTest().hasDocument()
+                         && ! HostTestAccess::guerreroDocument (*host).hasDocument()
                          && SelfTestAccess::flashMessage (*host).contains ("does not match"),
                      "Guerrero piece file: a substituted score is reported and never attached");
             const auto missing = root.getChildFile ("stored-guerrero.json");
             t.check (sidecarA.replaceWithText (original) && sidecarA.moveFileTo (missing) && open (renamed)
-                         && ! host->guerreroDocumentForTest().hasDocument()
+                         && ! HostTestAccess::guerreroDocument (*host).hasDocument()
                          && SelfTestAccess::flashMessage (*host).contains (nameA),
                      "Guerrero piece file: a missing sidecar is reported by name without using the previous score");
 
             const auto plain = root.getChildFile ("plain.upic.json");
             auto plainWriter = std::make_unique<MainComponent> (true);
             t.check (plainWriter->savePieceToFile (plain) && sidecarName (plain).isEmpty()
-                         && open (copy) && open (plain) && ! host->guerreroDocumentForTest().hasDocument(),
+                         && open (copy) && open (plain) && ! HostTestAccess::guerreroDocument (*host).hasDocument(),
                      "Guerrero piece file: a piece without a score has no attachment and clears the previous score");
             root.deleteRecursively();
         }
@@ -4226,7 +4227,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         // and commits it with a label: one revision, a new identity, and the
         // host projection goes stale. The host's onDocumentEdited callback
         // republishes the schedule, as it does in the unified workspace.
-        auto& shared = labMc.guerreroDocumentForTest();
+        auto& shared = HostTestAccess::guerreroDocument (labMc);
         const auto revisionBeforeLabEdit = shared.revision();
         const auto identityBeforeLabEdit = shared.identity();
         shared.composition().name = "lab edited";
@@ -4271,19 +4272,19 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (testHost.staleGuerreroArcCount() == 1,
                  "Guerrero freeze: the changed document makes it stale");
 
-        const int frozenChanged = testHost.freezeGuerreroProjectionForTest (true);
+        const int frozenChanged = HostTestAccess::freezeGuerreroProjection (testHost, true);
         const int frozenStale = testHost.staleGuerreroArcCount();
         t.check (frozenChanged == 1 && frozenStale == 0,
                  "Guerrero freeze: a frozen projection is not stale",
                  juce::String (frozenStale));
 
-        const int unfrozenChanged = testHost.freezeGuerreroProjectionForTest (false);
+        const int unfrozenChanged = HostTestAccess::freezeGuerreroProjection (testHost, false);
         const int unfrozenStale = testHost.staleGuerreroArcCount();
         t.check (unfrozenChanged == 1 && unfrozenStale == 1,
                  "Guerrero freeze: unfreezing brings the stale state back",
                  juce::String (unfrozenStale));
 
-        const int rebound = testHost.rebindGuerreroProjectionForTest();
+        const int rebound = HostTestAccess::rebindGuerreroProjection (testHost);
         const int reboundStale = testHost.staleGuerreroArcCount();
         t.check (rebound == 1 && reboundStale == 0,
                  "Guerrero rebind: the arcs adopt the current document",
@@ -4291,7 +4292,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         // A frozen binding survives a save and a load: a DIFFERENT document
         // after the load still leaves it fresh.
-        testHost.freezeGuerreroProjectionForTest (true);
+        HostTestAccess::freezeGuerreroProjection (testHost, true);
         const auto frozenPiece = testHost.pieceToVar();
 
         auto mc2Holder = std::make_unique<MainComponent>();
@@ -4308,9 +4309,9 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         // Migration: an arc saved before the binding existed is adopted, and an
         // adopted arc is never stale.
-        t.check (testHost.clearGuerreroBindingsForTest() == 1,
+        t.check (HostTestAccess::clearGuerreroBindings (testHost) == 1,
                  "Guerrero migration: the fixture has one bound arc");
-        t.check (testHost.adoptUnboundGuerreroArcsForTest() == 1,
+        t.check (HostTestAccess::adoptUnboundGuerreroArcs (testHost) == 1,
                  "Guerrero migration: the unbound arc is adopted");
         guerrero::Composition adopted = c;
         adopted.name = "adopt-changed";
@@ -4328,18 +4329,18 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto& wb = *wbOwner;
         wb.setSize (1280, 800);
 
-        auto& workbench = wb.guerreroWorkbenchForTest();
+        auto& workbench = HostTestAccess::guerreroWorkbench (wb);
         t.check (! workbench.isVisible(), "Guerrero workbench: it starts hidden");
         t.check (wb.workbenchSidebarWidth() == 0,
                  "Guerrero workbench: a hidden sidebar has no width");
-        t.check (! wb.workbenchSidebarOpenForTest()
+        t.check (! HostTestAccess::workbenchSidebarOpen (wb)
                      && ! (bool) wb.sessionSettingsToVar()
                                      .getProperty ("workbenchSidebarOpen", true),
                  "Guerrero workbench: the open state starts off");
 
         wb.showGuerreroWorkbench();
         t.check (workbench.isVisible(), "Guerrero workbench: it opens");
-        t.check (wb.workbenchSidebarOpenForTest()
+        t.check (HostTestAccess::workbenchSidebarOpen (wb)
                      && (bool) wb.sessionSettingsToVar()
                                      .getProperty ("workbenchSidebarOpen", false),
                  "Guerrero workbench: opening remembers the sidebar open state");
@@ -4409,7 +4410,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             t.check (! workbench.isVisible()
                          && ! SelfTestAccess::workbenchSplitterVisible (wb)
                          && wb.workbenchSidebarWidth() == 0
-                         && ! wb.workbenchSidebarOpenForTest()
+                         && ! HostTestAccess::workbenchSidebarOpen (wb)
                          && ! (bool) wb.sessionSettingsToVar()
                                       .getProperty ("workbenchSidebarOpen", true),
                      "Guerrero workbench: Hide closes the sidebar and remembers the hidden state");
@@ -4422,11 +4423,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             restored.sessionSettingsFromVar (
                 juce::JSON::parse (juce::JSON::toString (openSession)));
             restored.showGuerreroWorkbench();
-            t.check (restored.workbenchSidebarOpenForTest()
-                         && restored.guerreroWorkbenchForTest().isVisible()
+            t.check (HostTestAccess::workbenchSidebarOpen (restored)
+                         && HostTestAccess::guerreroWorkbench (restored).isVisible()
                          && SelfTestAccess::workbenchSplitterVisible (restored)
                          && restored.workbenchSidebarWidth() == rememberedWidth
-                         && restored.guerreroWorkbenchForTest().getWidth()
+                         && HostTestAccess::guerreroWorkbench (restored).getWidth()
                                 == rememberedWidth
                          && (int) restored.sessionSettingsToVar()
                                         .getProperty ("workbenchSidebarWidth", 0)
@@ -4439,8 +4440,8 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
             auto& hidden = *hiddenOwner;
             hidden.setSize (1280, 800);
             hidden.sessionSettingsFromVar (wb.sessionSettingsToVar());
-            t.check (! hidden.workbenchSidebarOpenForTest()
-                         && ! hidden.guerreroWorkbenchForTest().isVisible()
+            t.check (! HostTestAccess::workbenchSidebarOpen (hidden)
+                         && ! HostTestAccess::guerreroWorkbench (hidden).isVisible()
                          && hidden.workbenchSidebarWidth() == 0,
                      "Guerrero workbench: a hidden sidebar stays hidden on reload");
 
@@ -4577,7 +4578,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         }
 
         // --- M2: the Geometry tab edits the document -----------------------
-        auto& document = wb.guerreroDocumentForTest();
+        auto& document = HostTestAccess::guerreroDocument (wb);
         t.check (workbench.curveListText().contains ("Envelope 1")
                      && workbench.curveListText().contains ("Seed 2")
                      && workbench.curveListText().contains ("Thread 3"),
@@ -5121,11 +5122,11 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto firstOwner = std::make_unique<MainComponent> (true);
         auto& first = *firstOwner;
         first.setSize (1280, 800);
-        first.setGuerreroAutosaveFileForTest (autosaveFile);
+        HostTestAccess::setGuerreroAutosaveFile (first, autosaveFile);
         first.setGuerreroCompositionForTest (c);
         first.showGuerreroWorkbench();
-        auto& workbench = first.guerreroWorkbenchForTest();
-        auto& document = first.guerreroDocumentForTest();
+        auto& workbench = HostTestAccess::guerreroWorkbench (first);
+        auto& document = HostTestAccess::guerreroDocument (first);
 
         t.check (workbench.statusText().contains ("Autosave: unsaved"),
                  "Workbench autosave: a new working document starts unsaved",
@@ -5159,19 +5160,19 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto reopenedOwner = std::make_unique<MainComponent> (true);
         auto& reopened = *reopenedOwner;
         reopened.setSize (1280, 800);
-        reopened.setGuerreroAutosaveFileForTest (autosaveFile);
-        const bool restored = reopened.restoreGuerreroDocumentAutosaveForTest();
+        HostTestAccess::setGuerreroAutosaveFile (reopened, autosaveFile);
+        const bool restored = HostTestAccess::restoreGuerreroDocumentAutosave (reopened);
         t.check (restored
-                     && reopened.guerreroDocumentForTest().hasDocument()
-                     && reopened.guerreroDocumentForTest().identity() == savedIdentity
-                     && std::abs (reopened.guerreroDocumentForTest()
+                     && HostTestAccess::guerreroDocument (reopened).hasDocument()
+                     && HostTestAccess::guerreroDocument (reopened).identity() == savedIdentity
+                     && std::abs (HostTestAccess::guerreroDocument (reopened)
                                       .composition().envelopes[0].knots[0].log2Hz
                                   - 7.5) < 1.0e-9
-                     && ! reopened.guerreroDocumentForTest().canUndo()
-                     && reopened.guerreroWorkbenchForTest().statusText().contains (
+                     && ! HostTestAccess::guerreroDocument (reopened).canUndo()
+                     && HostTestAccess::guerreroWorkbench (reopened).statusText().contains (
                             "Autosave: saved"),
                  "Workbench autosave: reopen restores the working document",
-                 reopened.guerreroAutosaveStatusForTest());
+                 HostTestAccess::guerreroAutosaveStatus (reopened));
 
         // A failed write is reported and leaves the blocked destination alone;
         // the edit itself still commits and autosave adds no undo step.
@@ -5184,7 +5185,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         t.check (workbench.addCurve (0, editError)
                      && document.revision() == revisionBeforeFail + 1
                      && document.undoCount() == undoBeforeFail + 1
-                     && first.guerreroAutosaveFailedForTest()
+                     && HostTestAccess::guerreroAutosaveFailed (first)
                      && workbench.statusText().contains ("Autosave: failed")
                      && workbench.statusText().contains ("last saved")
                      && autosaveFile.isDirectory() && keep.existsAsFile(),
@@ -5198,13 +5199,13 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         auto corruptOwner = std::make_unique<MainComponent> (true);
         auto& corrupt = *corruptOwner;
         corrupt.setSize (1280, 800);
-        corrupt.setGuerreroAutosaveFileForTest (corruptFile);
-        const bool corruptRestored = corrupt.restoreGuerreroDocumentAutosaveForTest();
+        HostTestAccess::setGuerreroAutosaveFile (corrupt, corruptFile);
+        const bool corruptRestored = HostTestAccess::restoreGuerreroDocumentAutosave (corrupt);
         t.check (! corruptRestored
-                     && ! corrupt.guerreroDocumentForTest().hasDocument()
-                     && corrupt.guerreroAutosaveStatusForTest().contains ("failed"),
+                     && ! HostTestAccess::guerreroDocument (corrupt).hasDocument()
+                     && HostTestAccess::guerreroAutosaveStatus (corrupt).contains ("failed"),
                  "Workbench autosave: a malformed snapshot is refused safely",
-                 corrupt.guerreroAutosaveStatusForTest());
+                 HostTestAccess::guerreroAutosaveStatus (corrupt));
 
         dir.deleteRecursively();
     }
@@ -5216,8 +5217,8 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         w6.setSize (1280, 800);
         w6.setGuerreroCompositionForTest (c);
         w6.showGuerreroWorkbench();
-        auto& wb = w6.guerreroWorkbenchForTest();
-        auto& doc = w6.guerreroDocumentForTest();
+        auto& wb = HostTestAccess::guerreroWorkbench (w6);
+        auto& doc = HostTestAccess::guerreroDocument (w6);
         juce::String w6Error;
 
         t.check (wb.directWritableTextEditorCountForTest() == 0,
@@ -5632,15 +5633,15 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
 
         // The workbench and the lab read the same document and revision; the
         // workbench opens above the lab.
-        auto& sharedDoc = ws.guerreroDocumentForTest();
-        auto& workbench = ws.guerreroWorkbenchForTest();
+        auto& sharedDoc = HostTestAccess::guerreroDocument (ws);
+        auto& workbench = HostTestAccess::guerreroWorkbench (ws);
         const auto revision0 = sharedDoc.revision();
         const auto identity0 = sharedDoc.identity();
         ws.showGuerreroWorkbench();
         t.check (workbench.isVisible()
                      && ws.getIndexOfChildComponent (&workbench)
                             > ws.getIndexOfChildComponent (labWs)
-                     && ws.workbenchSidebarOpenForTest()
+                     && HostTestAccess::workbenchSidebarOpen (ws)
                      && (bool) ws.sessionSettingsToVar()
                                      .getProperty ("workbenchSidebarOpen", false),
                  "Lab workspace: the workbench opens above the lab and remembers it is open");
@@ -5665,7 +5666,7 @@ void upic::runGuerreroProjectionChecks (SelfTest& t)
         SelfTestAccess::workbenchSidebarReset (ws);
         ws.closeGuerreroWorkbench();
         t.check (! workbench.isVisible()
-                     && ! ws.workbenchSidebarOpenForTest()
+                     && ! HostTestAccess::workbenchSidebarOpen (ws)
                      && ! (bool) ws.sessionSettingsToVar()
                                       .getProperty ("workbenchSidebarOpen", true),
                  "Lab workspace: the workbench closes back to the lab and remembers it is closed");
@@ -6582,7 +6583,7 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     auto mcOwner = std::make_unique<MainComponent> (true);
     auto& mc = *mcOwner;
     mc.setSize (1280, 800);
-    auto& sidebar = mc.generatorSidebarForTest();
+    auto& sidebar = HostTestAccess::generatorSidebar (mc);
 
     // The toolbar combo keeps the generator ID contract 1..5 (5 = Guerrero).
     if (auto* gen = findComboByName (mc, "genBox"))
@@ -6604,8 +6605,8 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
 
     // --- opening the sidebar docks it and draws a ghost preview ------------
     SelfTestAccess::showGeneratorSidebar (mc, 0);
-    const int dockedWidth = mc.generatorSidebarWidthForTest();
-    t.check (mc.generatorSidebarOpenForTest()
+    const int dockedWidth = HostTestAccess::generatorSidebarWidth (mc);
+    t.check (HostTestAccess::generatorSidebarOpen (mc)
                  && sidebar.isVisible()
                  && SelfTestAccess::generatorSplitterVisible (mc)
                  && dockedWidth >= upic::ui_metrics::surfaces::generatorSidebarMinWidth
@@ -6778,10 +6779,10 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
 
     // --- resize, clamp, persist, hide/restore -----------------------------
     sidebar.setKindForTest (0, true);
-    const int widthBeforeDrag = mc.generatorSidebarWidthForTest();
+    const int widthBeforeDrag = HostTestAccess::generatorSidebarWidth (mc);
     SelfTestAccess::generatorSidebarDragStart (mc);
     SelfTestAccess::generatorSidebarDragBy (mc, -60);
-    const int draggedWidth = mc.generatorSidebarWidthForTest();
+    const int draggedWidth = HostTestAccess::generatorSidebarWidth (mc);
     t.check (draggedWidth == widthBeforeDrag + 60
                  && sidebar.getWidth() == draggedWidth
                  && (int) mc.sessionSettingsToVar()
@@ -6791,21 +6792,21 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
 
     SelfTestAccess::generatorSidebarDragStart (mc);
     SelfTestAccess::generatorSidebarDragBy (mc, 5000);
-    t.check (mc.generatorSidebarWidthForTest()
+    t.check (HostTestAccess::generatorSidebarWidth (mc)
                  == upic::ui_metrics::surfaces::generatorSidebarMinWidth,
              "Generator sidebar: a drag past the left edge clamps at the minimum",
-             juce::String (mc.generatorSidebarWidthForTest()));
+             juce::String (HostTestAccess::generatorSidebarWidth (mc)));
     SelfTestAccess::generatorSidebarDragStart (mc);
     SelfTestAccess::generatorSidebarDragBy (mc, -5000);
-    t.check (mc.generatorSidebarWidthForTest()
+    t.check (HostTestAccess::generatorSidebarWidth (mc)
                  == upic::ui_metrics::surfaces::generatorSidebarMaxWidth,
              "Generator sidebar: a drag past the right edge clamps at the maximum",
-             juce::String (mc.generatorSidebarWidthForTest()));
+             juce::String (HostTestAccess::generatorSidebarWidth (mc)));
 
     SelfTestAccess::generatorSidebarDragStart (mc);
     SelfTestAccess::generatorSidebarDragBy (mc,
-        mc.generatorSidebarWidthForTest() - 340);
-    const int rememberedWidth = mc.generatorSidebarWidthForTest();
+        HostTestAccess::generatorSidebarWidth (mc) - 340);
+    const int rememberedWidth = HostTestAccess::generatorSidebarWidth (mc);
     const auto openSession = mc.sessionSettingsToVar();
 
     // A fresh shell gets the same docked width and open state back.
@@ -6815,24 +6816,24 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     restored.sessionSettingsFromVar (
         juce::JSON::parse (juce::JSON::toString (openSession)));
     SelfTestAccess::showGeneratorSidebar (restored, 0);
-    t.check (restored.generatorSidebarOpenForTest()
+    t.check (HostTestAccess::generatorSidebarOpen (restored)
                  && SelfTestAccess::generatorSidebarVisible (restored)
                  && SelfTestAccess::generatorSplitterVisible (restored)
-                 && restored.generatorSidebarWidthForTest() == rememberedWidth
-                 && restored.generatorSidebarForTest().getWidth() == rememberedWidth
+                 && HostTestAccess::generatorSidebarWidth (restored) == rememberedWidth
+                 && HostTestAccess::generatorSidebar (restored).getWidth() == rememberedWidth
                  && (int) restored.sessionSettingsToVar()
                                 .getProperty ("generatorSidebarWidth", 0)
                         == rememberedWidth,
              "Generator sidebar: the remembered width and open state survive a session reload",
-             juce::String (restored.generatorSidebarWidthForTest()) + " / "
+             juce::String (HostTestAccess::generatorSidebarWidth (restored)) + " / "
                  + juce::String (rememberedWidth));
 
     // Hide via the sidebar's own Hide callback and check the hidden state.
     sidebar.pressHideForTest();
     t.check (! SelfTestAccess::generatorSidebarVisible (mc)
                  && ! SelfTestAccess::generatorSplitterVisible (mc)
-                 && mc.generatorSidebarWidthForTest() == 0
-                 && ! mc.generatorSidebarOpenForTest()
+                 && HostTestAccess::generatorSidebarWidth (mc) == 0
+                 && ! HostTestAccess::generatorSidebarOpen (mc)
                  && SelfTestAccess::generatorPreviewArcCount (mc) == 0
                  && ! (bool) mc.sessionSettingsToVar()
                                  .getProperty ("generatorSidebarOpen", true),
@@ -6842,9 +6843,9 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     auto& hidden = *hiddenOwner;
     hidden.setSize (1280, 800);
     hidden.sessionSettingsFromVar (mc.sessionSettingsToVar());
-    t.check (! hidden.generatorSidebarOpenForTest()
+    t.check (! HostTestAccess::generatorSidebarOpen (hidden)
                  && ! SelfTestAccess::generatorSidebarVisible (hidden)
-                 && hidden.generatorSidebarWidthForTest() == 0,
+                 && HostTestAccess::generatorSidebarWidth (hidden) == 0,
              "Generator sidebar: a hidden sidebar stays hidden on reload");
 
     // --- touch sizing and narrow (phone/tablet) sheet policy --------------
@@ -6853,7 +6854,7 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     SelfTestAccess::generatorSidebarReset (mc);
     t.check ((int) mc.sessionSettingsToVar()
                          .getProperty ("generatorSidebarWidth", -1) == 0
-                 && mc.generatorSidebarWidthForTest() > 0,
+                 && HostTestAccess::generatorSidebarWidth (mc) > 0,
              "Generator sidebar: a splitter double-click resets the remembered width");
 
     // Tablet docked: step buttons are touch-sized.
@@ -6870,7 +6871,7 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     mc.setSize (560, 800);
     mc.resized();
     t.check (mc.generatorInSheetMode()
-                 && mc.generatorSidebarWidthForTest() == 0
+                 && HostTestAccess::generatorSidebarWidth (mc) == 0
                  && ! SelfTestAccess::generatorSplitterVisible (mc)
                  && SelfTestAccess::generatorSidebarBounds (mc)
                         == mc.getLocalBounds()
@@ -6889,38 +6890,38 @@ void upic::runGeneratorSidebarChecks (SelfTest& t)
     mc.setSize (1280, 800);
     mc.resized();
     t.check (! mc.generatorInSheetMode()
-                 && mc.generatorSidebarWidthForTest() > 0
+                 && HostTestAccess::generatorSidebarWidth (mc) > 0
                  && SelfTestAccess::generatorSplitterVisible (mc)
                  && SelfTestAccess::generatorPreviewArcCount (mc) > 0,
              "Generator sidebar: returning to tablet width restores the docked sidebar");
 
 #if UPIC_LAB_WORKSPACE
     // --- workspace switch: hide behind the lab and restore on return ------
-    const int beforeSwitchWidth = mc.generatorSidebarWidthForTest();
+    const int beforeSwitchWidth = HostTestAccess::generatorSidebarWidth (mc);
     const auto revisionBeforeSwitch = SelfTestAccess::documentRevision (mc);
     mc.showLabWorkspace();
     t.check (mc.isLabWorkspaceActiveForTest()
-                 && mc.generatorSidebarOpenForTest()
+                 && HostTestAccess::generatorSidebarOpen (mc)
                  && ! SelfTestAccess::generatorSidebarVisible (mc)
-                 && mc.generatorSidebarWidthForTest() == 0
+                 && HostTestAccess::generatorSidebarWidth (mc) == 0
                  && SelfTestAccess::documentRevision (mc) == revisionBeforeSwitch,
              "Generator sidebar: entering the lab hides it without losing its open state");
     mc.showPerformanceWorkspace();
     t.check (! mc.isLabWorkspaceActiveForTest()
                  && SelfTestAccess::generatorSidebarVisible (mc)
-                 && mc.generatorSidebarOpenForTest()
-                 && mc.generatorSidebarWidthForTest() == beforeSwitchWidth
+                 && HostTestAccess::generatorSidebarOpen (mc)
+                 && HostTestAccess::generatorSidebarWidth (mc) == beforeSwitchWidth
                  && SelfTestAccess::generatorPreviewArcCount (mc) > 0
                  && SelfTestAccess::documentRevision (mc) == revisionBeforeSwitch,
              "Generator sidebar: returning to Performance restores width, open state and preview",
-             juce::String (mc.generatorSidebarWidthForTest()) + " / "
+             juce::String (HostTestAccess::generatorSidebarWidth (mc)) + " / "
                  + juce::String (beforeSwitchWidth));
 #endif
 
     // Closing leaves no ghost and no document change.
     const auto revisionBeforeClose = SelfTestAccess::documentRevision (mc);
     SelfTestAccess::closeGeneratorSidebar (mc);
-    t.check (! mc.generatorSidebarOpenForTest()
+    t.check (! HostTestAccess::generatorSidebarOpen (mc)
                  && ! SelfTestAccess::generatorSidebarVisible (mc)
                  && SelfTestAccess::generatorScoreGhostCount (mc) == 0
                  && SelfTestAccess::documentRevision (mc) == revisionBeforeClose,

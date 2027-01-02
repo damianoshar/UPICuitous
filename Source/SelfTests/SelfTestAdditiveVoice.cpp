@@ -1,3 +1,4 @@
+#include "HostTestAccess.h"
 #include "../ExactValue.h"
 #include <JuceHeader.h>
 #include "SelfTest.h"
@@ -795,7 +796,7 @@ void upic::runAdditiveVoiceChecks (upic::SelfTest& t)
 
 #if GUERRERO_INTEGRATION
         {
-            auto& sb = mc.generatorSidebarForTest();
+            auto& sb = HostTestAccess::generatorSidebar (mc);
             const auto& modes = mi::canvasModes();
 
             bool named = true;
