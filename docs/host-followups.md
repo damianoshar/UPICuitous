@@ -58,3 +58,19 @@ glitch-free playback at that load.
 The Linux C++17 syntax passes for the host used GCC and Clang. Warnings remained
 in the generated JUCE header and Composition Lab headers. No native macOS build,
 trusted signing run or two-device multicast test was performed.
+
+## Transport and packaging follow-up
+
+With the transport changes through ed1cb3d, a paused follower retains a queued
+seek across repeated stopped packets. A running seek accounts for time spent
+waiting for the message thread. All 11 Linux transport checks passed, including
+the UDP loopback. Windows passed 7,225 standalone checks, 67 plugin smoke checks,
+the headless session test and pluginval at strictness 5. The 4,000-arc stress
+case with 1,000 points per arc took 114.46 ms per 10.67 ms block.
+
+The architecture checker now follows indirect host includes. Its 70 tests
+passed under PowerShell 7 and the tree passed all 14 rules under both
+PowerShell 7 and Windows PowerShell. The Windows workflow's packaging steps
+passed locally. The verifier rejected eight invalid cases, including an
+unsigned archive presented for signed verification. Trusted signing, native
+macOS and physical two-device validation remain outstanding.

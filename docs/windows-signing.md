@@ -23,3 +23,20 @@ The signing runner receives only the build artifact. It checks the pinned
 certificate, signs with SHA-256, requests an RFC 3161 timestamp, verifies both
 files and repacks the bundle. When signing is enabled, any signing or
 verification failure prevents publication.
+
+## Verify the downloaded ZIP
+
+Keep the release ZIP and `SHA256SUMS.txt` together. In PowerShell 7 on Windows,
+supply the expected publisher certificate fingerprint from an independent
+trusted source. The verifier checks the archive checksum, bundle contents,
+module metadata and both timestamped signatures without running the binaries.
+
+```powershell
+./scripts/verify-windows-package.ps1 -Archive ./UPICuitous-Windows.zip -SignerSha256 $fingerprint
+```
+
+For a local development build use `-UnsignedDevelopment` in place of
+`-SignerSha256`. That mode expects both files to be unsigned. It checks
+packaging only and cannot establish publisher identity. The Windows build
+runs this check before the optional protected signing job. The release
+job recomputes the published checksum after signing.

@@ -93,6 +93,14 @@ jobs:
         run: |
           Compress-Archive -Path .\dist\UPICuitous.exe, .\dist\UPICuitous.vst3 -DestinationPath .\dist\UPICuitous-Windows.zip -Force
 
+      - name: Verify the unsigned package before upload
+        shell: pwsh
+        run: |
+          $archive = '.\dist\UPICuitous-Windows.zip'
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          "$hash  UPICuitous-Windows.zip" | Set-Content -Encoding ascii .\dist\SHA256SUMS.txt
+          ./scripts/verify-windows-package.ps1 -Archive $archive -UnsignedDevelopment
+
       - name: Upload artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
