@@ -1,6 +1,7 @@
 #include "ScoreView.h"
 #include "guerrero/core/DynamicMark.h"
 #include "guerrero/core/EventHash.h"
+#include "guerrero/core/LevelSpan.h"
 #include "guerrero/generator/Generator.h"
 #include "guerrero/core/PieceLimits.h"
 
@@ -291,12 +292,18 @@ double ScoreView::elapsedSeconds (double beat) const
     return tempo.seconds + (beat - tempo.beat) * 60.0 / tempo.bpm;
 }
 
-bool ScoreView::saveEventTimingCsv (const juce::File& target, bool selectionOnly) const
+bool ScoreView::saveEventTimingCsv (const juce::File& target, bool selectionOnly, bool traceLevels) const
 {
     if (! composition || target.isDirectory())
         return false;
 
-    struct Row { const guerrero::MusicalEvent* event; int layer; };
+    struct Row
+    {
+        const guerrero::MusicalEvent* event;
+        int layer;
+        size_t index;
+        guerrero::LevelSpan span;
+    };
     std::vector<Row> rows;
     std::set<std::pair<bool, guerrero::EventId>> pending;
     if (selectionOnly)
@@ -311,16 +318,25 @@ bool ScoreView::saveEventTimingCsv (const juce::File& target, bool selectionOnly
     {
         for (const auto& event : events)
             if (! selectionOnly || pending.erase ({secondLayer, event.id}))
-                rows.push_back ({&event, secondLayer ? 2 : 1});
+            {
+                const auto count = traceLevels ? guerrero::levelSpanCount (event) : 1;
+                for (size_t i = 0; i < count; ++i)
+                {
+                    const auto span = count == 1 ? guerrero::LevelSpan {event.startTime, event.duration, event.dynamics}
+                                                 : guerrero::levelSpan (event, i);
+                    if (! span.start.isValid() || ! span.duration.isValid() || ! std::isfinite (span.level))
+                        return false;
+                    rows.push_back ({&event, secondLayer ? 2 : 1, i, span});
+                }
+            }
+        return true;
     };
-    collect (composition->events, false);
-    collect (composition->secondLayer, true);
-    if (! pending.empty())
+    if (! collect (composition->events, false) || ! collect (composition->secondLayer, true) || ! pending.empty())
         return false;
     std::stable_sort (rows.begin(), rows.end(), [] (const Row& a, const Row& b)
     {
-        return std::tie (a.event->startTime, a.event->voiceId, a.layer, a.event->id)
-             < std::tie (b.event->startTime, b.event->voiceId, b.layer, b.event->id);
+        return std::tie (a.span.start, a.event->voiceId, a.layer, a.event->id)
+             < std::tie (b.span.start, b.event->voiceId, b.layer, b.event->id);
     });
 
     juce::TemporaryFile temp (target);
@@ -328,12 +344,15 @@ bool ScoreView::saveEventTimingCsv (const juce::File& target, bool selectionOnly
         juce::FileOutputStream stream (temp.getFile());
         if (! stream.openedOk())
             return false;
-        stream << "layer,event_id,voice,kind,onset_n,onset_d,duration_n,duration_d,onset_us,release_us,duration_us\n";
+        stream << "layer,event_id,voice,kind,onset_n,onset_d,duration_n,duration_d,onset_us,release_us,duration_us";
+        if (traceLevels)
+            stream << ",span,span_count,level_127";
+        stream << "\n";
         for (const auto& row : rows)
         {
             const auto& event = *row.event;
-            const auto start = event.startTime.canonical();
-            const auto duration = event.duration.canonical();
+            const auto start = row.span.start.canonical();
+            const auto duration = row.span.duration.canonical();
             const auto end = start + duration;
             if (! end.isValid() || start.numerator < 0 || duration.numerator < 0)
                 return false;
@@ -348,7 +367,14 @@ bool ScoreView::saveEventTimingCsv (const juce::File& target, bool selectionOnly
             stream << row.layer << "," << juce::String (event.id) << "," << juce::String (event.voiceId)
                    << "," << kind << "," << juce::String (start.numerator) << "," << juce::String (start.denominator)
                    << "," << juce::String (duration.numerator) << "," << juce::String (duration.denominator)
-                   << "," << juce::String (from) << "," << juce::String (to) << "," << juce::String (to - from) << "\n";
+                   << "," << juce::String (from) << "," << juce::String (to) << "," << juce::String (to - from);
+            if (traceLevels)
+            {
+                stream << "," << int (row.index + 1) << "," << int (guerrero::levelSpanCount (event)) << ",";
+                if (! event.isRest())
+                    stream << juce::roundToInt (juce::jlimit (0.0, 1.0, row.span.level) * 127.0);
+            }
+            stream << "\n";
         }
         stream.flush();
         if (stream.getStatus().failed())

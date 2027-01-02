@@ -16745,6 +16745,23 @@ private:
         if (firstNote == source.events.end())
             return false;
 
+        {
+            Composition tracing;
+            auto& note = tracing.events.emplace_back (*firstNote);
+            note.chord = {{72}};
+            note.duration = {3};
+            note.sustain = {};
+            note.sustain.setLevel (0, 0);
+            Station3DPanel station;
+            station.setComposition (&tracing);
+            if (! station.importSelectionForTest() || station.basePointCountForTest() != 2
+                || ! station.setToggleForTest ("traceLevels", true, false)
+                || ! station.importSelectionForTest() || station.basePointCountForTest() != 4)
+            {
+                std::cout << "FAIL Station sustained chord import\n";
+                return false;
+            }
+        }
         upic::GuerreroDocument document;
         document.setComposition (source);
         auto lab = std::make_unique<CompositionLabComponent>();
@@ -17222,6 +17239,35 @@ private:
         ok = ok && view.saveEventTimingCsv (output.getFile(), true)
             && output.getFile().loadFileAsString().replace ("\r\n", "\n").contains (
                 "1,1,2,chord,1,1,1,1,500000,1000000,500000\n2,1,2,rest,");
+        auto& chord = score.events.front();
+        chord.duration = {3};
+        chord.dynamics = 0.5;
+        chord.sustain.setLevel (0, 0);
+        auto& held = score.secondLayer.front();
+        held.pitch = guerrero::QuarterTonePitch {68};
+        held.duration = {7, 2};
+        held.sustain.retrograde = true;
+        held.sustain.setLevel (0, 0);
+        held.sustain.setLevel (1, 96);
+        score.tempoMap = {{{0}, 120}, {{2}, 60}};
+        view.setComposition (&score);
+        view.clearSelection();
+        view.selectEventForTest (true, 0);
+        view.selectEventForTest (false, 0, true);
+        const juce::String levelRows =
+            "layer,event_id,voice,kind,onset_n,onset_d,duration_n,duration_d,onset_us,release_us,duration_us,span,span_count,level_127\n"
+            "1,1,2,chord,1,1,1,1,500000,1000000,500000,1,2,64\n"
+            "2,1,2,note,1,1,1,2,500000,750000,250000,1,3,127\n"
+            "2,1,2,note,3,2,4,3,750000,1833333,1083333,2,3,0\n"
+            "1,1,2,chord,2,1,2,1,1000000,3000000,2000000,2,2,0\n"
+            "2,1,2,note,17,6,5,3,1833333,3500000,1666667,3,3,96\n";
+        ok = ok && view.saveEventTimingCsv (output.getFile(), false, true)
+            && output.getFile().loadFileAsString().replace ("\r\n", "\n") == levelRows
+            && view.saveEventTimingCsv (output.getFile(), true, true)
+            && output.getFile().loadFileAsString().replace ("\r\n", "\n") == levelRows;
+        view.clearSelection();
+        ok = ok && ! view.saveEventTimingCsv (output.getFile(), true, true)
+            && output.getFile().loadFileAsString().replace ("\r\n", "\n") == levelRows;
         if (! ok)
             std::cout << "FAIL score event timing CSV across tempo changes, selections or layers\n";
         return ok;

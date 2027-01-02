@@ -316,6 +316,7 @@ private:
 
     juce::TextButton importButton {"Import passage"};
     juce::TextButton importSelectionButton {"From score selection"};
+    juce::ToggleButton traceLevelsToggle {"Trace sustained levels"};
     juce::TextButton drawModelButton {"Draw model..."};
     juce::TextButton loadButton {"Load file..."};
     juce::TextButton saveButton {"Save file..."};

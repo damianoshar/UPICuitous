@@ -4782,6 +4782,8 @@ void CompositionLabComponent::showTempoMapMenu()
     menu.addSeparator();
     menu.addItem (4, "Save event timing CSV...");
     menu.addItem (5, "Save selected event timing CSV...", scoreView.hasSelection());
+    menu.addItem (6, "Save level timing CSV...");
+    menu.addItem (7, "Save selected level timing CSV...", scoreView.hasSelection());
     const auto safe = juce::Component::SafePointer<CompositionLabComponent> (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&tempoMapButton), [safe] (int item)
     {
@@ -4789,8 +4791,10 @@ void CompositionLabComponent::showTempoMapMenu()
             return;
         if (item == 1)
             safe->showTempoMapEditor();
-        else if (item >= 2 && item <= 5)
-            safe->chooseTempoFile (item == 5 ? TempoFileAction::saveSelection
+        else if (item >= 2 && item <= 7)
+            safe->chooseTempoFile (item == 7 ? TempoFileAction::saveSelectedLevels
+                                   : item == 6 ? TempoFileAction::saveLevels
+                                   : item == 5 ? TempoFileAction::saveSelection
                                    : item == 4 ? TempoFileAction::saveEvents
                                    : item == 3 ? TempoFileAction::saveMap : TempoFileAction::loadMap);
     });
@@ -4799,19 +4803,23 @@ void CompositionLabComponent::showTempoMapMenu()
 void CompositionLabComponent::chooseTempoFile (TempoFileAction action)
 {
     const bool save = action != TempoFileAction::loadMap;
-    const bool selectionOnly = action == TempoFileAction::saveSelection;
+    const bool selectionOnly = action == TempoFileAction::saveSelection || action == TempoFileAction::saveSelectedLevels;
+    const bool levels = action == TempoFileAction::saveLevels || action == TempoFileAction::saveSelectedLevels;
     if (selectionOnly && ! scoreView.hasSelection())
         return;
-    const bool events = selectionOnly || action == TempoFileAction::saveEvents;
-    const auto initial = save ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                                    .getChildFile (selectionOnly ? "selected-event-timing.csv" : events ? "event-timing.csv" : "tempo-map.csv") : juce::File {};
-    fileChooser = std::make_unique<juce::FileChooser> (
-        selectionOnly ? "Save selected event timing CSV" : events ? "Save event timing CSV" : save ? "Save score tempo map" : "Load score tempo map", initial, "*.csv");
+    const bool events = levels || selectionOnly || action == TempoFileAction::saveEvents;
+    const auto name = events ? juce::String (selectionOnly ? "selected-" : "") + (levels ? "level-timing.csv" : "event-timing.csv")
+                             : juce::String ("tempo-map.csv");
+    const auto title = events ? juce::String (selectionOnly ? "Save selected " : "Save ") + (levels ? "level timing CSV" : "event timing CSV")
+                              : juce::String (save ? "Save score tempo map" : "Load score tempo map");
+    const auto initial = save ? juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile (name)
+                              : juce::File {};
+    fileChooser = std::make_unique<juce::FileChooser> (title, initial, "*.csv");
     const auto mode = save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
                            : juce::FileBrowserComponent::openMode;
     fileChooser->launchAsync (mode | juce::FileBrowserComponent::canSelectFiles,
         [safe = juce::Component::SafePointer<CompositionLabComponent> (this),
-         owner = document, revision = document->revision(), save, events, selectionOnly,
+         owner = document, revision = document->revision(), save, events, selectionOnly, levels,
          selected = selectionOnly ? scoreView.selectedEvents() : std::vector<ScoreView::EventRef> {},
          mesh = tupletMeshPreview != nullptr] (const juce::FileChooser& chooser)
         {
@@ -4826,9 +4834,9 @@ void CompositionLabComponent::chooseTempoFile (TempoFileAction action)
                 return;
             }
             if (events)
-                safe->status.setText (safe->scoreView.saveEventTimingCsv (file, selectionOnly)
-                    ? "Saved event timing to " + file.getFileName()
-                    : "Could not save event timing to " + file.getFileName(), juce::dontSendNotification);
+                safe->status.setText (safe->scoreView.saveEventTimingCsv (file, selectionOnly, levels)
+                    ? "Saved timing to " + file.getFileName()
+                    : "Could not save timing to " + file.getFileName(), juce::dontSendNotification);
             else if (save)
                 safe->saveTempoFile (file);
             else

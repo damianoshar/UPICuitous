@@ -437,6 +437,8 @@ Station3DPanel::Station3DPanel()
 
     importButton.onClick = [this] { importPassage(); };
     drawModelButton.setTooltip ("Draw a model by clicking time and pitch positions and setting a Z value for each point");
+    addAndMakeVisible (traceLevelsToggle);
+    traceLevelsToggle.setTooltip ("On the next score import, make a point for each level of each pitch, including silence. Projecting these points creates separate events.");
     drawModelButton.onClick = [this] { drawModel(); };
     importSelectionButton.setTooltip ("Import selected pitched events from either score layer, including all chord tones");
     importSelectionButton.onClick = [this]
@@ -707,7 +709,7 @@ void Station3DPanel::importScoreEvents (const std::vector<guerrero::MusicalEvent
 {
     guerrero::station::StationModel imported;
     std::string error;
-    if (! guerrero::station::exportPassage (source, selection, imported, error))
+    if (! guerrero::station::exportPassage (source, selection, imported, error, traceLevelsToggle.getToggleState()))
     {
         status.setText ("Import refused: " + juce::String (error),
                         juce::dontSendNotification);
@@ -2298,7 +2300,8 @@ bool Station3DPanel::setToggleForTest (const juce::String& key, bool value,
                                        bool flush)
 {
     juce::ToggleButton* toggle = nullptr;
-    if (key == "compress") toggle = &compressToggle;
+    if (key == "traceLevels") toggle = &traceLevelsToggle;
+    else if (key == "compress") toggle = &compressToggle;
     else if (key == "preserveTime") toggle = &preserveTimeToggle;
     else if (key == "splitVoices") toggle = &splitVoicesToggle;
     else if (key == "scaleDurations") toggle = &scaleDurationsToggle;
@@ -2481,7 +2484,9 @@ void Station3DPanel::resized()
     auto selectionHeading = area.removeFromTop (24);
     importSelectionButton.setBounds (selectionHeading.removeFromRight (152).reduced (0, 1));
     selectionTitle.setBounds (selectionHeading);
-    drawModelButton.setBounds (area.removeFromTop (24).removeFromLeft (122).reduced (0, 1));
+    auto importOptions = area.removeFromTop (24);
+    drawModelButton.setBounds (importOptions.removeFromLeft (122).reduced (0, 1));
+    traceLevelsToggle.setBounds (importOptions.reduced (4, 0));
     voicesField.setBounds (area.removeFromTop (84));
     area.removeFromTop (2);
     materialsField.setBounds (area.removeFromTop (84));
